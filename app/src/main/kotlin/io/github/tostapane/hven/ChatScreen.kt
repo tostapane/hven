@@ -1,7 +1,11 @@
 package io.github.tostapane.hven
 
 import android.app.Application
+import android.content.pm.ApplicationInfo
+import android.net.Uri
 import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +18,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -38,6 +43,8 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -53,9 +60,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var handle = 0L
     @Volatile private var loadSeconds = 0.0
     @Volatile private var firstWordSeconds = 0.0
+    @Volatile private var stopped = false
     private var isFirstTurn = true
-    // The chat line of the last tool call, reported to the model at the start of the next turn.
-    private var toolResult: String? = null
+    private val files = Files(app)
+    // Debug builds only: every finished message goes to test-answers.jsonl for scripts/phone_test.py.
+    private val testLog = if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        File(app.getExternalFilesDir(null), "test-answers.jsonl") else null
 
     // Compose redraws whatever reads these when they change.
     val messages = mutableStateListOf<Message>()
@@ -67,6 +77,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         private set
     // Speed and memory numbers, refreshed every second (also while generating).
     var stats by mutableStateOf("")
+        private set
+    var folders by mutableStateOf(files.folders())
         private set
 
     init {
@@ -81,10 +93,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 ModelConfig.TEMPERATURE,
                 ModelConfig.TOP_K,
                 ModelConfig.PRESENCE_PENALTY,
-                ModelConfig.GRAMMAR,
+                app.assets.open("grammar.gbnf").bufferedReader().use { it.readText() },
                 ModelConfig.TOOL_CALL_TOKEN,
             )
             loadSeconds = secondsSince(start)
+            files.refresh()
             ready = handle != 0L
             status = if (ready) "" else "Can't load the model from ${file.path}"
         }
@@ -96,34 +109,55 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // Runs one user message: the model may call up to MAX_TOOL_CALLS tools, each result going straight
+    // back to it, until it answers in plain text. The bubble shows the calls, their results and the answer.
     fun send(text: String) {
         if (!ready || generating || text.isBlank()) return
         messages += Message(fromUser = true, text = text)
         messages += Message(fromUser = false, text = "")
         generating = true
+        stopped = false
         viewModelScope.launch(modelThread) {
-            val turn = ModelConfig.turn(text, isFirstTurn, toolResult)
+            val shown = StringBuilder()
+            fun show(piece: String) {
+                shown.append(piece)
+                messages[messages.lastIndex] = Message(fromUser = false, text = shown.toString())
+            }
+            var turn = ModelConfig.turn(text, isFirstTurn)
             isFirstTurn = false
-            toolResult = null
             val start = System.nanoTime()
             firstWordSeconds = 0.0
-            val answer = StringBuilder()
-            val result = LlamaEngine.generate(
-                handle,
-                turn.before.toByteArray(),
-                turn.userText.toByteArray(),
-                turn.after.toByteArray(),
-            ) { bytes ->
-                // What the user waits for: from tapping Send to the first piece of the answer.
-                if (firstWordSeconds == 0.0) firstWordSeconds = secondsSince(start)
-                answer.append(bytes.decodeToString())
-                messages[messages.lastIndex] = Message(fromUser = false, text = answer.toString())
-            }
-            val call = ModelConfig.parseToolCall(answer.toString())
-            if (call != null) {
-                val line = withContext(Dispatchers.Main) { Tools.run(getApplication(), call) }
-                toolResult = line
-                messages[messages.lastIndex] = Message(fromUser = false, text = answer.toString().trimEnd() + "\n\n" + line)
+            var calls = 0
+            var result: Int
+            val outputs = JSONArray()
+            val results = JSONArray()
+            while (true) {
+                val answer = StringBuilder()
+                result = LlamaEngine.generate(
+                    handle,
+                    turn.before.toByteArray(),
+                    turn.userText.toByteArray(),
+                    turn.after.toByteArray(),
+                ) { bytes ->
+                    // What the user waits for: from tapping Send to the first piece of the answer.
+                    if (firstWordSeconds == 0.0) firstWordSeconds = secondsSince(start)
+                    val piece = bytes.decodeToString()
+                    answer.append(piece)
+                    show(piece)
+                }
+                outputs.put(answer.toString())
+                val call = ModelConfig.parseToolCall(answer.toString())
+                if (call == null || result != LlamaEngine.DONE || stopped) break
+                if (calls == MAX_TOOL_CALLS) {
+                    show("\n\nNot run: more than $MAX_TOOL_CALLS tool calls for one message.")
+                    break
+                }
+                calls++
+                val line = runTool(call)
+                results.put(line)
+                show("\n\n$line\n\n")
+                if (stopped) break
+                turn = ModelConfig.toolResponse(line, isLast = calls == MAX_TOOL_CALLS)
             }
             status = when (result) {
                 LlamaEngine.CONTEXT_FULL -> "The chat is full: start a new one."
@@ -131,8 +165,43 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 else -> ""
             }
             Log.i("hven", statsLine())
+            testLog?.appendText(
+                JSONObject()
+                    .put("message", text)
+                    .put("outputs", outputs)
+                    .put("results", results)
+                    .put("seconds", secondsSince(start))
+                    .put("first_word", firstWordSeconds)
+                    .toString() + "\n"
+            )
             generating = false
         }
+    }
+
+    // Test messages from adb (see MainActivity): wait for the model to be free, then send.
+    fun sendWhenFree(text: String, newChat: Boolean) {
+        viewModelScope.launch {
+            while (!ready || generating) delay(200)
+            if (newChat) newChat()
+            send(text)
+        }
+    }
+
+    // Runs a call on the model thread and returns its result. Intents start from the main thread.
+    private suspend fun runTool(call: ModelConfig.ToolCall): String = when (call.name) {
+        "find_files" -> files.find(call.args["query"])
+        "read_file" -> files.read(call.args["id"])
+        else -> withContext(Dispatchers.Main) { Tools.run(getApplication(), call) }
+    }
+
+    fun addFolder(tree: Uri) {
+        files.addFolder(tree)
+        folders = files.folders()
+    }
+
+    fun removeFolder(tree: Uri) {
+        files.removeFolder(tree)
+        folders = files.folders()
     }
 
     // The numbers of the current (or last) answer. Safe to call from any thread.
@@ -149,7 +218,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    // Stops the answer and any tool calls still to come.
     fun stop() {
+        stopped = true
         if (ready) LlamaEngine.stop(handle)
     }
 
@@ -160,19 +231,22 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(modelThread) {
             LlamaEngine.reset(handle)
             isFirstTurn = true
-            toolResult = null
+            files.forget()
         }
     }
 
     // The screen is gone for good: stop generating, then free the model on its thread.
     override fun onCleared() {
         stop()
+        files.close()
         CoroutineScope(modelThread).launch {
             if (handle != 0L) LlamaEngine.free(handle)
             modelThread.close()
         }
     }
 }
+
+private const val MAX_TOOL_CALLS = 3
 
 private fun secondsSince(startNanos: Long) = (System.nanoTime() - startNanos) / 1e9
 
@@ -188,6 +262,19 @@ private fun memoryMb(field: String): Long =
 @Composable
 fun ChatScreen(chat: ChatViewModel) {
     var input by remember { mutableStateOf("") }
+    var showFolders by remember { mutableStateOf(false) }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) chat.addFolder(tree)
+    }
+
+    if (showFolders) {
+        FoldersDialog(
+            chat.folders,
+            onAdd = { pickFolder.launch(null) },
+            onRemove = chat::removeFolder,
+            onClose = { showFolders = false },
+        )
+    }
 
     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
         Column(
@@ -202,7 +289,8 @@ fun ChatScreen(chat: ChatViewModel) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(chat.status, color = MaterialTheme.colorScheme.error)
+                Text(chat.status, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { showFolders = true }) { Text("Folders") }
                 TextButton(onClick = chat::newChat, enabled = chat.ready && !chat.generating) {
                     Text("New chat")
                 }
@@ -244,6 +332,28 @@ fun ChatScreen(chat: ChatViewModel) {
             }
         }
     }
+}
+
+// The folders Hven may search, each with Remove; "Add folder" opens Android's folder picker.
+@Composable
+private fun FoldersDialog(folders: List<Uri>, onAdd: () -> Unit, onRemove: (Uri) -> Unit, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Folders Hven can search") },
+        text = {
+            Column {
+                if (folders.isEmpty()) Text("None yet.")
+                for (folder in folders) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(folderName(folder), Modifier.weight(1f))
+                        TextButton(onClick = { onRemove(folder) }) { Text("Remove") }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onAdd) { Text("Add folder") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Close") } },
+    )
 }
 
 @Composable

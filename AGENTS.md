@@ -59,6 +59,10 @@ Everything else gets decided when a milestone needs it.
   - `src/main/kotlin/io/github/tostapane/hven/`: Kotlin sources.
   - `src/main/cpp/`: native code (`CMakeLists.txt` builds `libhven.so`).
   - `src/main/AndroidManifest.xml`: app name, screens, permissions.
+  - `src/main/assets/grammar.gbnf`: the tool-call grammar, read at model load.
+  - `src/test/`: unit tests that run on the laptop (`./gradlew test`).
+- `scripts/phone_test.py`: sends test messages to the debug app on the phone over adb and checks the answers;
+  cases in `scripts/*.jsonl`, reports in `build/phone-tests/`.
 - `gradle/libs.versions.toml`: every dependency version, in one place.
 - `settings.gradle.kts`, `build.gradle.kts`, `app/build.gradle.kts`: build config.
 - `gradlew`, `gradle/wrapper/`: pinned Gradle; build with `./gradlew installDebug`.

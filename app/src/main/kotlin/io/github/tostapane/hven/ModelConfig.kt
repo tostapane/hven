@@ -24,11 +24,13 @@ object ModelConfig {
         "You are Hven, a private assistant that runs offline on the user's phone. Answer directly and briefly."
 
     // Tool schemas, one per line, exactly as Qwen's template prints them (Python's json.dumps).
-    // Must match GRAMMAR and Tools.kt.
+    // Must match assets/grammar.gbnf, Tools.kt and Files.kt.
     private val TOOLS = listOf(
         """{"type": "function", "function": {"name": "set_timer", "description": "Start a countdown timer for a duration.", "parameters": {"type": "object", "properties": {"hours": {"type": "integer"}, "minutes": {"type": "integer"}, "seconds": {"type": "integer"}}, "required": []}}}""",
         """{"type": "function", "function": {"name": "set_alarm", "description": "Set an alarm that rings at a time of day.", "parameters": {"type": "object", "properties": {"hour": {"type": "integer", "description": "0-23"}, "minute": {"type": "integer", "description": "0-59"}}, "required": ["hour", "minute"]}}}""",
         """{"type": "function", "function": {"name": "add_calendar_event", "description": "Add an event to the calendar.", "parameters": {"type": "object", "properties": {"title": {"type": "string"}, "date": {"type": "string", "description": "YYYY-MM-DD"}, "start": {"type": "string", "description": "HH:MM, 24-hour"}, "duration_minutes": {"type": "integer"}}, "required": ["title", "date", "start"]}}}""",
+        """{"type": "function", "function": {"name": "find_files", "description": "Find files by name in the folders the user shared with Hven. Returns numbered matches with their folder.", "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "Words from the file name"}}, "required": ["query"]}}}""",
+        """{"type": "function", "function": {"name": "read_file", "description": "Read the start of a .txt or .md file found by find_files.", "parameters": {"type": "object", "properties": {"id": {"type": "integer", "description": "The number find_files gave the file"}}, "required": ["id"]}}}""",
     )
 
     // Qwen's tool instructions, copied word for word from the chat template in the GGUF.
@@ -52,50 +54,34 @@ object ModelConfig {
     // <tool_call> is one token in Qwen3.5's vocabulary; the grammar switches on when it appears.
     const val TOOL_CALL_TOKEN = 248058
 
-    // GBNF for what follows <tool_call>: our three functions, parameters in schema order, values
-    // of the right shape. Ranges (hour <= 23) are checked by Tools.kt.
-    val GRAMMAR = """
-        root ::= "<tool_call>\n<function=" (timer | alarm | event) "</function>\n</tool_call>"
-
-        timer ::= "set_timer>\n" (hours minutes? seconds? | minutes seconds? | seconds)
-        hours ::= "<parameter=hours>\n" number "\n</parameter>\n"
-        minutes ::= "<parameter=minutes>\n" number "\n</parameter>\n"
-        seconds ::= "<parameter=seconds>\n" number "\n</parameter>\n"
-
-        alarm ::= "set_alarm>\n" hour minute
-        hour ::= "<parameter=hour>\n" [0-9]{1,2} "\n</parameter>\n"
-        minute ::= "<parameter=minute>\n" [0-9]{1,2} "\n</parameter>\n"
-
-        event ::= "add_calendar_event>\n" title date start duration?
-        title ::= "<parameter=title>\n" [^<\n]{1,100} "\n</parameter>\n"
-        date ::= "<parameter=date>\n" [0-9]{4} "-" [0-9]{2} "-" [0-9]{2} "\n</parameter>\n"
-        start ::= "<parameter=start>\n" [0-9]{2} ":" [0-9]{2} "\n</parameter>\n"
-        duration ::= "<parameter=duration_minutes>\n" number "\n</parameter>\n"
-
-        number ::= [0-9]{1,4}
-    """.trimIndent()
-
     // One turn of the chat. `before` and `after` are our template, where control markers like
     // <|im_start|> are real. The user's text travels separately, so markers in it stay plain text.
     class Turn(val before: String, val userText: String, val after: String)
 
     // The new part of the chat in ChatML (earlier turns are already in the model's memory): close the last
-    // answer, report its tool call if any, add the date list. The empty <think> block turns thinking off.
-    fun turn(
-        userMessage: String,
-        isFirstTurn: Boolean,
-        toolResult: String? = null,
-        now: LocalDateTime = LocalDateTime.now(),
-    ): Turn {
+    // answer, add the date list. The empty <think> block turns thinking off.
+    fun turn(userMessage: String, isFirstTurn: Boolean, now: LocalDateTime = LocalDateTime.now()): Turn {
         val start = if (isFirstTurn) SYSTEM_TURN else "<|im_end|>\n"
-        val response =
-            if (toolResult == null) "" else "<|im_start|>user\n<tool_response>\n$toolResult\n</tool_response><|im_end|>\n"
         return Turn(
-            before = start + response + "<|im_start|>user\n" + dateList(now) + "\n\n",
+            before = start + "<|im_start|>user\n" + dateList(now) + "\n\n",
             userText = userMessage,
-            after = "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+            after = "<|im_end|>\n$ASSISTANT_START",
         )
     }
+
+    // A tool's result, sent right after its call so the model can go on in the same turn.
+    // The result travels as userText: file names and contents can't inject control markers.
+    // After the last allowed call, the model is told to answer instead of calling again.
+    fun toolResponse(result: String, isLast: Boolean) = Turn(
+        before = "<|im_end|>\n<|im_start|>user\n<tool_response>\n",
+        userText = result,
+        after = "\n</tool_response>" +
+            (if (isLast) "\nThat was the last tool call for this message: answer the user now." else "") +
+            "<|im_end|>\n$ASSISTANT_START",
+    )
+
+    // Opens the model's answer, with thinking off.
+    private const val ASSISTANT_START ="<|im_start|>assistant\n<think>\n\n</think>\n\n"
 
     // Dates the model can look up, so it never does date arithmetic. For example:
     //   Today: Wednesday 2026-11-11, 14:30

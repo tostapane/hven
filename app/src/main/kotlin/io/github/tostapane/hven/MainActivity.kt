@@ -1,5 +1,8 @@
+// The app's only screen. Debug builds also take test messages from adb (scripts/phone_test.py).
 package io.github.tostapane.hven
 
+import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,5 +23,20 @@ class MainActivity : ComponentActivity() {
                 ChatScreen(chat)
             }
         }
+        // After a rotation the old Intent comes back: don't send its message twice.
+        if (savedInstanceState == null) sendTestMessage(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        sendTestMessage(intent)
+    }
+
+    // Debug builds only, for scripts/phone_test.py:
+    // adb shell am start -n io.github.tostapane.hven/.MainActivity --es send "find my tax return" --ez new_chat true
+    private fun sendTestMessage(intent: Intent) {
+        val text = intent.getStringExtra("send") ?: return
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        chat.sendWhenFree(text, intent.getBooleanExtra("new_chat", false))
     }
 }

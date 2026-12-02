@@ -1,0 +1,24 @@
+# What follows <tool_call>: our functions, parameters in schema order, values of the right shape.
+# Must match the tool list in ModelConfig.kt. Ranges (hour <= 23) are checked by the tool code.
+root ::= "<tool_call>\n<function=" (timer | alarm | event | find-files | read-file) "</function>\n</tool_call>"
+
+timer ::= "set_timer>\n" (hours minutes? seconds? | minutes seconds? | seconds)
+hours ::= "<parameter=hours>\n" number "\n</parameter>\n"
+minutes ::= "<parameter=minutes>\n" number "\n</parameter>\n"
+seconds ::= "<parameter=seconds>\n" number "\n</parameter>\n"
+
+alarm ::= "set_alarm>\n" hour minute
+hour ::= "<parameter=hour>\n" [0-9]{1,2} "\n</parameter>\n"
+minute ::= "<parameter=minute>\n" [0-9]{1,2} "\n</parameter>\n"
+
+event ::= "add_calendar_event>\n" title date start duration?
+title ::= "<parameter=title>\n" text "\n</parameter>\n"
+date ::= "<parameter=date>\n" [0-9]{4} "-" [0-9]{2} "-" [0-9]{2} "\n</parameter>\n"
+start ::= "<parameter=start>\n" [0-9]{2} ":" [0-9]{2} "\n</parameter>\n"
+duration ::= "<parameter=duration_minutes>\n" number "\n</parameter>\n"
+
+find-files ::= "find_files>\n<parameter=query>\n" text "\n</parameter>\n"
+read-file ::= "read_file>\n<parameter=id>\n" number "\n</parameter>\n"
+
+text ::= [^<\n]{1,100}
+number ::= [0-9]{1,4}

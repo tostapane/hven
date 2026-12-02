@@ -1,0 +1,2 @@
+# Scan time: share ONE of Documents/hven-test, hven-scan-1k, hven-scan-10k, then run this. The report lists the times.
+{"name": "scan/search", "message": "find report draft", "calls": ["find_files"]}
