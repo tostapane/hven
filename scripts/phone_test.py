@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shlex
+import statistics
 import subprocess
 import time
 from pathlib import Path
@@ -27,10 +28,12 @@ def answers():
 
 
 # Sends one message and waits for its answer; None after timeout seconds.
-# With the screen off Android freezes Hven, so a dark screen stops the run.
+# With the screen off or locked Android freezes or slows Hven, so either stops the run.
 def ask(message, new_chat, timeout):
     if "mWakefulness=Awake" not in adb("shell", "dumpsys power"):
         raise RuntimeError("the phone's screen is off: plug it in (stay awake) or set a long screen timeout")
+    if "isKeyguardShowing=true" in adb("shell", "dumpsys window"):
+        raise RuntimeError("the phone is locked: unlock it (behind the lock screen Hven only gets the slow cores)")
     before = len(answers())
     adb("shell", f"am start -n {APP}/.MainActivity --es send {shlex.quote(message)} --ez new_chat {str(new_chat).lower()}")
     end = time.time() + timeout
@@ -89,7 +92,7 @@ def main():
     adb("logcat", "-c")
     out = Path("build/phone-tests") / time.strftime("%Y%m%d-%H%M%S.md")
     out.parent.mkdir(parents=True, exist_ok=True)
-    parts, passed = [], 0
+    parts, passed, answered = [], 0, []
     try:
         for case in cases:
             answer = ask(case["message"], case.get("new_chat", True), args.timeout)
@@ -97,21 +100,30 @@ def main():
             passed += not fails
             print(f"{'PASS' if not fails else 'FAIL'} {case['name']}" + (f": {'; '.join(fails)}" if fails else ""), flush=True)
             parts.append(report(case, answer, fails))
-            write(out, args.cases, passed, len(parts), parts)
+            answered += [answer] if answer else []
+            write(out, args.cases, passed, len(parts), parts, answered)
         adb("shell", "svc power stayon false")
     except subprocess.CalledProcessError as e:
         print(f"Stopped: adb failed ({' '.join(e.cmd[1:])}). Is the phone connected? adb devices", flush=True)
     except RuntimeError as e:
         print(f"Stopped: {e}", flush=True)
+    if answered:
+        print("median first word %.1f s, whole answer %.1f s" % (
+            statistics.median(a["first_word"] for a in answered), statistics.median(a["seconds"] for a in answered)))
     print(f"{passed}/{len(parts)} passed, report: {out}")
 
 
-# Writes the report so far, with the search times from the log.
-def write(out, cases_file, passed, done, parts):
-    scans = [l.split("hven", 1)[-1].lstrip(" :") for l in adb("logcat", "-d", "-s", "hven").splitlines() if "find_files:" in l]
+# Writes the report so far: medians of first word and whole answer, search and warm-up times from the log.
+def write(out, cases_file, passed, done, parts, answered):
+    log = adb("logcat", "-d", "-s", "hven").splitlines()
+    scans = [l.split("hven", 1)[-1].lstrip(" :") for l in log if "find_files:" in l or "warm-up" in l]
     header = f"# Phone test {time.strftime('%Y-%m-%d %H:%M')}: {passed}/{done} passed ({cases_file})\n\n"
+    if answered:
+        first = statistics.median(a["first_word"] for a in answered)
+        whole = statistics.median(a["seconds"] for a in answered)
+        header += f"Median first word {first:.1f} s, whole answer {whole:.1f} s ({len(answered)} answers)\n\n"
     if scans:
-        header += "Search times:\n\n" + "".join(f"- {s}\n" for s in scans) + "\n"
+        header += "From the log:\n\n" + "".join(f"- {s}\n" for s in scans) + "\n"
     out.write_text(header + "\n".join(parts))
 
 

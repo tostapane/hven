@@ -18,7 +18,7 @@ object LlamaEngine {
     }
 
     // Returns the handle, or 0 if the model can't be loaded or the grammar doesn't parse.
-    // The grammar stays off until the model emits triggerToken.
+    // The grammar stays off until the model emits triggerToken. A negative seed means a random one.
     external fun load(
         path: String,
         contextSize: Int,
@@ -29,6 +29,7 @@ object LlamaEngine {
         presencePenalty: Float,
         grammar: String,
         triggerToken: Int,
+        seed: Int,
     ): Long
 
     // Feeds before + userText + after, then blocks until the answer is complete, stop() is called,
@@ -41,6 +42,15 @@ object LlamaEngine {
         after: ByteArray,
         listener: PieceListener,
     ): Int
+
+    // Reads text into the model's memory without generating (the system turn). Tokens read, -1 on error.
+    external fun prefill(handle: Long, text: ByteArray): Int
+
+    // A copy of the model's memory, restored by restoreState(); null on error.
+    external fun saveState(handle: Long): ByteArray?
+
+    // Replaces the model's memory with a saved copy. False on error.
+    external fun restoreState(handle: Long, state: ByteArray): Boolean
 
     // Timings of the current or last generate(), safe to call from any thread while it runs:
     // [prompt tokens, prompt ms, generated tokens, generation ms].

@@ -1,10 +1,12 @@
-// Native side of LlamaEngine.kt: load a model, generate text, stop, timings, reset, free.
+// Native side of LlamaEngine.kt: load a model, prefill, generate text, stop, timings, save and restore
+// the model's memory, reset, free.
 // Kotlin can't hold C++ pointers, so it gets an Engine* as a Long (the "handle")
 // and passes it back on every call.
 
 #include <jni.h>
 #include <android/log.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <string>
@@ -91,7 +93,7 @@ Java_io_github_tostapane_hven_LlamaEngine_load(JNIEnv *env, jobject /* this */, 
                                                jint context_size, jint prompt_threads, jint generation_threads,
                                                jfloat temperature,
                                                jint top_k, jfloat presence_penalty,
-                                               jstring grammar, jint trigger_token) {
+                                               jstring grammar, jint trigger_token, jint seed) {
     llama_log_set(log_to_logcat, nullptr);
     llama_backend_init();
 
@@ -130,11 +132,55 @@ Java_io_github_tostapane_hven_LlamaEngine_load(JNIEnv *env, jobject /* this */, 
     llama_sampler_chain_add(sampler, llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 64, 1.0f, 0.0f, presence_penalty));
     llama_sampler_chain_add(sampler, llama_sampler_init_top_k(top_k));
     llama_sampler_chain_add(sampler, llama_sampler_init_temp(temperature));
-    llama_sampler_chain_add(sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+    // A negative seed means a random one; the benchmark fixes it so the same build gives the same text.
+    llama_sampler_chain_add(sampler, llama_sampler_init_dist(seed < 0 ? LLAMA_DEFAULT_SEED : seed));
 
     auto *engine = new Engine{model, ctx, sampler, llama_batch_ext_init(ctx)};
     return reinterpret_cast<jlong>(engine);
 }
+// Reads text into the model's memory without generating (control markers count), in batches of at most
+// n_batch tokens. Used for the system turn, before the user's first message. Returns the number of
+// tokens read, or -1 on error.
+extern "C" JNIEXPORT jint JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_prefill(JNIEnv *env, jobject /* this */, jlong handle, jbyteArray text) {
+    auto *engine = reinterpret_cast<Engine *>(handle);
+    const llama_vocab *vocab = llama_model_get_vocab(engine->model);
+    llama_memory_t memory = llama_get_memory(engine->ctx);
+    bool first = llama_memory_seq_pos_max(memory, 0) == -1;
+    std::vector<llama_token> tokens;
+    if (!tokenize(vocab, bytes_from_java(env, text), first, true, tokens)) return -1;
+    int n_batch = llama_n_batch(engine->ctx);
+    for (size_t i = 0; i < tokens.size(); i += n_batch) {
+        int n = std::min<int>(n_batch, tokens.size() - i);
+        int used = llama_memory_seq_pos_max(memory, 0) + 1;
+        if (used + n > static_cast<int>(llama_n_ctx(engine->ctx))) return -1;
+        fill_batch(engine->batch, tokens.data() + i, n, used);
+        if (llama_process(engine->ctx, LLAMA_PROCESS_TYPE_DECODE, engine->batch) != 0) return -1;
+    }
+    return tokens.size();
+}
+
+// A copy of the model's memory (the conversation so far), or null on error.
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_saveState(JNIEnv *env, jobject /* this */, jlong handle) {
+    auto *engine = reinterpret_cast<Engine *>(handle);
+    std::vector<uint8_t> state(llama_state_seq_get_size(engine->ctx, 0));
+    if (state.empty() || llama_state_seq_get_data(engine->ctx, state.data(), state.size(), 0) == 0) return nullptr;
+    jbyteArray array = env->NewByteArray(state.size());
+    env->SetByteArrayRegion(array, 0, state.size(), reinterpret_cast<const jbyte *>(state.data()));
+    return array;
+}
+
+// Replaces the model's memory with a copy from saveState(). Returns false on error.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_restoreState(JNIEnv *env, jobject /* this */, jlong handle,
+                                                        jbyteArray state) {
+    auto *engine = reinterpret_cast<Engine *>(handle);
+    std::string bytes = bytes_from_java(env, state);
+    llama_memory_clear(llama_get_memory(engine->ctx), true);
+    return llama_state_seq_set_data(engine->ctx, reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size(), 0) > 0;
+}
+
 // Feeds before + user_text + after, then generates until the end of the answer or stop().
 // Each piece of text goes to listener.onPiece(bytes) as soon as it's ready.
 // Returns 0 when done or stopped, 1 when the context is full, 2 on error.

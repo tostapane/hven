@@ -59,13 +59,20 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // writes visible to the other thread.
     @Volatile private var handle = 0L
     @Volatile private var loadSeconds = 0.0
+    @Volatile private var warmUpSeconds = 0.0
+    // The model's memory right after the system turn, and the text it was made from: New chat restores it.
+    private var warm: ByteArray? = null
+    private var warmText = ""
+    private var systemTokens = 0
     @Volatile private var firstWordSeconds = 0.0
     @Volatile private var stopped = false
     private var isFirstTurn = true
     private val files = Files(app)
-    // Debug builds only: every finished message goes to test-answers.jsonl for scripts/phone_test.py.
-    private val testLog = if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
-        File(app.getExternalFilesDir(null), "test-answers.jsonl") else null
+    // Debug builds only: every finished message goes to test-answers.jsonl, the setup to test-setup.json,
+    // for scripts/phone_test.py and scripts/bench.py.
+    private val testDir = if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        app.getExternalFilesDir(null) else null
+    private val testLog = testDir?.let { File(it, "test-answers.jsonl") }
 
     // Compose redraws whatever reads these when they change.
     val messages = mutableStateListOf<Message>()
@@ -95,11 +102,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 ModelConfig.PRESENCE_PENALTY,
                 app.assets.open("grammar.gbnf").bufferedReader().use { it.readText() },
                 ModelConfig.TOOL_CALL_TOKEN,
+                ModelConfig.seed,
             )
             loadSeconds = secondsSince(start)
             files.refresh()
-            ready = handle != 0L
-            status = if (ready) "" else "Can't load the model from ${file.path}"
+            if (handle == 0L) {
+                status = "Can't load the model from ${file.path}"
+                return@launch
+            }
+            status = "Getting ready…"
+            ready = warmUp()
+            status = if (ready) "" else "Couldn't read the system prompt."
+            testDir?.let { File(it, "test-setup.json").writeText(setup(file).toString()) }
         }
         viewModelScope.launch {
             while (true) {
@@ -131,8 +145,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             var result: Int
             val outputs = JSONArray()
             val results = JSONArray()
+            val counts = DoubleArray(4) // prompt tokens, prompt ms, answer tokens, answer ms, over every step
+            val steps = JSONArray() // per step: model seconds and [tokens, ms] every 50 tokens; tool seconds
             while (true) {
                 val answer = StringBuilder()
+                val stepStart = System.nanoTime()
+                val curve = JSONArray()
                 result = LlamaEngine.generate(
                     handle,
                     turn.before.toByteArray(),
@@ -144,7 +162,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     val piece = bytes.decodeToString()
                     answer.append(piece)
                     show(piece)
+                    if (testLog != null) {
+                        val (_, _, tokens, ms) = LlamaEngine.stats(handle)
+                        if (tokens >= 50.0 * (curve.length() + 1)) curve.put(JSONArray().put(tokens.toInt()).put(ms.toInt()))
+                    }
                 }
+                steps.put(JSONObject().put("model_s", secondsSince(stepStart)).put("curve", curve))
+                LlamaEngine.stats(handle).forEachIndexed { i, value -> counts[i] += value }
                 outputs.put(answer.toString())
                 val call = ModelConfig.parseToolCall(answer.toString())
                 if (call == null || result != LlamaEngine.DONE || stopped) break
@@ -153,7 +177,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     break
                 }
                 calls++
+                val toolStart = System.nanoTime()
                 val line = runTool(call)
+                steps.put(JSONObject().put("tool", call.name).put("tool_s", secondsSince(toolStart)))
                 results.put(line)
                 show("\n\n$line\n\n")
                 if (stopped) break
@@ -172,6 +198,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     .put("results", results)
                     .put("seconds", secondsSince(start))
                     .put("first_word", firstWordSeconds)
+                    .put("result", when {
+                        stopped -> "stopped"
+                        result == LlamaEngine.DONE -> "done"
+                        result == LlamaEngine.CONTEXT_FULL -> "context_full"
+                        else -> "error"
+                    })
+                    .put("steps", steps)
+                    .put("prompt_tokens", counts[0])
+                    .put("prompt_ms", counts[1])
+                    .put("answer_tokens", counts[2])
+                    .put("answer_ms", counts[3])
+                    .put("rss_mb", memoryMb("VmRSS"))
+                    .put("swap_mb", memoryMb("VmSwap"))
                     .toString() + "\n"
             )
             generating = false
@@ -204,13 +243,54 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         folders = files.folders()
     }
 
+    // What this run is made of, for the benchmark: model, settings, tools, and how long loading took.
+    private fun setup(model: File) = JSONObject()
+        .put("time_ms", System.currentTimeMillis())
+        .put("model", model.name)
+        .put("model_mb", model.length() / 1_048_576)
+        .put("context", ModelConfig.CONTEXT_SIZE)
+        .put("prompt_threads", ModelConfig.PROMPT_THREADS)
+        .put("generation_threads", ModelConfig.GENERATION_THREADS)
+        .put("temperature", ModelConfig.TEMPERATURE.toDouble())
+        .put("top_k", ModelConfig.TOP_K)
+        .put("presence_penalty", ModelConfig.PRESENCE_PENALTY.toDouble())
+        .put("seed", ModelConfig.seed)
+        .put("clock", ModelConfig.clock?.toString() ?: "real")
+        .put("tools", JSONArray(ModelConfig.TOOLS.map { JSONObject(it).getJSONObject("function").getString("name") }))
+        .put("system_tokens", systemTokens)
+        .put("folders", JSONArray(files.folders().map(::folderName)))
+        .put("load_s", loadSeconds)
+        .put("warm_up_s", warmUpSeconds)
+        .put("copy_kb", (warm?.size ?: 0) / 1024)
+        .put("ready", ready)
+
+    // Puts the system turn (prompt + tools) in the model's memory, on the model thread: restores the saved
+    // copy, or reads the text and saves a copy. A copy made from other text (the prompt changed) is made again.
+    private fun warmUp(): Boolean {
+        val start = System.nanoTime()
+        val copy = warm
+        val restored = copy != null && warmText == ModelConfig.SYSTEM_TURN && LlamaEngine.restoreState(handle, copy)
+        if (!restored) {
+            LlamaEngine.reset(handle)
+            systemTokens = LlamaEngine.prefill(handle, ModelConfig.SYSTEM_TURN.toByteArray())
+            if (systemTokens < 0) return false
+            warm = LlamaEngine.saveState(handle)
+            warmText = ModelConfig.SYSTEM_TURN
+        }
+        warmUpSeconds = secondsSince(start)
+        Log.i("hven", "warm-up %.2f s, %s, copy %d KB".format(
+            warmUpSeconds, if (restored) "restored" else "read", (warm?.size ?: 0) / 1024))
+        return true
+    }
+
     // The numbers of the current (or last) answer. Safe to call from any thread.
     private fun statsLine(): String {
         val ram = "RAM ${memoryMb("VmRSS")} MB · swap ${memoryMb("VmSwap")} MB"
         if (!ready) return ram
         val (promptTokens, promptMs, generatedTokens, generateMs) = LlamaEngine.stats(handle)
-        return "load %.1f s · first word %.1f s\nprompt %.0f tok, %.0f tok/s · answer %.0f tok, %.1f tok/s · %s".format(
+        return "load %.1f s · warm-up %.1f s · first word %.1f s\nprompt %.0f tok, %.0f tok/s · answer %.0f tok, %.1f tok/s · %s".format(
             loadSeconds,
+            warmUpSeconds,
             firstWordSeconds,
             promptTokens, perSecond(promptTokens, promptMs),
             generatedTokens, perSecond(generatedTokens, generateMs),
@@ -229,7 +309,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         messages.clear()
         status = ""
         viewModelScope.launch(modelThread) {
-            LlamaEngine.reset(handle)
+            if (!warmUp()) status = "Couldn't read the system prompt."
             isFirstTurn = true
             files.forget()
         }

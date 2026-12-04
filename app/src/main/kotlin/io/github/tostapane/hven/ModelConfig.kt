@@ -17,6 +17,10 @@ object ModelConfig {
     const val TEMPERATURE = 1.0f
     const val TOP_K = 20
     const val PRESENCE_PENALTY = 2.0f
+    // -1: random. Debug builds take a fixed one from adb (scripts/bench.py), so runs are comparable.
+    var seed = -1
+    // null: the real time. The benchmark fixes it, so the date list (and the answers) don't change.
+    var clock: LocalDateTime? = null
 
     // Kept short: the model reads it at the start of every chat. Small models act out every
     // sentence, so it states who Hven is once and otherwise only asks for behavior.
@@ -25,7 +29,7 @@ object ModelConfig {
 
     // Tool schemas, one per line, exactly as Qwen's template prints them (Python's json.dumps).
     // Must match assets/grammar.gbnf, Tools.kt and Files.kt.
-    private val TOOLS = listOf(
+    val TOOLS = listOf(
         """{"type": "function", "function": {"name": "set_timer", "description": "Start a countdown timer for a duration.", "parameters": {"type": "object", "properties": {"hours": {"type": "integer"}, "minutes": {"type": "integer"}, "seconds": {"type": "integer"}}, "required": []}}}""",
         """{"type": "function", "function": {"name": "set_alarm", "description": "Set an alarm that rings at a time of day.", "parameters": {"type": "object", "properties": {"hour": {"type": "integer", "description": "0-23"}, "minute": {"type": "integer", "description": "0-59"}}, "required": ["hour", "minute"]}}}""",
         """{"type": "function", "function": {"name": "add_calendar_event", "description": "Add an event to the calendar.", "parameters": {"type": "object", "properties": {"title": {"type": "string"}, "date": {"type": "string", "description": "YYYY-MM-DD"}, "start": {"type": "string", "description": "HH:MM, 24-hour"}, "duration_minutes": {"type": "integer"}}, "required": ["title", "date", "start"]}}}""",
@@ -47,7 +51,8 @@ object ModelConfig {
         "</IMPORTANT>"
 
     // The system turn as the template builds it when tools are present: tools, instructions, our prompt.
-    private val SYSTEM_TURN =
+    // Read into the model's memory once, before the first message (ChatViewModel.warmUp).
+    val SYSTEM_TURN =
         "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n" +
         TOOLS.joinToString("\n") + "\n</tools>\n\n" + TOOL_INSTRUCTIONS + "\n\n" + SYSTEM_PROMPT + "<|im_end|>\n"
 
@@ -58,10 +63,10 @@ object ModelConfig {
     // <|im_start|> are real. The user's text travels separately, so markers in it stay plain text.
     class Turn(val before: String, val userText: String, val after: String)
 
-    // The new part of the chat in ChatML (earlier turns are already in the model's memory): close the last
-    // answer, add the date list. The empty <think> block turns thinking off.
-    fun turn(userMessage: String, isFirstTurn: Boolean, now: LocalDateTime = LocalDateTime.now()): Turn {
-        val start = if (isFirstTurn) SYSTEM_TURN else "<|im_end|>\n"
+    // The new part of the chat in ChatML (the system turn and earlier turns are already in the model's
+    // memory): close the last answer, add the date list. The empty <think> block turns thinking off.
+    fun turn(userMessage: String, isFirstTurn: Boolean, now: LocalDateTime = clock ?: LocalDateTime.now()): Turn {
+        val start = if (isFirstTurn) "" else "<|im_end|>\n"
         return Turn(
             before = start + "<|im_start|>user\n" + dateList(now) + "\n\n",
             userText = userMessage,

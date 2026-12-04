@@ -63,6 +63,8 @@ Everything else gets decided when a milestone needs it.
   - `src/test/`: unit tests that run on the laptop (`./gradlew test`).
 - `scripts/phone_test.py`: sends test messages to the debug app on the phone over adb and checks the answers;
   cases in `scripts/*.jsonl`, reports in `build/phone-tests/`.
+- `scripts/bench.py`: the phone benchmark (speed, heat, one case per tool); cases in `bench/cases.jsonl`,
+  results in `bench/results.jsonl` and `bench/reports/` (gitignored). Spec: `../documentation/specs/benchmark.md`.
 - `gradle/libs.versions.toml`: every dependency version, in one place.
 - `settings.gradle.kts`, `build.gradle.kts`, `app/build.gradle.kts`: build config.
 - `gradlew`, `gradle/wrapper/`: pinned Gradle; build with `./gradlew installDebug`.

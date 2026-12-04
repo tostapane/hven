@@ -10,3 +10,8 @@ local.properties
 
 # Editor settings
 .vscode/
+
+# Phone benchmark results and reports
+bench/results.jsonl
+bench/reports/
+__pycache__/
