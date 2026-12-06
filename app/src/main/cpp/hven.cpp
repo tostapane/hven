@@ -1,24 +1,81 @@
 // Native side of LlamaEngine.kt: load a model, prefill, generate text, stop, timings, save and restore
-// the model's memory, reset, free.
+// the model's memory, reset, free. For a mixture of experts read from storage, Prefetcher starts reading experts early.
 // Kotlin can't hold C++ pointers, so it gets an Engine* as a Long (the "handle")
 // and passes it back on every call.
 
 #include <jni.h>
 #include <android/log.h>
 
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <sys/mman.h>
+#include <time.h>
+
 #include <algorithm>
+#include <array>
+#include <fstream>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <limits>
+#include <mutex>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
+#include "gguf.h"
 #include "llama.h"
+
+// Reads a mixture-of-experts model's experts from the file before the model computes with them: several threads read
+// pieces that aren't in memory yet, in parallel and in large blocks, into the cache the model's mapped file uses.
+struct Prefetcher {
+    static constexpr size_t PIECE = 512 * 1024;
+    int fd;
+    const unsigned char *map;  // our own view of the file, only to ask which pages are in memory (mincore)
+    size_t file_size;
+    size_t warm_bytes;  // after each answer, read back this much of the experts, from the first layer (warm())
+    int n_expert;
+    // Per layer: file offsets of the gate, up and down expert tensors (empty for layers without experts),
+    // and the bytes of one expert in each (an expert is one contiguous slice of each tensor).
+    std::vector<std::array<size_t, 3>> offsets;
+    std::vector<std::array<size_t, 3>> expert_bytes;
+    std::mutex mutex;
+    std::condition_variable wake;
+    std::deque<std::pair<size_t, size_t>> queue;  // (offset, bytes) pieces still to read
+    bool quit = false;
+    std::vector<std::thread> threads;
+};
+
+using Clock = std::chrono::steady_clock;
+static constexpr std::array<int, 5> CHECKPOINTS{1, 16, 64, 128, 256};
+
+struct Counters {
+    int64_t cpu_ns = -1;
+    int64_t read_bytes = -1;
+};
+
+struct GenerationTrace {
+    int prompt_tokens = 0;
+    int output_tokens = 0;
+    int end_tokens = 0;
+    std::array<double, 5> checkpoints_ms{};
+    Counters start, first, finish;
+};
 
 struct Engine {
     llama_model *model;
     llama_context *ctx;
     llama_sampler *sampler;
     llama_batch_ext *batch;
+    Prefetcher *prefetcher;  // null for models without experts or with prefetching off
+    int random_access_ranges;
     // Written by stop() on the UI thread, read by generate() on the model thread.
     std::atomic<bool> stop_requested{false};
     // Timings of the current or last generate(), returned by stats(). Atomic because stats()
@@ -27,12 +84,60 @@ struct Engine {
     std::atomic<double> prompt_ms{0};
     std::atomic<int> generated_tokens{0};
     std::atomic<double> generate_ms{0};
+    GenerationTrace trace;
 };
 
-using Clock = std::chrono::steady_clock;
+// Samples process-wide CPU and storage counters, including the expert-prefetch threads.
+static Counters process_counters() {
+    Counters counters;
+    timespec cpu{};
+    if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &cpu) == 0) {
+        counters.cpu_ns = cpu.tv_sec * INT64_C(1000000000) + cpu.tv_nsec;
+    }
+    FILE *io = fopen("/proc/self/io", "r");
+    if (io) {
+        char line[128];
+        long long bytes;
+        while (fgets(line, sizeof line, io)) {
+            if (sscanf(line, "read_bytes: %lld", &bytes) == 1) {
+                counters.read_bytes = bytes;
+                break;
+            }
+        }
+        fclose(io);
+    }
+    return counters;
+}
 
-static double ms_since(Clock::time_point start) {
-    return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+// A missing or non-monotonic proc counter produces an unavailable delta.
+static int64_t delta(int64_t before, int64_t after) {
+    return before >= 0 && after >= before ? after - before : -1;
+}
+
+// Picks the highest-logit regular token without allocating a sampler or stopping at an end marker.
+static llama_token greedy_without_end(llama_context *ctx, const llama_vocab *vocab) {
+    const float *logits = llama_get_logits_ith(ctx, -1);
+    if (!logits) return LLAMA_TOKEN_NULL;
+    llama_token chosen = LLAMA_TOKEN_NULL;
+    float best = -std::numeric_limits<float>::infinity();
+    for (llama_token id = 0; id < llama_vocab_n_tokens(vocab); id++) {
+        if (logits[id] > best && !llama_vocab_is_eog(vocab, id)) {
+            chosen = id;
+            best = logits[id];
+        }
+    }
+    return chosen;
+}
+
+// Counts resident file bytes, discounting bytes beyond EOF on the final page.
+static int64_t resident_bytes(void *mapping, size_t size) {
+    long page_size = sysconf(_SC_PAGESIZE);
+    if (page_size <= 0) return -1;
+    size_t page = page_size;
+    std::vector<unsigned char> pages((size - 1) / page + 1);
+    if (mincore(mapping, size, pages.data()) != 0) return -1;
+    size_t count = std::count_if(pages.begin(), pages.end(), [](unsigned char v) { return v & 1; });
+    return count * page - ((pages.back() & 1) ? pages.size() * page - size : 0);
 }
 
 // llama.cpp prints to stderr, which Android throws away; send it to logcat instead.
@@ -86,56 +191,241 @@ static void fill_batch(llama_batch_ext *batch, const llama_token *tokens, int n_
     llama_batch_ext_set_output_logits(batch, n_tokens - 1, true);
 }
 
-// Returns the handle, or 0 if the model can't be loaded or the grammar doesn't parse.
-// The grammar stays off until the model emits trigger_token.
+// Whether every page of the file range is already in memory.
+static bool in_memory(const Prefetcher *p, size_t offset, size_t bytes) {
+    static const size_t page = sysconf(_SC_PAGESIZE);
+    size_t start = offset / page * page;
+    std::vector<unsigned char> pages((offset + bytes - start + page - 1) / page);
+    if (mincore(const_cast<unsigned char *>(p->map) + start, offset + bytes - start, pages.data()) != 0) return false;
+    return std::all_of(pages.begin(), pages.end(), [](unsigned char v) { return v & 1; });
+}
+
+// One reader thread: takes the next queued piece and, unless it's in memory already, reads it (and drops the copy:
+// what we want is the file cache filled).
+static void prefetch_loop(Prefetcher *p) {
+    std::vector<char> buffer(Prefetcher::PIECE);
+    std::unique_lock<std::mutex> lock(p->mutex);
+    while (true) {
+        p->wake.wait(lock, [p] { return p->quit || !p->queue.empty(); });
+        if (p->quit) return;
+        auto [offset, bytes] = p->queue.front();
+        p->queue.pop_front();
+        lock.unlock();
+        if (!in_memory(p, offset, bytes)) pread(p->fd, buffer.data(), bytes, offset);
+        lock.lock();
+    }
+}
+
+// Queues one expert of one layer (its gate, up and down slices) in pieces. Expects the mutex held.
+static void queue_expert(Prefetcher *p, int layer, int expert) {
+    for (int i = 0; i < 3; i++) {
+        size_t start = p->offsets[layer][i] + expert * p->expert_bytes[layer][i];
+        size_t end = start + p->expert_bytes[layer][i];
+        for (size_t o = start; o < end; o += Prefetcher::PIECE) p->queue.emplace_back(o, std::min(Prefetcher::PIECE, end - o));
+    }
+}
+
+// Called by llama.cpp at each step of the computation. At "ffn_moe_topk-N" layer N's router has picked: ask for those
+// experts now and, when reading a prompt (nearly every expert gets picked), for all of layer N + 1 too.
+static bool on_node(ggml_tensor *t, bool ask, void *user_data) {
+    if (strncmp(t->name, "ffn_moe_topk-", 13) != 0) return false;
+    if (ask) return true;
+    auto *p = static_cast<Prefetcher *>(user_data);
+    int layer = atoi(t->name + 13);
+    if (layer >= static_cast<int>(p->offsets.size()) || p->offsets[layer][0] == 0) return true;
+    std::vector<bool> picked(p->n_expert, false);
+    for (int64_t token = 0; token < t->ne[1]; token++) {
+        for (int64_t k = 0; k < t->ne[0]; k++) {
+            int expert = *reinterpret_cast<const int32_t *>(static_cast<const char *>(t->data) + k * t->nb[0] + token * t->nb[1]);
+            if (expert >= 0 && expert < p->n_expert) picked[expert] = true;
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(p->mutex);
+        p->queue.clear();  // what's still queued is for layers already computed
+        for (int e = 0; e < p->n_expert; e++) if (picked[e]) queue_expert(p, layer, e);
+        bool prompt = t->ne[1] > 1;
+        if (prompt && layer + 1 < static_cast<int>(p->offsets.size()) && p->offsets[layer + 1][0] != 0) {
+            for (int e = 0; e < p->n_expert; e++) queue_expert(p, layer + 1, e);
+        }
+    }
+    p->wake.notify_all();
+    return true;
+}
+
+// Between messages: queue whole layers of experts in the order the next prompt reads them, up to warm_bytes, so it
+// finds its first layers in memory (a prompt pass leaves the last layers there and the first ones dropped).
+// The next router step drops whatever is still queued.
+static void warm(Prefetcher *p) {
+    if (!p || p->warm_bytes == 0) return;
+    {
+        std::lock_guard<std::mutex> lock(p->mutex);
+        p->queue.clear();
+        size_t queued = 0;
+        for (size_t layer = 0; layer < p->offsets.size(); layer++) {
+            if (p->offsets[layer][0] == 0) continue;
+            size_t layer_bytes = 0;
+            for (int i = 0; i < 3; i++) layer_bytes += p->expert_bytes[layer][i] * p->n_expert;
+            if (queued + layer_bytes > p->warm_bytes) break;
+            for (int e = 0; e < p->n_expert; e++) queue_expert(p, layer, e);
+            queued += layer_bytes;
+        }
+    }
+    p->wake.notify_all();
+}
+
+// A Prefetcher with n_threads readers for the model file at path, or null if the model has no expert tensors.
+static Prefetcher *prefetcher_open(const char *path, const llama_model *model, int n_threads, int warm_mb) {
+    char arch[64], count[16];
+    if (llama_model_meta_val_str(model, "general.architecture", arch, sizeof arch) < 0) return nullptr;
+    if (llama_model_meta_val_str(model, (std::string(arch) + ".expert_count").c_str(), count, sizeof count) < 0) return nullptr;
+    int n_expert = atoi(count);
+    gguf_context *gguf = gguf_init_from_file(path, {/*.no_alloc =*/ true, /*.ctx =*/ nullptr});
+    if (!gguf || n_expert <= 0) {
+        if (gguf) gguf_free(gguf);
+        return nullptr;
+    }
+    auto *p = new Prefetcher{};
+    p->n_expert = n_expert;
+    p->warm_bytes = static_cast<size_t>(warm_mb) * 1024 * 1024;
+    bool any = false;
+    for (int layer = 0; layer < llama_model_n_layer(model); layer++) {
+        std::array<size_t, 3> offsets{}, bytes{};
+        const char *names[3] = {"ffn_gate_exps", "ffn_up_exps", "ffn_down_exps"};
+        bool found = true;
+        for (int i = 0; i < 3 && found; i++) {
+            int64_t id = gguf_find_tensor(gguf, ("blk." + std::to_string(layer) + "." + names[i] + ".weight").c_str());
+            found = id >= 0;
+            if (found) {
+                offsets[i] = gguf_get_data_offset(gguf) + gguf_get_tensor_offset(gguf, id);
+                bytes[i] = gguf_get_tensor_size(gguf, id) / n_expert;
+            }
+        }
+        if (!found) offsets = bytes = {};
+        any = any || found;
+        p->offsets.push_back(offsets);
+        p->expert_bytes.push_back(bytes);
+    }
+    gguf_free(gguf);
+    p->fd = any ? open(path, O_RDONLY) : -1;
+    struct stat st{};
+    void *map = p->fd >= 0 && fstat(p->fd, &st) == 0 ? mmap(nullptr, st.st_size, PROT_READ, MAP_SHARED, p->fd, 0) : MAP_FAILED;
+    if (map == MAP_FAILED) {
+        if (p->fd >= 0) close(p->fd);
+        delete p;
+        return nullptr;
+    }
+    p->map = static_cast<const unsigned char *>(map);
+    p->file_size = st.st_size;
+    // Our reads get exactly the pieces asked for, without Android reading on past them.
+    posix_fadvise(p->fd, 0, 0, POSIX_FADV_RANDOM);
+    for (int i = 0; i < n_threads; i++) p->threads.emplace_back(prefetch_loop, p);
+    return p;
+}
+
+static void prefetcher_close(Prefetcher *p) {
+    if (!p) return;
+    {
+        std::lock_guard<std::mutex> lock(p->mutex);
+        p->quit = true;
+    }
+    p->wake.notify_all();
+    for (auto &t : p->threads) t.join();
+    munmap(const_cast<unsigned char *>(p->map), p->file_size);
+    close(p->fd);
+    delete p;
+}
+
+// Tells Android that the mapped model file (found by name in /proc/self/maps) is read in random order: a missing
+// page then reads only itself, not a window of neighbors that would push useful experts out of memory.
+static int advise_random(const std::string &path) {
+    std::string name = path.substr(path.find_last_of('/') + 1);
+    std::ifstream maps("/proc/self/maps");
+    std::string line;
+    int ranges = 0;
+    while (std::getline(maps, line)) {
+        if (line.size() < name.size() || line.compare(line.size() - name.size(), name.size(), name) != 0) continue;
+        uintptr_t start = std::stoull(line.substr(0, line.find('-')), nullptr, 16);
+        uintptr_t end = std::stoull(line.substr(line.find('-') + 1, line.find(' ')), nullptr, 16);
+        if (madvise(reinterpret_cast<void *>(start), end - start, MADV_RANDOM) == 0) ranges++;
+    }
+    __android_log_print(ANDROID_LOG_INFO, "hven", "random access advice on %d mapped ranges", ranges);
+    return ranges;
+}
+
+// Frees what load() made so far, for its error paths; returns 0, load()'s "no handle".
+static jlong load_failed(llama_model *model, llama_context *ctx, Prefetcher *prefetcher) {
+    if (ctx) llama_free(ctx);
+    prefetcher_close(prefetcher);
+    llama_model_free(model);
+    return 0;
+}
+
+// Returns the handle, or 0 if the model can't be loaded, the grammar doesn't parse or trigger isn't one token.
+// The grammar stays off until the model emits the trigger token.
 extern "C" JNIEXPORT jlong JNICALL
 Java_io_github_tostapane_hven_LlamaEngine_load(JNIEnv *env, jobject /* this */, jstring path,
                                                jint context_size, jint prompt_threads, jint generation_threads,
-                                               jfloat temperature,
-                                               jint top_k, jfloat presence_penalty,
-                                               jstring grammar, jint trigger_token, jint seed) {
+                                               jfloat temperature, jint top_k, jfloat top_p, jfloat presence_penalty,
+                                               jfloat repeat_penalty, jboolean repack, jint prefetch_threads, jint warm_mb,
+                                               jint prompt_chunk, jboolean random_access, jstring grammar,
+                                               jstring trigger_text, jint seed) {
     llama_log_set(log_to_logcat, nullptr);
     llama_backend_init();
 
+    llama_model_params model_params = llama_model_default_params();
+    // Tables the model only looks rows up in (Gemma 4's per-layer embeddings) stay in the file, read on demand.
+    model_params.lazy_mode = LLAMA_LAZY_MODE_ON;
+    // Off: weights stay in the mapped file, so a model bigger than RAM still loads (see ModelConfig.repack).
+    model_params.use_extra_bufts = repack;
     const char *c_path = env->GetStringUTFChars(path, nullptr);
-    llama_model *model = llama_model_load_from_file(c_path, llama_model_default_params());
+    llama_model *model = llama_model_load_from_file(c_path, model_params);
+    // Prefetching only helps when the weights stay in the file (repack off).
+    Prefetcher *prefetcher =
+        model && prefetch_threads > 0 && !repack ? prefetcher_open(c_path, model, prefetch_threads, warm_mb) : nullptr;
+    int random_access_ranges = model && random_access ? advise_random(c_path) : 0;
     env->ReleaseStringUTFChars(path, c_path);
     if (!model) return 0;
+    __android_log_print(ANDROID_LOG_INFO, "hven", "prefetching experts: %d threads", prefetcher ? prefetch_threads : 0);
 
     llama_context_params params = llama_context_default_params();
     params.n_ctx = context_size;
     params.n_threads = generation_threads;
     params.n_threads_batch = prompt_threads;
+    // Prompt tokens computed together. A mixture of experts needs nearly every expert for each chunk, so bigger
+    // chunks mean fewer passes over the experts (more working memory).
+    params.n_ubatch = prompt_chunk;
     params.n_outputs_max = 1;  // we only read the last token's logits: saves ~500 MB
+    params.cb_eval = prefetcher ? on_node : nullptr;
+    params.cb_eval_user_data = prefetcher;
     llama_context *ctx = llama_init_from_model(model, params);
-    if (!ctx) {
-        llama_model_free(model);
-        return 0;
-    }
+    if (!ctx) return load_failed(model, nullptr, prefetcher);
 
     const llama_vocab *vocab = llama_model_get_vocab(model);
+    const char *c_trigger = env->GetStringUTFChars(trigger_text, nullptr);
+    std::vector<llama_token> trigger_tokens;
+    bool one_token = tokenize(vocab, c_trigger, false, true, trigger_tokens) && trigger_tokens.size() == 1;
+    env->ReleaseStringUTFChars(trigger_text, c_trigger);
+    if (!one_token) return load_failed(model, ctx, prefetcher);
+    llama_token trigger = trigger_tokens[0];
     const char *c_grammar = env->GetStringUTFChars(grammar, nullptr);
-    llama_token trigger = trigger_token;
     llama_sampler *grammar_sampler =
         llama_sampler_init_grammar_lazy_patterns(vocab, c_grammar, "root", nullptr, 0, &trigger, 1);
     env->ReleaseStringUTFChars(grammar, c_grammar);
-    if (!grammar_sampler) {
-        llama_free(ctx);
-        llama_model_free(model);
-        return 0;
-    }
+    if (!grammar_sampler) return load_failed(model, ctx, prefetcher);
 
     // How the next token is picked from the model's predictions.
     llama_sampler *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
     llama_sampler_chain_add(sampler, grammar_sampler);  // first: later steps see only allowed tokens
     // Penalize tokens seen in the last 64 (llama.cpp's default window), to avoid repetition.
-    llama_sampler_chain_add(sampler, llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 64, 1.0f, 0.0f, presence_penalty));
+    llama_sampler_chain_add(sampler, llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 64, repeat_penalty, 0.0f, presence_penalty));
     llama_sampler_chain_add(sampler, llama_sampler_init_top_k(top_k));
+    llama_sampler_chain_add(sampler, llama_sampler_init_top_p(top_p, 1));
     llama_sampler_chain_add(sampler, llama_sampler_init_temp(temperature));
     // A negative seed means a random one; the benchmark fixes it so the same build gives the same text.
     llama_sampler_chain_add(sampler, llama_sampler_init_dist(seed < 0 ? LLAMA_DEFAULT_SEED : seed));
 
-    auto *engine = new Engine{model, ctx, sampler, llama_batch_ext_init(ctx)};
+    auto *engine = new Engine{model, ctx, sampler, llama_batch_ext_init(ctx), prefetcher, random_access_ranges};
     return reinterpret_cast<jlong>(engine);
 }
 // Reads text into the model's memory without generating (control markers count), in batches of at most
@@ -187,10 +477,17 @@ Java_io_github_tostapane_hven_LlamaEngine_restoreState(JNIEnv *env, jobject /* t
 extern "C" JNIEXPORT jint JNICALL
 Java_io_github_tostapane_hven_LlamaEngine_generate(JNIEnv *env, jobject /* this */, jlong handle,
                                                    jbyteArray before, jbyteArray user_text,
-                                                   jbyteArray after, jobject listener) {
+                                                   jbyteArray after, jint fixed_prompt, jint fixed_output,
+                                                   jboolean counters, jobject listener) {
     auto *engine = reinterpret_cast<Engine *>(handle);
     engine->stop_requested = false;
-    llama_sampler_reset(engine->sampler);  // a grammar triggered last turn must not carry over
+    engine->trace = {};
+    engine->prompt_tokens = 0;
+    engine->prompt_ms = 0;
+    engine->generated_tokens = 0;
+    engine->generate_ms = 0;
+    bool fixed = fixed_prompt > 0;
+    if (!fixed) llama_sampler_reset(engine->sampler);
     const llama_vocab *vocab = llama_model_get_vocab(engine->model);
     llama_memory_t memory = llama_get_memory(engine->ctx);
 
@@ -198,19 +495,33 @@ Java_io_github_tostapane_hven_LlamaEngine_generate(JNIEnv *env, jobject /* this 
     // Control markers count in our template, not in what the user typed.
     bool first = llama_memory_seq_pos_max(memory, 0) == -1;
     std::vector<llama_token> prompt_tokens;
-    if (!tokenize(vocab, bytes_from_java(env, before), first, true, prompt_tokens) ||
-        !tokenize(vocab, bytes_from_java(env, user_text), false, false, prompt_tokens) ||
-        !tokenize(vocab, bytes_from_java(env, after), false, true, prompt_tokens)) return 2;
+    if (!tokenize(vocab, bytes_from_java(env, before), first, true, prompt_tokens)) return 2;
+    size_t before_count = prompt_tokens.size();
+    if (!tokenize(vocab, bytes_from_java(env, user_text), false, false, prompt_tokens)) return 2;
+    if (fixed) {
+        std::vector<llama_token> suffix;
+        if (!tokenize(vocab, bytes_from_java(env, after), false, true, suffix)) return 2;
+        size_t target = fixed_prompt;
+        if (fixed_output <= 0 || target <= before_count + suffix.size() ||
+            target > prompt_tokens.size() + suffix.size()) return 2;
+        prompt_tokens.resize(fixed_prompt - suffix.size());
+        prompt_tokens.insert(prompt_tokens.end(), suffix.begin(), suffix.end());
+    } else if (!tokenize(vocab, bytes_from_java(env, after), false, true, prompt_tokens)) {
+        return 2;
+    }
     int n_prompt = prompt_tokens.size();
-
     engine->prompt_tokens = n_prompt;
-    engine->prompt_ms = 0;
-    engine->generated_tokens = 0;
-    engine->generate_ms = 0;
-    Clock::time_point start = Clock::now();
+    int context = llama_n_ctx(engine->ctx);
+    int used = llama_memory_seq_pos_max(memory, 0) + 1;
+    if (n_prompt <= 0) return 2;
+    if (n_prompt > context - used || (fixed && fixed_output - 1 > context - used - n_prompt)) return 1;
 
     jmethodID on_piece = env->GetMethodID(env->GetObjectClass(listener), "onPiece", "([B)V");
     std::string pending;  // generated bytes not sent yet (an unfinished UTF-8 character)
+    GenerationTrace &trace = engine->trace;
+    if (fixed && counters) trace.start = process_counters();
+    auto start = Clock::now();
+    auto first_token = start;
 
     // Tokens to feed next: the whole prompt first, then one sampled token at a time.
     const llama_token *next = prompt_tokens.data();
@@ -218,26 +529,45 @@ Java_io_github_tostapane_hven_LlamaEngine_generate(JNIEnv *env, jobject /* this 
     llama_token token;
 
     while (!engine->stop_requested) {
-        int used = llama_memory_seq_pos_max(memory, 0) + 1;
-        if (used + n_next > static_cast<int>(llama_n_ctx(engine->ctx))) return 1;
+        used = llama_memory_seq_pos_max(memory, 0) + 1;
+        if (used + n_next > context) return 1;
 
         fill_batch(engine->batch, next, n_next, used);
         if (llama_process(engine->ctx, LLAMA_PROCESS_TYPE_DECODE, engine->batch) != 0) return 2;
 
-        token = llama_sampler_sample(engine->sampler, engine->ctx, -1);
+        bool prefill = next == prompt_tokens.data();
+        if (prefill) trace.prompt_tokens = n_prompt;
+        token = fixed ? greedy_without_end(engine->ctx, vocab) : llama_sampler_sample(engine->sampler, engine->ctx, -1);
+        if (token == LLAMA_TOKEN_NULL) return 2;
+        auto now = Clock::now();
 
         // The first round reads the whole prompt; every later round generates one token.
-        if (next == prompt_tokens.data()) {
-            engine->prompt_ms = ms_since(start);
-            start = Clock::now();
+        if (prefill) {
+            engine->prompt_ms = std::chrono::duration<double, std::milli>(now - start).count();
+            first_token = now;
+            if (fixed && counters) trace.first = process_counters();
         } else {
             engine->generated_tokens++;
-            engine->generate_ms = ms_since(start);
+            engine->generate_ms = std::chrono::duration<double, std::milli>(now - first_token).count();
         }
-        if (llama_vocab_is_eog(vocab, token)) break;  // end of the answer
+        if (llama_vocab_is_eog(vocab, token)) {
+            trace.end_tokens++;
+            break;
+        }
+        trace.output_tokens++;
+        if (fixed) {
+            auto i = std::find(CHECKPOINTS.begin(), CHECKPOINTS.end(), trace.output_tokens);
+            if (i != CHECKPOINTS.end()) {
+                trace.checkpoints_ms[i - CHECKPOINTS.begin()] = std::chrono::duration<double, std::milli>(now - start).count();
+            }
+            if (counters && trace.output_tokens == fixed_output) {
+                trace.finish = fixed_output == 1 ? trace.first : process_counters();
+            }
+        }
 
         char buf[256];
-        int len = llama_token_to_piece(vocab, token, buf, sizeof buf, 0, false);
+        // Control tokens show too: LFM2.5's <|tool_call_start|> is one, and parseToolCall looks for it.
+        int len = llama_token_to_piece(vocab, token, buf, sizeof buf, 0, true);
         if (len < 0) return 2;
         pending.append(buf, len);
 
@@ -252,10 +582,84 @@ Java_io_github_tostapane_hven_LlamaEngine_generate(JNIEnv *env, jobject /* this 
             pending.erase(0, ready);
         }
 
+        if (fixed && trace.output_tokens == fixed_output) break;
         next = &token;
         n_next = 1;
     }
+    warm(engine->prefetcher);
     return 0;
+}
+
+// Actual sizes/threads of the loaded engine, plus the number of GGUF ranges advised for random access.
+extern "C" JNIEXPORT jintArray JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_configuration(JNIEnv *env, jobject /* this */, jlong handle) {
+    auto *engine = reinterpret_cast<Engine *>(handle);
+    auto *prefetcher = engine->prefetcher;
+    jint values[] = {static_cast<jint>(llama_n_ctx(engine->ctx)), llama_n_threads_batch(engine->ctx),
+                     llama_n_threads(engine->ctx), static_cast<jint>(llama_n_batch(engine->ctx)),
+                     static_cast<jint>(llama_n_ubatch(engine->ctx)),
+                     prefetcher ? static_cast<jint>(prefetcher->threads.size()) : 0,
+                     prefetcher ? static_cast<jint>(prefetcher->warm_bytes / (1024 * 1024)) : 0,
+                     engine->random_access_ranges};
+    jintArray array = env->NewIntArray(std::size(values));
+    env->SetIntArrayRegion(array, 0, std::size(values), values);
+    return array;
+}
+
+// The GGUF's model description, including the weight type reported by llama.cpp.
+extern "C" JNIEXPORT jstring JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_modelDescription(JNIEnv *env, jobject /* this */, jlong handle) {
+    auto *engine = reinterpret_cast<Engine *>(handle);
+    char name[256]{};
+    llama_model_desc(engine->model, name, sizeof name);
+    return env->NewStringUTF(name);
+}
+
+// Residency of a single full-file view of the GGUF. mincore does not fault in the mapped pages.
+extern "C" JNIEXPORT jlong JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_residentBytes(JNIEnv *env, jobject /* this */, jlong handle, jstring path) {
+    auto *prefetcher = reinterpret_cast<Engine *>(handle)->prefetcher;
+    const char *name = env->GetStringUTFChars(path, nullptr);
+    int fd = prefetcher ? prefetcher->fd : open(name, O_RDONLY | O_CLOEXEC);
+    bool writable = access(name, W_OK) == 0;
+    env->ReleaseStringUTFChars(path, name);
+    if (fd < 0) return -1;
+    struct stat st{};
+    jlong result = -1;
+    if (fstat(fd, &st) == 0 && st.st_size > 0 && (writable || st.st_uid == geteuid())) {
+        size_t size = st.st_size;
+        void *mapping = prefetcher ? const_cast<unsigned char *>(prefetcher->map)
+                                   : mmap(nullptr, size, PROT_NONE, MAP_SHARED, fd, 0);
+        if (mapping != MAP_FAILED) {
+            result = resident_bytes(mapping, size);
+            if (!prefetcher) munmap(mapping, size);
+        }
+    }
+    if (!prefetcher) close(fd);
+    return result;
+}
+
+// Output and end markers have separate counts. Missing phase counters use -1.
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_tokenTrace(JNIEnv *env, jobject /* this */, jlong handle) {
+    auto &trace = reinterpret_cast<Engine *>(handle)->trace;
+    jlong values[] = {trace.prompt_tokens, trace.output_tokens, trace.end_tokens,
+                      delta(trace.start.read_bytes, trace.first.read_bytes),
+                      delta(trace.first.read_bytes, trace.finish.read_bytes),
+                      delta(trace.start.cpu_ns, trace.first.cpu_ns),
+                      delta(trace.first.cpu_ns, trace.finish.cpu_ns)};
+    jlongArray array = env->NewLongArray(std::size(values));
+    env->SetLongArrayRegion(array, 0, std::size(values), values);
+    return array;
+}
+
+// Milliseconds since the prompt pass began, at output tokens 1, 16, 64, 128 and 256.
+extern "C" JNIEXPORT jdoubleArray JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_checkpoints(JNIEnv *env, jobject /* this */, jlong handle) {
+    auto &times = reinterpret_cast<Engine *>(handle)->trace.checkpoints_ms;
+    jdoubleArray array = env->NewDoubleArray(times.size());
+    env->SetDoubleArrayRegion(array, 0, times.size(), times.data());
+    return array;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -287,6 +691,7 @@ Java_io_github_tostapane_hven_LlamaEngine_free(JNIEnv * /* env */, jobject /* th
     llama_batch_ext_free(engine->batch);
     llama_sampler_free(engine->sampler);
     llama_free(engine->ctx);
+    prefetcher_close(engine->prefetcher);
     llama_model_free(engine->model);
     delete engine;
 }

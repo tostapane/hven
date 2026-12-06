@@ -16,15 +16,17 @@ object Tools {
     private class Action(val intent: Intent, val line: String)
 
     // Runs the call and returns the chat line: what was set, or why nothing was.
-    fun run(context: Context, call: ModelConfig.ToolCall): String {
+    fun run(context: Context, call: ModelConfig.ToolCall, intercept: ((Intent) -> String)? = null): String {
         val action = when (call.name) {
             "set_timer" -> timer(call.args)
             "set_alarm" -> alarm(call.args)
             "add_calendar_event" -> calendarEvent(call.args)
             else -> null
         } ?: return "Couldn't do that: the request had missing or invalid values."
+        val intent = action.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (intercept != null) return intercept(intent)
         return try {
-            context.startActivity(action.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(intent)
             action.line
         } catch (e: ActivityNotFoundException) {
             "No app on this phone can handle it. ${action.line}"

@@ -1,0 +1,8 @@
+{
+  "suite": "tune",
+  "repeats": 3,
+  "profiles": [
+    {"name": "baseline", "model": "lfm", "prompt_chunk": 512},
+    {"name": "larger-chunk", "model": "lfm", "prompt_chunk": 2048}
+  ]
+}

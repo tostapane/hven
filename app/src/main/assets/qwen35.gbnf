@@ -1,5 +1,5 @@
 # What follows <tool_call>: our functions, parameters in schema order, values of the right shape.
-# Must match the tool list in ModelConfig.kt. Ranges (hour <= 23) are checked by the tool code.
+# Must match ModelConfig.TOOLS and Qwen35.kt. Ranges (hour <= 23) are checked by the tool code.
 root ::= "<tool_call>\n<function=" (timer | alarm | event | find-files | read-file) "</function>\n</tool_call>"
 
 timer ::= "set_timer>\n" (hours minutes? seconds? | minutes seconds? | seconds)

@@ -1,8 +1,10 @@
+// The chat screen, its model-thread conversation, and the existing debug test log.
 package io.github.tostapane.hven
 
 import android.app.Application
 import android.content.pm.ApplicationInfo
 import android.net.Uri
+import android.os.Build
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,6 +48,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.time.ZoneId
 import java.util.concurrent.Executors
 
 data class Message(val fromUser: Boolean, val text: String)
@@ -68,11 +71,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var stopped = false
     private var isFirstTurn = true
     private val files = Files(app)
+    // Picked before this is created (MainActivity); a model switch means a new app start.
+    private val model = ModelConfig.current
+    private val modelFile = File(app.getExternalFilesDir(null), model.fileName)
     // Debug builds only: every finished message goes to test-answers.jsonl, the setup to test-setup.json,
     // for scripts/phone_test.py and scripts/bench.py.
     private val testDir = if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
         app.getExternalFilesDir(null) else null
     private val testLog = testDir?.let { File(it, "test-answers.jsonl") }
+    private var benchmarkPassage: String? = null
 
     // Compose redraws whatever reads these when they change.
     val messages = mutableStateListOf<Message>()
@@ -90,34 +97,54 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch(modelThread) {
-            val file = File(app.getExternalFilesDir(null), ModelConfig.FILE_NAME)
+            val overnight = Overnight.enabled
+            val beforeLoad = if (overnight) Overnight.snapshot(modelFile) else null
             val start = System.nanoTime()
             handle = LlamaEngine.load(
-                file.path,
+                modelFile.path,
                 ModelConfig.CONTEXT_SIZE,
-                ModelConfig.PROMPT_THREADS,
-                ModelConfig.GENERATION_THREADS,
-                ModelConfig.TEMPERATURE,
-                ModelConfig.TOP_K,
-                ModelConfig.PRESENCE_PENALTY,
-                app.assets.open("grammar.gbnf").bufferedReader().use { it.readText() },
-                ModelConfig.TOOL_CALL_TOKEN,
+                ModelConfig.promptThreads,
+                ModelConfig.generationThreads,
+                model.temperature,
+                model.topK,
+                model.topP,
+                model.presencePenalty,
+                model.repeatPenalty,
+                model.repack,
+                ModelConfig.prefetchThreads,
+                ModelConfig.warmMb,
+                ModelConfig.promptChunk,
+                ModelConfig.randomAccess,
+                app.assets.open(model.grammarFile).bufferedReader().use { it.readText() },
+                model.toolCallStart,
                 ModelConfig.seed,
             )
             loadSeconds = secondsSince(start)
-            files.refresh()
+            val afterLoadReads = if (overnight && Overnight.counters) Overnight.storageBytes() else null
+            if (!overnight) files.refresh()
             if (handle == 0L) {
-                status = "Can't load the model from ${file.path}"
+                status = "Can't load the model from ${modelFile.path}"
+                if (overnight) writeSetup(setup().put("overnight", true).put("error", status)
+                    .put("before_load", beforeLoad).nullable("load_read_bytes", counterDelta(beforeLoad?.storageBytes(), afterLoadReads)))
                 return@launch
             }
             status = "Getting ready…"
             ready = warmUp()
             status = if (ready) "" else "Couldn't read the system prompt."
-            testDir?.let { File(it, "test-setup.json").writeText(setup(file).toString()) }
+            val afterWarmup = if (overnight) Overnight.snapshot(modelFile, handle, scan = true) else null
+            testDir?.let { dir ->
+                val record = setup()
+                if (overnight) {
+                    benchmarkPassage = runCatching { File(dir, BENCH_PASSAGE_FILE).readText() }.getOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                    addOvernightSetup(record, beforeLoad, afterLoadReads, afterWarmup)
+                }
+                writeSetup(record)
+            }
         }
         viewModelScope.launch {
             while (true) {
-                stats = statsLine()
+                if (!Overnight.enabled) stats = statsLine()
                 delay(1000)
             }
         }
@@ -125,112 +152,221 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     // Runs one user message: the model may call up to MAX_TOOL_CALLS tools, each result going straight
     // back to it, until it answers in plain text. The bubble shows the calls, their results and the answer.
-    fun send(text: String) {
+    fun send(text: String) = send(text, request = null, restorePrefix = false)
+
+    // Runs a regular message or one instrumented debug request on the same loaded engine.
+    private fun send(text: String, request: BenchRequest?, restorePrefix: Boolean) {
         if (!ready || generating || text.isBlank()) return
         messages += Message(fromUser = true, text = text)
         messages += Message(fromUser = false, text = "")
         generating = true
         stopped = false
         viewModelScope.launch(modelThread) {
+            val overnight = Overnight.enabled || request != null
+            val fixed = request?.takeIf { it.fixed }
             val shown = StringBuilder()
             fun show(piece: String) {
                 shown.append(piece)
                 messages[messages.lastIndex] = Message(fromUser = false, text = shown.toString())
             }
-            var turn = ModelConfig.turn(text, isFirstTurn)
-            isFirstTurn = false
+            val restoreStart = System.nanoTime()
+            val restored = !restorePrefix || restoreBenchmarkPrefix()
+            val restoreMs = if (restorePrefix) secondsSince(restoreStart) * 1000 else null
+            val preparationError = when {
+                !restored -> "restore_failed"
+                fixed != null && (fixed.promptTokens <= 0 || fixed.outputTokens <= 0 || fixed.overflow) -> "invalid_probe"
+                fixed != null && benchmarkPassage == null -> "missing_passage"
+                else -> null
+            }
+            val readAtStart = if ((!overnight || Overnight.counters) && fixed == null) Overnight.storageBytes() else null
             val start = System.nanoTime()
             firstWordSeconds = 0.0
             var calls = 0
-            var result: Int
+            var result = LlamaEngine.ERROR
+            var finalAnswer: String? = null
             val outputs = JSONArray()
             val results = JSONArray()
+            val toolCalls = JSONArray()
+            var processedPrompt = 0L
+            var outputTokens = 0L
+            var endTokens = 0L
             val counts = DoubleArray(4) // prompt tokens, prompt ms, answer tokens, answer ms, over every step
             val steps = JSONArray() // per step: model seconds and [tokens, ms] every 50 tokens; tool seconds
-            while (true) {
+            var turn = if (preparationError == null) benchmarkTurn(text, request) else null
+            while (turn != null) {
                 val answer = StringBuilder()
                 val stepStart = System.nanoTime()
                 val curve = JSONArray()
+                isFirstTurn = false
                 result = LlamaEngine.generate(
                     handle,
                     turn.before.toByteArray(),
                     turn.userText.toByteArray(),
                     turn.after.toByteArray(),
+                    fixed?.promptTokens ?: 0,
+                    fixed?.outputTokens ?: 0,
+                    fixed != null && Overnight.counters,
                 ) { bytes ->
                     // What the user waits for: from tapping Send to the first piece of the answer.
                     if (firstWordSeconds == 0.0) firstWordSeconds = secondsSince(start)
                     val piece = bytes.decodeToString()
                     answer.append(piece)
                     show(piece)
-                    if (testLog != null) {
+                    if (testLog != null && !overnight) {
                         val (_, _, tokens, ms) = LlamaEngine.stats(handle)
                         if (tokens >= 50.0 * (curve.length() + 1)) curve.put(JSONArray().put(tokens.toInt()).put(ms.toInt()))
                     }
                 }
-                steps.put(JSONObject().put("model_s", secondsSince(stepStart)).put("curve", curve))
+                val step = JSONObject().put("model_s", secondsSince(stepStart)).put("curve", curve)
+                if (overnight) {
+                    val trace = LlamaEngine.tokenTrace(handle)
+                    processedPrompt += trace[0]
+                    outputTokens += trace[1]
+                    endTokens += trace[2]
+                    step.put("processed_prompt_tokens", trace[0]).put("output_tokens", trace[1]).put("end_tokens", trace[2])
+                }
+                steps.put(step)
                 LlamaEngine.stats(handle).forEachIndexed { i, value -> counts[i] += value }
-                outputs.put(answer.toString())
-                val call = ModelConfig.parseToolCall(answer.toString())
-                if (call == null || result != LlamaEngine.DONE || stopped) break
+                val reply = answer.toString()
+                outputs.put(reply)
+                if (fixed != null) break
+                val call = model.parseToolCall(reply)
+                if (call == null) {
+                    if (result == LlamaEngine.DONE && !stopped) finalAnswer = reply.substringAfterLast("</think>").trim()
+                    break
+                }
+                val tool = if (overnight) JSONObject().put("name", call.name).put("args", JSONObject(call.args))
+                    .put("dispatch", "skipped").also { toolCalls.put(it) } else null
+                if (result != LlamaEngine.DONE || stopped) break
                 if (calls == MAX_TOOL_CALLS) {
                     show("\n\nNot run: more than $MAX_TOOL_CALLS tool calls for one message.")
                     break
                 }
                 calls++
                 val toolStart = System.nanoTime()
-                val line = runTool(call)
+                val line = runTool(call, tool)
                 steps.put(JSONObject().put("tool", call.name).put("tool_s", secondsSince(toolStart)))
                 results.put(line)
+                tool?.put("result", line)
                 show("\n\n$line\n\n")
                 if (stopped) break
-                turn = ModelConfig.toolResponse(line, isLast = calls == MAX_TOOL_CALLS)
+                turn = model.toolResponse(call.name, line, isLast = calls == MAX_TOOL_CALLS)
             }
-            status = when (result) {
-                LlamaEngine.CONTEXT_FULL -> "The chat is full: start a new one."
-                LlamaEngine.ERROR -> "Something went wrong while generating."
-                else -> ""
+            val seconds = secondsSince(start)
+            val readAtEnd = if (readAtStart != null) Overnight.storageBytes() else null
+            val resultName = preparationError ?: when {
+                stopped -> "stopped"
+                result == LlamaEngine.DONE -> "done"
+                result == LlamaEngine.CONTEXT_FULL -> "context_full"
+                else -> "error"
             }
-            Log.i("hven", statsLine())
-            testLog?.appendText(
-                JSONObject()
+            status = when (resultName) {
+                "context_full" -> "The chat is full: start a new one."
+                "done", "stopped" -> ""
+                else -> "Something went wrong while generating."
+            }
+            if (!overnight) Log.i("hven", statsLine())
+            testLog?.let { log ->
+                val record = JSONObject()
                     .put("message", text)
                     .put("outputs", outputs)
                     .put("results", results)
-                    .put("seconds", secondsSince(start))
+                    .put("seconds", seconds)
                     .put("first_word", firstWordSeconds)
-                    .put("result", when {
-                        stopped -> "stopped"
-                        result == LlamaEngine.DONE -> "done"
-                        result == LlamaEngine.CONTEXT_FULL -> "context_full"
-                        else -> "error"
-                    })
+                    .put("result", resultName)
                     .put("steps", steps)
                     .put("prompt_tokens", counts[0])
                     .put("prompt_ms", counts[1])
-                    .put("answer_tokens", counts[2])
+                    .put("answer_tokens", if (overnight) outputTokens else counts[2])
                     .put("answer_ms", counts[3])
-                    .put("rss_mb", memoryMb("VmRSS"))
-                    .put("swap_mb", memoryMb("VmSwap"))
-                    .toString() + "\n"
-            )
+                val readBytes = counterDelta(readAtStart, readAtEnd)
+                if (overnight) {
+                    val probe = fixed?.metrics(handle, preparationError == null)
+                    val nativeReadBytes = probe?.let { probeReads(it) }
+                    val snapshot = Overnight.snapshot(modelFile, handle, scan = fixed?.outputTokens == 256)
+                    record.put("kind", "answer").nullable("bench_id", request?.id)
+                        .nullable("final_answer", finalAnswer).put("tool_calls", toolCalls)
+                        .put("prefix_tokens", systemTokens).nullable("restore_ms", restoreMs)
+                        .put("processed_prompt_tokens", processedPrompt).put("end_tokens", endTokens)
+                        .put("snapshot", snapshot)
+                        .nullable("storage_read_bytes", if (fixed == null) readBytes else nativeReadBytes)
+                        .nullable("storage_read_mb", (if (fixed == null) readBytes else nativeReadBytes)?.div(1_048_576.0))
+                        .nullable("rss_mb", snapshot.optLong("rss_bytes", -1).takeIf { it >= 0 }?.div(1_048_576.0))
+                        .nullable("swap_mb", snapshot.optLong("swap_bytes", -1).takeIf { it >= 0 }?.div(1_048_576.0))
+                    if (probe != null) record.put("probe", probe)
+                } else {
+                    record.put("rss_mb", memoryMb("VmRSS")).put("swap_mb", memoryMb("VmSwap"))
+                        .nullable("storage_read_mb", readBytes?.div(1_048_576.0))
+                }
+                log.appendText(record.toString() + "\n")
+            }
             generating = false
         }
     }
 
     // Test messages from adb (see MainActivity): wait for the model to be free, then send.
-    fun sendWhenFree(text: String, newChat: Boolean) {
+    internal fun sendWhenFree(text: String, newChat: Boolean, request: BenchRequest?) {
         viewModelScope.launch {
             while (!ready || generating) delay(200)
-            if (newChat) newChat()
-            send(text)
+            if (request == null) {
+                if (newChat) newChat()
+                send(text)
+            } else {
+                val reset = newChat || request.fixed
+                if (reset) messages.clear()
+                send(text, request, restorePrefix = reset)
+            }
         }
     }
 
-    // Runs a call on the model thread and returns its result. Intents start from the main thread.
-    private suspend fun runTool(call: ModelConfig.ToolCall): String = when (call.name) {
-        "find_files" -> files.find(call.args["query"])
-        "read_file" -> files.read(call.args["id"])
-        else -> withContext(Dispatchers.Main) { Tools.run(getApplication(), call) }
+    // Writes a correlated snapshot once the current inference ends.
+    internal fun snapshotWhenFree(id: String) {
+        viewModelScope.launch {
+            while (!ready || generating) delay(200)
+            withContext(modelThread) {
+                val record = JSONObject().put("kind", "snapshot").put("bench_id", id)
+                    .put("snapshot", Overnight.snapshot(modelFile, handle, scan = true))
+                testLog?.appendText(record.toString() + "\n")
+            }
+        }
+    }
+
+    // Uses the model's normal formatting for chat probes and bypasses it for raw reading probes.
+    private fun benchmarkTurn(text: String, request: BenchRequest?): ModelConfig.Turn = when {
+        request?.raw == true -> ModelConfig.Turn("", checkNotNull(benchmarkPassage), "")
+        request?.fixed == true -> model.turn("Continue this passage.\n\n${checkNotNull(benchmarkPassage)}", isFirstTurn)
+        request?.overflow == true -> model.turn(" apple".repeat(ModelConfig.CONTEXT_SIZE + 1), isFirstTurn)
+        else -> model.turn(text, isFirstTurn)
+    }
+
+    // A benchmark case reports a failed cache restore and leaves rebuilding the prefix to normal chat.
+    private fun restoreBenchmarkPrefix(): Boolean {
+        isFirstTurn = true
+        files.forget()
+        val copy = warm ?: return false
+        return LlamaEngine.restoreState(handle, copy)
+    }
+
+    // File tools use the real shared fixture. External actions go through the same Intent preparation.
+    private suspend fun runTool(call: ModelConfig.ToolCall, trace: JSONObject?): String = when (call.name) {
+        "find_files" -> files.find(call.args["query"]).also { trace?.put("dispatch", "executed") }
+        "read_file" -> files.read(call.args["id"]).also { trace?.put("dispatch", "executed") }
+        else -> withContext(Dispatchers.Main) {
+            if (trace == null && !Overnight.enabled) {
+                Tools.run(getApplication(), call)
+            } else {
+                trace?.put("dispatch", "invalid")
+                Tools.run(getApplication(), call) { intent ->
+                    if (call.name == "add_calendar_event") {
+                        trace?.put("dispatch", "prepared")?.put("intent", Overnight.captureCalendar(intent))
+                        "Calendar draft prepared. The event has not been saved."
+                    } else {
+                        trace?.put("dispatch", "blocked")
+                        "Action blocked for this benchmark."
+                    }
+                }
+            }
+        }
     }
 
     fun addFolder(tree: Uri) {
@@ -244,19 +380,26 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // What this run is made of, for the benchmark: model, settings, tools, and how long loading took.
-    private fun setup(model: File) = JSONObject()
+    private fun setup() = JSONObject()
         .put("time_ms", System.currentTimeMillis())
-        .put("model", model.name)
-        .put("model_mb", model.length() / 1_048_576)
+        .put("model", modelFile.name)
+        .put("model_mb", modelFile.length() / 1_048_576)
         .put("context", ModelConfig.CONTEXT_SIZE)
-        .put("prompt_threads", ModelConfig.PROMPT_THREADS)
-        .put("generation_threads", ModelConfig.GENERATION_THREADS)
-        .put("temperature", ModelConfig.TEMPERATURE.toDouble())
-        .put("top_k", ModelConfig.TOP_K)
-        .put("presence_penalty", ModelConfig.PRESENCE_PENALTY.toDouble())
+        .put("prompt_threads", ModelConfig.promptThreads)
+        .put("generation_threads", ModelConfig.generationThreads)
+        .put("prefetch_threads", ModelConfig.prefetchThreads)
+        .put("warm_mb", ModelConfig.warmMb)
+        .put("prompt_chunk", ModelConfig.promptChunk)
+        .put("random_access", ModelConfig.randomAccess)
+        .put("temperature", model.temperature.toDouble())
+        .put("top_k", model.topK)
+        .put("top_p", model.topP.toDouble())
+        .put("presence_penalty", model.presencePenalty.toDouble())
+        .put("repeat_penalty", model.repeatPenalty.toDouble())
+        .put("repack", model.repack)
         .put("seed", ModelConfig.seed)
         .put("clock", ModelConfig.clock?.toString() ?: "real")
-        .put("tools", JSONArray(ModelConfig.TOOLS.map { JSONObject(it).getJSONObject("function").getString("name") }))
+        .put("tools", JSONArray(ModelConfig.TOOLS.map { it.name }))
         .put("system_tokens", systemTokens)
         .put("folders", JSONArray(files.folders().map(::folderName)))
         .put("load_s", loadSeconds)
@@ -264,18 +407,50 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         .put("copy_kb", (warm?.size ?: 0) / 1024)
         .put("ready", ready)
 
+    // Records the settings reported by the loaded engine and the exact fixture the run can see.
+    private fun addOvernightSetup(record: JSONObject, before: JSONObject?, afterLoadReads: Long?, after: JSONObject?) {
+        val loaded = LlamaEngine.configuration(handle)
+        record.put("overnight", true)
+            .put("bench_counters", Overnight.counters)
+            .put("model_key", ModelConfig.MODELS.entries.first { it.value === model }.key)
+            .put("model_description", LlamaEngine.modelDescription(handle))
+            .put("time_zone", ZoneId.systemDefault().id)
+            .put("backend", "cpu")
+            .put("android_fingerprint", Build.FINGERPRINT)
+            .nullable("android_soc", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else null)
+            .put("loaded", JSONObject().put("context", loaded[0])
+                .put("prompt_threads", loaded[1]).put("generation_threads", loaded[2])
+                .put("batch", loaded[3]).put("prompt_chunk", loaded[4])
+                .put("prefetch_threads", loaded[5]).put("warm_mb", loaded[6])
+                .put("random_access_ranges", loaded[7]))
+            .put("passage_ready", benchmarkPassage != null)
+            .put("fixture", files.benchmarkFixture(Overnight.missingFile))
+            .nullable("before_load", before)
+            .nullable("after_warmup", after)
+            .nullable("load_read_bytes", counterDelta(before?.storageBytes(), afterLoadReads))
+            .nullable("warmup_read_bytes", counterDelta(afterLoadReads, after?.storageBytes()))
+    }
+
+    // Publish the complete setup record for adb polling.
+    private fun writeSetup(record: JSONObject) {
+        val dir = testDir ?: return
+        val staging = File(dir, "test-setup.json.tmp")
+        staging.writeText(record.toString())
+        check(staging.renameTo(File(dir, "test-setup.json")))
+    }
+
     // Puts the system turn (prompt + tools) in the model's memory, on the model thread: restores the saved
     // copy, or reads the text and saves a copy. A copy made from other text (the prompt changed) is made again.
     private fun warmUp(): Boolean {
         val start = System.nanoTime()
         val copy = warm
-        val restored = copy != null && warmText == ModelConfig.SYSTEM_TURN && LlamaEngine.restoreState(handle, copy)
+        val restored = copy != null && warmText == model.systemTurn && LlamaEngine.restoreState(handle, copy)
         if (!restored) {
             LlamaEngine.reset(handle)
-            systemTokens = LlamaEngine.prefill(handle, ModelConfig.SYSTEM_TURN.toByteArray())
+            systemTokens = LlamaEngine.prefill(handle, model.systemTurn.toByteArray())
             if (systemTokens < 0) return false
             warm = LlamaEngine.saveState(handle)
-            warmText = ModelConfig.SYSTEM_TURN
+            warmText = model.systemTurn
         }
         warmUpSeconds = secondsSince(start)
         Log.i("hven", "warm-up %.2f s, %s, copy %d KB".format(
@@ -332,6 +507,13 @@ private fun secondsSince(startNanos: Long) = (System.nanoTime() - startNanos) / 
 
 private fun perSecond(count: Double, ms: Double) = if (ms > 0) count / ms * 1000 else 0.0
 
+// Totals the two native phases only when both were measured.
+private fun probeReads(probe: JSONObject): Long? {
+    val prefill = probe.optLong("prefill_read_bytes", -1)
+    val decode = probe.optLong("decode_read_bytes", -1)
+    return if (prefill >= 0 && decode >= 0) prefill + decode else null
+}
+
 // A memory figure of this process in MB, from a /proc/self/status line like "VmSwap:   1922028 kB".
 // VmRSS is what's in RAM now; VmSwap is what Android moved out to swap.
 private fun memoryMb(field: String): Long =
@@ -347,10 +529,10 @@ fun ChatScreen(chat: ChatViewModel) {
         if (tree != null) chat.addFolder(tree)
     }
 
-    if (showFolders) {
+    if (showFolders && !Overnight.enabled) {
         FoldersDialog(
             chat.folders,
-            onAdd = { pickFolder.launch(null) },
+            onAdd = { if (!Overnight.enabled) pickFolder.launch(null) },
             onRemove = chat::removeFolder,
             onClose = { showFolders = false },
         )
@@ -370,7 +552,7 @@ fun ChatScreen(chat: ChatViewModel) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(chat.status, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { showFolders = true }) { Text("Folders") }
+                TextButton(onClick = { showFolders = true }, enabled = !Overnight.enabled) { Text("Folders") }
                 TextButton(onClick = chat::newChat, enabled = chat.ready && !chat.generating) {
                     Text("New chat")
                 }

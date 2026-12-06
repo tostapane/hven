@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # Phone benchmark: checks the phone's conditions, restarts Hven with a fixed seed, runs bench/cases.jsonl in
 # order and records the setup, speed and temperatures. Spec: ../documentation/specs/benchmark.md.
-# Run: python3 scripts/bench.py [--runs N] [--label TEXT]    Compare: python3 scripts/bench.py --compare [A B]
+# Run: python3 scripts/bench.py [--model qwen|gemma|lfm|lfm-think|lfm-iq3] [--cases bench/knowledge.jsonl] [--runs N] [--label TEXT]
+# Compare: python3 scripts/bench.py --compare [A B]
 # Results: bench/results.jsonl (one line per run), bench/reports/<time>.md. Standard library only.
 import argparse
 import json
@@ -13,7 +14,6 @@ from pathlib import Path
 
 from phone_test import ADB, APP, adb, ask, check, report
 
-CASES = Path("bench/cases.jsonl")
 RESULTS = Path("bench/results.jsonl")
 SETUP = f"/sdcard/Android/data/{APP}/files/test-setup.json"
 SEED = 42
@@ -38,7 +38,8 @@ def charging():
 
 # Refuses to start if power saving is on; waits until the phone is charging and unlocked, then until it's cool.
 # Returns the seconds spent cooling down.
-def prepare_phone():
+def prepare_phone(strict=False):
+    adb("shell", "svc power stayon true")
     if adb("shell", "settings get global low_power").strip() == "1":
         raise RuntimeError("power saving is on: turn it off")
     start = time.time()
@@ -50,8 +51,15 @@ def prepare_phone():
         time.sleep(15)
     adb("shell", "svc power stayon true")
     start = time.time()
-    while (t := temps())["status"] > 0 or t.get("ap", 0) >= COOL_C:
+    while True:
+        t = temps()
+        if strict and (t["status"] < 0 or "ap" not in t):
+            raise RuntimeError("required thermal sensors unavailable")
+        if t["status"] <= 0 and t.get("ap", 0) < COOL_C:
+            break
         if time.time() - start > COOL_WAIT_S:
+            if strict:
+                raise RuntimeError("cool-start conditions were not reached")
             print(f"Still warm after {COOL_WAIT_S // 60} min (AP {t.get('ap')} °C): starting anyway", flush=True)
             break
         print(f"Cooling down: AP {t.get('ap')} °C, thermal status {t['status']}", flush=True)
@@ -77,19 +85,22 @@ def outside_setup():
     }
 
 
-# Starts Hven fresh with the benchmark seed and returns the setup it writes once it's ready.
-def restart_app():
+# Starts Hven fresh with the model, the benchmark seed and clock; returns the setup it writes once it's ready.
+def restart_app(model, extras=""):
     adb("shell", f"am force-stop {APP}; rm -f {SETUP}")
     adb("logcat", "-c")
-    adb("shell", f"am start -n {APP}/.MainActivity --ei seed {SEED} --es clock {CLOCK}")
+    adb("shell", f"am start -n {APP}/.MainActivity --es model {model} --ei seed {SEED} --es clock {CLOCK}{extras}")
     end = time.time() + 300
     while time.time() < end:
         time.sleep(3)
         text = adb("shell", f"cat {SETUP} 2>/dev/null || true").strip()
         if text:
-            setup = json.loads(text)
+            try:
+                setup = json.loads(text)
+            except json.JSONDecodeError:
+                continue
             if not setup["ready"]:
-                raise RuntimeError("Hven loaded but couldn't read the system prompt")
+                raise RuntimeError(f"Hven startup failed: {setup.get('error', 'could not load the model or system prompt')}")
             return setup
     raise RuntimeError("Hven wasn't ready after 5 minutes")
 
@@ -134,24 +145,26 @@ def measure(case, answer, fails, ap_before, ap_after):
             first_word=round(answer["first_word"], 1), seconds=round(answer["seconds"], 1),
             prompt_tokens=int(answer["prompt_tokens"]), prompt_tps=per_second(answer["prompt_tokens"], answer["prompt_ms"]),
             answer_tokens=int(answer["answer_tokens"]), answer_tps=per_second(answer["answer_tokens"], answer["answer_ms"]),
-            rss_mb=answer["rss_mb"], swap_mb=answer["swap_mb"],
+            rss_mb=answer["rss_mb"], swap_mb=answer["swap_mb"], read_mb=answer.get("storage_read_mb"),
         )
     return row
 
 
 # Runs every case once, on a fresh app start. Returns the run's record; a stopped run keeps what it has.
-def run_once(cases, version, label, timeout):
-    record = {"version": version, "time": time.strftime("%Y-%m-%d %H:%M"), "label": label, "seed": SEED}
+def run_once(cases, cases_file, version, label, timeout, model, extras="", pause=0):
+    record = {"cases_file": cases_file, "version": version, "time": time.strftime("%Y-%m-%d %H:%M"), "label": label, "seed": SEED,
+              "pause": pause}
     record["cooling_s"] = prepare_phone()
     record["start_temps"] = temps()
     record["setup"] = outside_setup()
-    record["setup"].update(restart_app())
+    record["setup"].update(restart_app(model, extras))
+    record["setup"]["model_name"] = model
     sampler = Sampler()
     sampler.start()
     record["cases"], parts = [], []
     try:
         for case in cases:
-            time.sleep(case.get("wait", 0))
+            time.sleep(max(case.get("wait", 0), pause))
             message = case["message"]
             if case.get("text"):
                 message += "\n\n" + Path(case["text"]).read_text()[:case["chars"]]
@@ -160,7 +173,7 @@ def run_once(cases, version, label, timeout):
             ap_before = temps().get("ap")
             answer = ask(message, case.get("new_chat", True), timeout)
             fails = check(case, answer)
-            if case.get("no_tool") and answer and any("<tool_call>" in out for out in answer["outputs"]):
+            if case.get("no_tool") and answer and any(re.search(r"<\|?tool_call>|<\|tool_call_start\|>", out) for out in answer["outputs"]):
                 fails.append("called a tool")
             if answer and answer["result"] != case.get("result", "done"):
                 fails.append(f"ended with {answer['result']}")
@@ -188,7 +201,8 @@ def run_once(cases, version, label, timeout):
 # The top of the report: setup, conditions, temperatures and one table row per case.
 def summary(number, r):
     temps_seen = r["temps"] or [r["start_temps"]]
-    lines = [f"# Benchmark run {number}: {r['time']}, cases v{r['version']}" + (f", {r['label']}" if r["label"] else ""), ""]
+    lines = [f"# Benchmark run {number}: {r['time']}, {r.get('cases_file', 'bench/cases.jsonl')} v{r['version']}"
+             + (f", {r['label']}" if r["label"] else ""), "", f"Passed per group: {groups(r)}", ""]
     if r.get("stopped"):
         lines += [f"**Stopped early:** {r['stopped']}", ""]
     lines += ["## Setup", ""] + [f"- {k}: {v}" for k, v in r["setup"].items()] + [""]
@@ -200,16 +214,26 @@ def summary(number, r):
         f"thermal status {max(t['status'] for t in temps_seen)}", "",
         "## Cases", "",
         "| case | pass | first word s | total s | steps s | prompt tok | prompt tok/s | answer tok | answer tok/s "
-        "| tok/s start → end | AP °C | swap MB |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "| tok/s start → end | AP °C | swap MB | read MB |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for c in r["cases"]:
         lines.append(f"| {c['name']} | {'yes' if c['passed'] else 'no'} | {c.get('first_word', '-')} | {c.get('seconds', '-')} | "
                      f"{c.get('steps', '-')} | {c.get('prompt_tokens', '-')} | {c.get('prompt_tps', '-')} | "
                      f"{c.get('answer_tokens', '-')} | {c.get('answer_tps', '-')} | "
                      f"{c.get('speed_start') or '-'} → {c.get('speed_end') or '-'} | "
-                     f"{c['ap_before']} → {c['ap_after']} | {c.get('swap_mb', '-')} |")
+                     f"{c['ap_before']} → {c['ap_after']} | {c.get('swap_mb', '-')} | {c.get('read_mb', '-')} |")
     return "\n".join(lines) + "\n\n## Answers\n"
+
+
+# Passed cases per group (the name before "/"), e.g. "math 4/5, world 8/8".
+def groups(r):
+    counts = {}
+    for c in r["cases"]:
+        group = c["name"].split("/")[0]
+        passed, total = counts.get(group, (0, 0))
+        counts[group] = (passed + c["passed"], total + 1)
+    return ", ".join(f"{g} {p}/{t}" for g, (p, t) in counts.items())
 
 
 # Prints two runs side by side: what differs in the setup, then each case both had.
@@ -217,7 +241,9 @@ def compare(numbers):
     runs = [json.loads(l) for l in RESULTS.read_text().splitlines()]
     a, b = numbers or [len(runs) - 1, len(runs)]
     ra, rb = runs[a - 1], runs[b - 1]
-    print(f"Run {a}: {ra['time']} v{ra['version']} {ra['label']}\nRun {b}: {rb['time']} v{rb['version']} {rb['label']}\n")
+    for n, r in ((a, ra), (b, rb)):
+        print(f"Run {n}: {r['time']} {r.get('cases_file', 'bench/cases.jsonl')} v{r['version']} {r['label']}\n  passed: {groups(r)}")
+    print()
     for key in sorted(set(ra["setup"]) | set(rb["setup"])):
         va, vb = ra["setup"].get(key), rb["setup"].get(key)
         if va != vb and key not in ("time_ms", "battery", "free_ram_mb"):
@@ -239,22 +265,37 @@ def compare(numbers):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--model", default="qwen", choices=["qwen", "gemma", "lfm", "lfm-think", "lfm-iq3"], help="the model Hven runs")
+    parser.add_argument("--cases", default="bench/cases.jsonl", help="the case file")
+    parser.add_argument("--prompt-threads", type=int, help="threads for reading prompts (app default: 4)")
+    parser.add_argument("--generation-threads", type=int, help="threads for writing answers (app default: 2)")
+    parser.add_argument("--prefetch-threads", type=int, help="threads reading experts early, 0 = off (app default: 4)")
+    parser.add_argument("--warm-mb", type=int, help="MB of experts read back after each answer (app default: 0)")
+    parser.add_argument("--pause", type=int, default=0, help="seconds to wait before each message, like a person typing")
+    parser.add_argument("--prompt-chunk", type=int, help="prompt tokens computed together (app default: 512)")
+    parser.add_argument("--random-access", action="store_true", help="tell Android the model file is read in random order")
     parser.add_argument("--runs", type=int, default=1, help="how many times to run every case")
     parser.add_argument("--label", default="", help="a note for this run, e.g. 'M3' or '4 threads'")
-    parser.add_argument("--only", default="", help="run only cases whose name starts with this (for trying it out)")
+    parser.add_argument("--only", default="", help="run only cases whose name starts with one of these, comma-separated (e.g. speed,tool/find_files)")
     parser.add_argument("--timeout", type=int, default=600, help="seconds to wait for one answer")
     parser.add_argument("--compare", type=int, nargs="*", help="compare two runs (default: the last two)")
     args = parser.parse_args()
     if args.compare is not None:
         return compare(args.compare)
-    lines = CASES.read_text().splitlines()
+    lines = Path(args.cases).read_text().splitlines()
     version = int(lines[0].split()[-1])
     cases = [json.loads(l) for l in lines if l.strip() and not l.startswith("#")]
-    cases = [c for c in cases if c["name"].startswith(args.only)]
+    cases = [c for c in cases if any(c["name"].startswith(o) for o in args.only.split(","))]
+    extras = "".join(f" --ei {name} {value}" for name, value in
+                     [("prompt_threads", args.prompt_threads), ("generation_threads", args.generation_threads),
+                      ("prompt_chunk", args.prompt_chunk), ("warm_mb", args.warm_mb)] if value)
+    extras += f" --ei prefetch_threads {args.prefetch_threads}" if args.prefetch_threads is not None else ""
+    extras += " --ez random_access true" if args.random_access else ""
     for i in range(args.runs):
         print(f"== Run {i + 1} of {args.runs}", flush=True)
         try:
-            run_once(cases, version, args.label + (f" (only {args.only})" if args.only else ""), args.timeout)
+            run_once(cases, args.cases, version, args.label + (f" (only {args.only})" if args.only else ""), args.timeout,
+                     args.model, extras, args.pause)
         except (subprocess.CalledProcessError, RuntimeError) as e:
             print(f"Couldn't start: {e}", flush=True)
             break

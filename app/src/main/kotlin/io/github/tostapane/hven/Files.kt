@@ -10,6 +10,8 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.Normalizer
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -54,6 +56,27 @@ class Files(private val context: Context) {
 
     // New chat: the old ids mean nothing anymore.
     fun forget() = found.clear()
+
+    // Checks the overnight fixture and ranks the missing-file query without allocating visible file IDs.
+    fun benchmarkFixture(missing: String): JSONObject {
+        val errors = mutableListOf<String>()
+        val fixture = "Documents/hven-test/"
+        try {
+            val all = walker.submit(Callable { index ?: walk() }).get()
+            if (all.none { it.folder == "${fixture}Personal/" && it.name.original == "Lucía CV.md" }) {
+                errors += "Missing ${fixture}Personal/Lucía CV.md"
+            }
+            if (all.none { it.folder == "${fixture}Invoices/2026/" && it.name.original == "march-invoice.txt" }) {
+                errors += "Missing ${fixture}Invoices/2026/march-invoice.txt"
+            }
+            if (missing.isBlank() || rank(missing, all) { it.name }.isNotEmpty()) {
+                errors += "The missing-file query must return zero matches: $missing"
+            }
+        } catch (e: Exception) {
+            errors += "Couldn't list the shared folders."
+        }
+        return JSONObject().put("ready", errors.isEmpty()).put("missing_filename", missing).put("errors", JSONArray(errors))
+    }
 
     // The best matches, one per line, e.g. "3: march-invoice.txt (Documents/Invoices/)".
     // A name that matches only with typos ends in ", close match".

@@ -1,0 +1,21 @@
+# What follows <|tool_call>: our functions, parameters in alphabetical order (as Gemma's template prints them),
+# strings between <|"|> tokens. Must match ModelConfig.TOOLS and Gemma4.kt. Ranges are checked by the tool code.
+# <|tool_call>, <tool_call|> and <|"|> in angle brackets are single tokens.
+root ::= <|tool_call> "call:" (timer | alarm | event | find-files | read-file) "}" <tool_call|>
+
+timer ::= "set_timer{" (hours ("," minutes)? ("," seconds)? | minutes ("," seconds)? | seconds)
+hours ::= "hours:" number
+minutes ::= "minutes:" number
+seconds ::= "seconds:" number
+
+alarm ::= "set_alarm{hour:" [0-9]{1,2} ",minute:" [0-9]{1,2}
+
+event ::= "add_calendar_event{date:" q [0-9]{4} "-" [0-9]{2} "-" [0-9]{2} q ("," duration)? ",start:" q [0-9]{2} ":" [0-9]{2} q ",title:" q text q
+duration ::= "duration_minutes:" number
+
+find-files ::= "find_files{query:" q text q
+read-file ::= "read_file{id:" number
+
+q ::= <|"|>
+text ::= [^<\n]{1,100}
+number ::= [0-9]{1,4}

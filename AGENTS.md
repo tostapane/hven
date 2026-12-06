@@ -59,10 +59,12 @@ Everything else gets decided when a milestone needs it.
   - `src/main/kotlin/io/github/tostapane/hven/`: Kotlin sources.
   - `src/main/cpp/`: native code (`CMakeLists.txt` builds `libhven.so`).
   - `src/main/AndroidManifest.xml`: app name, screens, permissions.
-  - `src/main/assets/grammar.gbnf`: the tool-call grammar, read at model load.
+  - `src/main/assets/*.gbnf`: one tool-call grammar per model, read at model load.
   - `src/test/`: unit tests that run on the laptop (`./gradlew test`).
 - `scripts/phone_test.py`: sends test messages to the debug app on the phone over adb and checks the answers;
   cases in `scripts/*.jsonl`, reports in `build/phone-tests/`.
+- `scripts/push_model.sh`: copies a model file to the phone in resumable pieces and checks its SHA-256.
+- `scripts/phone_temps.sh`: prints the phone's temperatures once.
 - `scripts/bench.py`: the phone benchmark (speed, heat, one case per tool); cases in `bench/cases.jsonl`,
   results in `bench/results.jsonl` and `bench/reports/` (gitignored). Spec: `../documentation/specs/benchmark.md`.
 - `gradle/libs.versions.toml`: every dependency version, in one place.

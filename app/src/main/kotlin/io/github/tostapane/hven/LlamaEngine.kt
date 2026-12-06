@@ -17,8 +17,8 @@ object LlamaEngine {
         System.loadLibrary("hven")
     }
 
-    // Returns the handle, or 0 if the model can't be loaded or the grammar doesn't parse.
-    // The grammar stays off until the model emits triggerToken. A negative seed means a random one.
+    // Returns the handle, or 0 if the model can't be loaded, the grammar doesn't parse or triggerText isn't
+    // one token. The grammar stays off until the model emits that token. A negative seed means a random one.
     external fun load(
         path: String,
         contextSize: Int,
@@ -26,9 +26,16 @@ object LlamaEngine {
         generationThreads: Int,
         temperature: Float,
         topK: Int,
+        topP: Float,
         presencePenalty: Float,
+        repeatPenalty: Float,
+        repack: Boolean,
+        prefetchThreads: Int,
+        warmMb: Int,
+        promptChunk: Int,
+        randomAccess: Boolean,
         grammar: String,
-        triggerToken: Int,
+        triggerText: String,
         seed: Int,
     ): Long
 
@@ -40,6 +47,9 @@ object LlamaEngine {
         before: ByteArray,
         userText: ByteArray,
         after: ByteArray,
+        fixedPrompt: Int = 0,
+        fixedOutput: Int = 0,
+        counters: Boolean = false,
         listener: PieceListener,
     ): Int
 
@@ -55,6 +65,22 @@ object LlamaEngine {
     // Timings of the current or last generate(), safe to call from any thread while it runs:
     // [prompt tokens, prompt ms, generated tokens, generation ms].
     external fun stats(handle: Long): DoubleArray
+
+    // Actual context, prompt/generation threads, batch, prompt chunk, prefetch threads, warm MiB and advised ranges.
+    external fun configuration(handle: Long): IntArray
+
+    // The model and GGUF weight type according to llama.cpp.
+    external fun modelDescription(handle: Long): String
+
+    // Non-faulting full-file cache estimate, or -1 if the OS cannot provide it.
+    external fun residentBytes(handle: Long, path: String): Long
+
+    // Actual prompt, output and end tokens, prefill/decode storage bytes, and prefill/decode CPU ns.
+    // Missing phase counters are -1.
+    external fun tokenTrace(handle: Long): LongArray
+
+    // Fixed-probe wall milliseconds at output tokens 1, 16, 64, 128 and 256. Unreached times are 0.
+    external fun checkpoints(handle: Long): DoubleArray
 
     // Safe to call from any thread: asks generate() to finish after the current token.
     external fun stop(handle: Long)

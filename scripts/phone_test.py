@@ -19,7 +19,7 @@ ANSWERS = f"/sdcard/Android/data/{APP}/files/test-answers.jsonl"
 
 # Runs an adb command and returns what it printed.
 def adb(*args):
-    return subprocess.run([ADB, *args], capture_output=True, text=True, check=True).stdout
+    return subprocess.run([ADB, *args], capture_output=True, text=True, errors="replace", check=True).stdout
 
 
 # Every answer the app has logged so far, oldest first.
@@ -45,13 +45,16 @@ def ask(message, new_chat, timeout):
     return None
 
 
-# What failed in an answer: tools called or not, words in the final reply or not.
+# What failed in an answer: tools called or not (Qwen's <function=NAME>, Gemma's call:NAME{, LFM's
+# <|tool_call_start|>[NAME(), words in the reply.
 # "has" entries may list alternatives: "412.50|412,50". "not_only": the reply mustn't be just that word.
 def check(case, answer):
     if answer is None:
         return ["no answer before the timeout"]
-    called = [name for out in answer["outputs"] for name in re.findall(r"<function=([^>]+)>", out)]
-    reply = answer["outputs"][-1].lower() if answer["outputs"] else ""
+    called = [a or b or c for out in answer["outputs"]
+              for a, b, c in re.findall(r"<function=([^>]+)>|call:(\w+)\{|<\|tool_call_start\|>\[(\w+)\(", out)]
+    # The reply without a thinking model's reasoning (<think>...</think>).
+    reply = answer["outputs"][-1].split("</think>")[-1].lower() if answer["outputs"] else ""
     fails = [f"didn't call {t}" for t in case.get("calls", []) if t not in called]
     fails += [f"called {t}" for t in case.get("no_calls", []) if t in called]
     fails += [f"reply lacks {w}" for w in case.get("has", []) if not any(a.lower() in reply for a in w.split("|"))]

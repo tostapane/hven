@@ -17,11 +17,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Debug builds only: scripts/bench.py starts the app with a fixed seed and clock
-        // (--ei seed 42 --es clock 2026-12-02T10:00).
+        // Debug builds only: scripts/bench.py starts the app with a model, a fixed seed and clock, and maybe threads
+        // and prefetching (--es model lfm --ei seed 42 --es clock 2026-12-02T10:00 --ei generation_threads 4).
         if (isDebuggable()) {
+            Overnight.configure(this, intent)
+            ModelConfig.current = ModelConfig.MODELS[intent.getStringExtra("model")] ?: ModelConfig.current
             ModelConfig.seed = intent.getIntExtra("seed", -1)
             ModelConfig.clock = intent.getStringExtra("clock")?.let(LocalDateTime::parse)
+            ModelConfig.promptThreads = intent.getIntExtra("prompt_threads", ModelConfig.promptThreads)
+            ModelConfig.generationThreads = intent.getIntExtra("generation_threads", ModelConfig.generationThreads)
+            ModelConfig.prefetchThreads = intent.getIntExtra("prefetch_threads", ModelConfig.prefetchThreads)
+            ModelConfig.warmMb = intent.getIntExtra("warm_mb", ModelConfig.warmMb)
+            ModelConfig.promptChunk = intent.getIntExtra("prompt_chunk", ModelConfig.promptChunk)
+            ModelConfig.randomAccess = intent.getBooleanExtra("random_access", ModelConfig.randomAccess)
         }
         // Draw behind the status and navigation bars; Scaffold's padding keeps content clear of them.
         enableEdgeToEdge()
@@ -36,15 +44,27 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (isDebuggable()) Overnight.configure(this, intent)
         sendTestMessage(intent)
     }
 
     // Debug builds only, for scripts/phone_test.py:
     // adb shell am start -n io.github.tostapane.hven/.MainActivity --es send "find my tax return" --ez new_chat true
     private fun sendTestMessage(intent: Intent) {
-        val text = intent.getStringExtra("send") ?: return
         if (!isDebuggable()) return
-        chat.sendWhenFree(text, intent.getBooleanExtra("new_chat", false))
+        intent.getStringExtra("bench_snapshot")?.let {
+            chat.snapshotWhenFree(it)
+            return
+        }
+        val text = intent.getStringExtra("send") ?: return
+        val request = if (Overnight.enabled) BenchRequest(
+            intent.getStringExtra("bench_id"),
+            intent.getIntExtra("bench_prompt", 0),
+            intent.getIntExtra("bench_output", 0),
+            intent.getBooleanExtra("bench_raw", false),
+            intent.getBooleanExtra("bench_overflow", false),
+        ) else null
+        chat.sendWhenFree(text, intent.getBooleanExtra("new_chat", false), request)
     }
 
     private fun isDebuggable() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0

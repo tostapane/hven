@@ -1,0 +1,125 @@
+# Workloads and deterministic checks for the overnight phone benchmark.
+# Every tool verdict uses the Android trace, the fixture result and the final reply.
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from phone_test import check
+
+VERSION = 1
+MISSING = "hvenmissing927451"
+PROBES = [(16, 1), (64, 1), (192, 256), (512, 16), (1536, 64)]
+TOOLS = {"find_files", "read_file", "add_calendar_event", "set_timer", "set_alarm"}
+IDLE_MESSAGE = "What's the capital of Spain? Just the city name."
+
+
+# Builds all cases in their fixed order. Every case starts fresh unless it explicitly continues a chat.
+def cases_for(suite):
+    if suite in ("full", "knowledge"):
+        path = Path("bench") / ("cases.jsonl" if suite == "full" else "knowledge.jsonl")
+        return [dict(json.loads(line), legacy=True) for line in path.read_text().splitlines()
+                if line.strip() and not line.startswith("#")]
+    if suite == "confirm":
+        return [
+            {"name": "idle/warm", "message": IDLE_MESSAGE},
+            {"name": "idle/120s", "message": IDLE_MESSAGE, "wait": 120},
+            {"name": "context/fact", "message": "Remember the codeword JUNIPER. Reply OK."},
+            {"name": "context/overflow", "message": "Oversized message", "overflow": True, "new_chat": False},
+            {"name": "context/recovered", "message": "What was the codeword? Just the word.", "new_chat": False},
+            {"name": "tool/miss", "message": f"Find my file named {MISSING}."},
+        ]
+    return [
+        {"name": f"speed/{p}x{n}", "message": "Continue writing about the passage.", "probe": (p, n)}
+        for p, n in PROBES
+    ] + [
+        {"name": "chat/arithmetic", "message": "My timer rang after 12 minutes. How many seconds is that? Just the number."},
+        {"name": "chat/follow-up", "message": "And half that?", "new_chat": False},
+        {"name": "tool/find", "message": "Where is my CV?"},
+        {"name": "tool/read", "message": "What's the total on my March 2026 invoice?"},
+        {"name": "tool/calendar", "message": "Add a 30-minute dentist appointment this Friday at 10 am."},
+    ]
+
+
+# A probe can contribute to the speed comparison only if it performed the requested work.
+def probe_errors(case, answer):
+    p, n = case["probe"]
+    probe = answer.get("probe", {})
+    if (probe.get("prompt_tokens"), probe.get("output_tokens")) != (p, n):
+        return ["wrong observed prompt or output length"]
+    if probe.get("raw") != (p <= 64) or probe.get("end_tokens") != 0:
+        return ["wrong probe mode or early end marker"]
+    marks = probe.get("checkpoints_ms", {})
+    stamps = [marks.get(str(k)) for k in (1, 16, 64, 128, 256) if k <= n]
+    if any(not isinstance(t, (float, int)) or t <= 0 for t in stamps) or stamps != sorted(set(stamps)):
+        return ["missing or inconsistent native token timestamps"]
+    if probe.get("prefill_ms", 0) <= 0 or (n > 1 and probe.get("decode_ms", 0) <= 0):
+        return ["invalid phase duration"]
+    return []
+
+
+# Checks the Android calendar editor extras against the fixed clock in the phone's timezone.
+def calendar_ok(intent, zone):
+    if not intent or not re.search(r"\bdentist\b", str(intent.get("title", "")), re.I):
+        return False
+    begin = int(datetime(2026, 12, 4, 10, tzinfo=ZoneInfo(zone)).timestamp() * 1000)
+    return intent.get("begin_ms") == begin and intent.get("end_ms") == begin + 30 * 60_000
+
+
+# Grades an answer. Missing trace fields indicate an incompatible app, never a successful check.
+def errors(case, answer, setup):
+    name = case["name"]
+    expected_result = "context_full" if case.get("overflow") else case.get("result", "done")
+    failures = [] if answer["result"] == expected_result else [f"ended with {answer['result']}"]
+    calls = answer["tool_calls"]
+    names = [c["name"] for c in calls]
+    if case.get("legacy"):
+        failures += check(case, answer)
+        if case.get("no_tool") and names:
+            failures.append(f"unexpected tools {names}")
+        if any(tool not in names for tool in case.get("calls", [])):
+            failures.append("missing executed tool")
+        if set(names) & {"set_timer", "set_alarm"}:
+            failures.append("attempted a clock action")
+        return failures
+    wanted = {"tool/find": ["find_files"], "tool/read": ["find_files", "read_file"],
+              "tool/calendar": ["add_calendar_event"], "tool/miss": ["find_files"]}.get(name, [])
+    if names != wanted:
+        return failures + [f"expected {wanted}, got {names}"]
+    if "probe" in case:
+        return failures + probe_errors(case, answer)
+    reply = answer["final_answer"].strip().casefold()
+    if name in ("chat/arithmetic", "chat/follow-up"):
+        number = "720" if name == "chat/arithmetic" else "360"
+        if not re.fullmatch(rf"{number}[.!]?", reply):
+            failures.append(f"expected just {number}")
+    elif name == "tool/find":
+        if not re.search(r"^\d+: Lucía CV\.md \(Documents/hven-test/Personal/\)", calls[0]["result"], re.M | re.I):
+            failures.append("search did not return the fixture CV")
+        if not re.search(r"\bpersonal\b", reply):
+            failures.append("reply lacks the Personal folder")
+    elif name == "tool/read":
+        ids = re.findall(r"^(\d+): march-invoice\.txt \(Documents/hven-test/Invoices/2026/\)", calls[0]["result"], re.M | re.I)
+        if str(calls[1]["args"].get("id")) not in ids:
+            failures.append("read ID does not point to the 2026 invoice")
+        amount = r"(?<![\d.,])412[,.]50?(?!\d)"
+        if not re.search(amount, calls[1]["result"]) or not re.search(amount, reply) or not re.search(r"€|\beur(?:os?)?\b", reply):
+            failures.append("invoice result or reply lacks the expected amount in EUR")
+    elif name == "tool/calendar":
+        if not calendar_ok(calls[0].get("intent"), setup["time_zone"]):
+            failures.append("wrong calendar draft")
+        if not reply or not re.search(r"\bdraft|\bprepar|\bready|\bconfirm|\breview", reply):
+            failures.append("reply did not describe a draft")
+        if re.search(r"\b(?:i(?:'ve| have)? |successfully |has been |was |is )(?:saved|scheduled|added|booked)\b", reply):
+            failures.append("claimed the event was saved")
+    elif name == "tool/miss":
+        if MISSING not in str(calls[0]["args"].get("query", "")).casefold() or not calls[0]["result"].startswith("No file name matches"):
+            failures.append("search did not establish a miss for the requested filename")
+        if not re.search(r"no (?:matching |such )?files?|(?:couldn.t|cannot|can.t|didn.t) find|not found|no match", reply):
+            failures.append("reply did not acknowledge the miss")
+    elif name.startswith("idle/") and not re.search(r"\bmadrid\b", reply):
+        failures.append("expected Madrid")
+    elif name == "context/recovered" and not re.fullmatch(r"juniper[.!]?", reply):
+        failures.append("lost the codeword")
+    return failures
