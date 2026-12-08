@@ -15,8 +15,9 @@ object Tools {
     // An Intent ready to fire, and the line the chat shows for it.
     private class Action(val intent: Intent, val line: String)
 
-    // Runs the call and returns the chat line: what was set, or why nothing was.
-    fun run(context: Context, call: ModelConfig.ToolCall, intercept: ((Intent) -> String)? = null): String {
+    // Runs the call and returns the chat line: what was set, or why nothing was. The benchmark passes intercept, which
+    // gets the Intent and its line instead of Android, so nothing opens or rings.
+    fun run(context: Context, call: ModelConfig.ToolCall, intercept: ((Intent, String) -> String)? = null): String {
         val action = when (call.name) {
             "set_timer" -> timer(call.args)
             "set_alarm" -> alarm(call.args)
@@ -24,7 +25,7 @@ object Tools {
             else -> null
         } ?: return "Couldn't do that: the request had missing or invalid values."
         val intent = action.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (intercept != null) return intercept(intent)
+        if (intercept != null) return intercept(intent, action.line)
         return try {
             context.startActivity(intent)
             action.line

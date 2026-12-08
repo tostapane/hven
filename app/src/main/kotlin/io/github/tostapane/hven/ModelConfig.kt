@@ -19,6 +19,7 @@ interface ModelConfig {
     val repack: Boolean get() = true
     val grammarFile: String // in assets/
     val toolCallStart: String // the token that starts a call and switches the grammar on
+    val bannedTokens: List<String> get() = emptyList() // tokens the model may never write
     val systemTurn: String // read into the model's memory once, before the first message (ChatViewModel.warmUp)
 
     // The new part of the chat (the system turn and earlier turns are already in the model's memory):
@@ -44,22 +45,27 @@ interface ModelConfig {
     class Param(val name: String, val type: String, val description: String? = null)
 
     companion object {
-        const val CONTEXT_SIZE = 4096 // Tokens of conversation the model can hold.
-        // The M35 has 4 fast cores. Reading the prompt is compute-bound and uses all 4; generating is
-        // limited by memory speed: on the M35, 2 threads match 4 (7.3 tok/s) and run much cooler.
-        // Debug builds can change these from adb (scripts/bench.py --prompt-threads 4 --generation-threads 4).
-        var promptThreads = 4
+        const val CONTEXT_SIZE = 8192 // Tokens of conversation the model can hold: our choice (memory), not a model limit.
+        // Threads, each pinned to one of the fastest cores (Cpu.kt); 0 = "max", every core but the slowest group (4 on
+        // the M35). Reading the prompt is compute-bound and uses "max"; generating is limited by memory speed: on the
+        // M35, 2 threads match 4 (7.3 tok/s) and run much cooler.
+        // Debug builds can change these from adb (scripts/speed_test.py --prompt-threads 0 --generation-threads 2).
+        var promptThreads = 0
         var generationThreads = 2
+        // Off: Android places the threads (as before 2026-12-05); for comparing (scripts/speed_test.py --no-pin).
+        var pin = true
+        // Debug experiment for the shared matrices of LFM Q4.
+        var repackNonExperts = false
         // For a mixture of experts read from storage: threads reading experts before they're needed (hven.cpp); 0 = off.
         var prefetchThreads = 4
         // MB of experts the prefetch threads read back after each answer, first layers first; 0 = off.
         var warmMb = 0
         // Prompt tokens computed together (llama.cpp's default: 512), and whether to tell Android the model file is
-        // read in random order. Both for a mixture of experts read from storage; tried with scripts/bench.py.
+        // read in random order. Both for a mixture of experts read from storage; tried with scripts/speed_test.py.
         var promptChunk = 512
         var randomAccess = false
 
-        // -1: random. Debug builds take a fixed one from adb (scripts/bench.py), so runs are comparable.
+        // -1: random. Debug builds take a fixed one from adb (scripts/speed_test.py), so runs are comparable.
         var seed = -1
         // null: the real time. The benchmark fixes it, so the date list (and the answers) don't change.
         var clock: LocalDateTime? = null
@@ -95,10 +101,13 @@ interface ModelConfig {
                 "gemma" to Gemma4,
                 "lfm" to Lfm25(thinking = false),
                 "lfm-think" to Lfm25(thinking = true),
+                "lfm-q2" to Lfm25(thinking = false, fileName = "LFM2.5-8B-A1B-UD-Q2_K_XL.gguf"),
+                "lfm-q2-think" to Lfm25(thinking = true, fileName = "LFM2.5-8B-A1B-UD-Q2_K_XL.gguf"),
                 "lfm-iq3" to Lfm25(thinking = false, fileName = "LFM2.5-8B-A1B-UD-IQ3_XXS.gguf"),
+                "lfm-q3" to Lfm25(thinking = false, fileName = "LFM2.5-8B-A1B-UD-Q3_K_M.gguf"),
             )
         }
-        var current: ModelConfig = Qwen35
+        var current: ModelConfig = MODELS.getValue("lfm-q2-think")
 
         // One tool as Python's json.dumps prints it (ASCII text only), e.g.
         // {"name": "set_alarm", "description": ..., "parameters": {"type": "object", "properties": {"hour": ...

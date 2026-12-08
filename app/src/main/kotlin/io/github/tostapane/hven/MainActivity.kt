@@ -1,4 +1,4 @@
-// The app's only screen. Debug builds also take test messages from adb (scripts/phone_test.py).
+// The app's only screen. Debug builds also take test messages from adb (scripts/phone.py).
 package io.github.tostapane.hven
 
 import android.content.Intent
@@ -17,11 +17,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Debug builds only: scripts/bench.py starts the app with a model, a fixed seed and clock, and maybe threads
+        // Debug builds only: scripts/speed_test.py starts the app with a model, a fixed seed and clock, and maybe threads
         // and prefetching (--es model lfm --ei seed 42 --es clock 2026-12-02T10:00 --ei generation_threads 4).
         if (isDebuggable()) {
             Overnight.configure(this, intent)
-            ModelConfig.current = ModelConfig.MODELS[intent.getStringExtra("model")] ?: ModelConfig.current
+            val testModel = ModelConfig.MODELS[intent.getStringExtra("model")]
+            ModelConfig.current = testModel ?: ModelConfig.current
             ModelConfig.seed = intent.getIntExtra("seed", -1)
             ModelConfig.clock = intent.getStringExtra("clock")?.let(LocalDateTime::parse)
             ModelConfig.promptThreads = intent.getIntExtra("prompt_threads", ModelConfig.promptThreads)
@@ -30,6 +31,8 @@ class MainActivity : ComponentActivity() {
             ModelConfig.warmMb = intent.getIntExtra("warm_mb", ModelConfig.warmMb)
             ModelConfig.promptChunk = intent.getIntExtra("prompt_chunk", ModelConfig.promptChunk)
             ModelConfig.randomAccess = intent.getBooleanExtra("random_access", ModelConfig.randomAccess)
+            ModelConfig.pin = intent.getBooleanExtra("pin", ModelConfig.pin)
+            ModelConfig.repackNonExperts = intent.getBooleanExtra("repack_non_experts", false)
         }
         // Draw behind the status and navigation bars; Scaffold's padding keeps content clear of them.
         enableEdgeToEdge()
@@ -48,7 +51,7 @@ class MainActivity : ComponentActivity() {
         sendTestMessage(intent)
     }
 
-    // Debug builds only, for scripts/phone_test.py:
+    // Debug builds only, for scripts/phone.py:
     // adb shell am start -n io.github.tostapane.hven/.MainActivity --es send "find my tax return" --ez new_chat true
     private fun sendTestMessage(intent: Intent) {
         if (!isDebuggable()) return

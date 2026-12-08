@@ -14,6 +14,7 @@
 #include <time.h>
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <fstream>
 #include <atomic>
@@ -24,14 +25,23 @@
 #include <cstring>
 #include <deque>
 #include <limits>
+#include <memory>
 #include <mutex>
+#include <regex>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#include "ggml-backend.h"
+#include "ggml-cpu.h"
 #include "gguf.h"
 #include "llama.h"
+#include "llama-model.h"
+
+// Dense LFM matrices. The tied token table also serves lookups, so it stays mapped.
+static constexpr char LFM_SHARED_MATRICES[] =
+    R"(^blk\.[0-9]+\.(attn_(q|k|v|output)|ffn_(gate|up|down)(_shexp)?|shortconv\.(in|out)_proj)\.weight$)";
 
 // Reads a mixture-of-experts model's experts from the file before the model computes with them: several threads read
 // pieces that aren't in memory yet, in parallel and in large blocks, into the cache the model's mapped file uses.
@@ -76,6 +86,10 @@ struct Engine {
     llama_batch_ext *batch;
     Prefetcher *prefetcher;  // null for models without experts or with prefetching off
     int random_access_ranges;
+    ggml_threadpool *pool_prompt, *pool_generation;  // pinned threads; pool_generation null if it's pool_prompt
+    ggml_threadpool *old_prompt, *old_generation;    // the previous pools: llama.cpp may still point at them
+    bool pools_used;                                  // the model computed with pool_prompt/pool_generation
+    std::vector<int> cores;                           // fastest first, from Cpu.kt
     // Written by stop() on the UI thread, read by generate() on the model thread.
     std::atomic<bool> stop_requested{false};
     // Timings of the current or last generate(), returned by stats(). Atomic because stats()
@@ -361,15 +375,91 @@ static jlong load_failed(llama_model *model, llama_context *ctx, Prefetcher *pre
     return 0;
 }
 
-// Returns the handle, or 0 if the model can't be loaded, the grammar doesn't parse or trigger isn't one token.
-// The grammar stays off until the model emits the trigger token.
+// A llama.cpp thread pool of n threads, each kept on one core: the first n of cores (fastest first, from Cpu.kt).
+// Without cores, Android places the threads.
+static ggml_threadpool *pinned_pool(const std::vector<int> &cores, int n, bool paused) {
+    ggml_threadpool_params params = ggml_threadpool_params_default(n);
+    for (int i = 0; i < n && i < (int) cores.size(); i++) params.cpumask[cores[i]] = true;
+    params.strict_cpu = true;
+    params.paused = paused;
+    return ggml_threadpool_new(&params);
+}
+
+// Gives llama.cpp fresh pinned thread pools. Called before every answer: going to the background and back resets
+// the pins (kernel 5.15). As in llama.cpp's tools: one pool if the sizes match, else the writing one starts paused.
+// The CPU backend keeps the last pool it computed with and pauses it at the next switch, so that one stays alive.
+static void pin_threads(Engine *engine) {
+    llama_detach_threadpool(engine->ctx);
+    if (engine->pools_used) {
+        ggml_threadpool_free(engine->old_prompt);
+        ggml_threadpool_free(engine->old_generation);
+        engine->old_prompt = engine->pool_prompt;
+        engine->old_generation = engine->pool_generation;
+    } else {
+        ggml_threadpool_free(engine->pool_prompt);
+        ggml_threadpool_free(engine->pool_generation);
+    }
+    engine->pools_used = false;
+    int n_prompt = llama_n_threads_batch(engine->ctx), n_generation = llama_n_threads(engine->ctx);
+    engine->pool_prompt = pinned_pool(engine->cores, n_prompt, false);
+    engine->pool_generation = n_generation == n_prompt ? nullptr : pinned_pool(engine->cores, n_generation, true);
+    ggml_threadpool *generation = engine->pool_generation ? engine->pool_generation : engine->pool_prompt;
+    if (engine->pool_prompt && (engine->pool_generation || n_generation == n_prompt))
+        llama_attach_threadpool(engine->ctx, generation, engine->pool_prompt);
+}
+
+// Checks that each shared matrix can use llama.cpp's repacked CPU buffer before overriding the loader.
+static ggml_backend_buffer_type_t shared_repack_buffer(const char *path) {
+    auto cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
+    if (!cpu) return nullptr;
+    auto extras = reinterpret_cast<ggml_backend_dev_get_extra_bufts_t>(ggml_backend_reg_get_proc_address(
+        ggml_backend_dev_backend_reg(cpu), "ggml_backend_dev_get_extra_bufts"));
+    ggml_backend_buffer_type_t repack_buffer = nullptr;
+    for (auto entry = extras ? extras(cpu) : nullptr; entry && *entry; ++entry) {
+        if (strcmp(ggml_backend_buft_name(*entry), "CPU_REPACK") == 0) {
+            repack_buffer = *entry;
+            break;
+        }
+    }
+    if (!repack_buffer) return nullptr;
+
+    std::unique_ptr<gguf_context, decltype(&gguf_free)> model(gguf_init_from_file(path, {true, nullptr}), gguf_free);
+    if (!model) return nullptr;
+    auto architecture = gguf_find_key(model.get(), "general.architecture");
+    if (architecture < 0 || gguf_get_kv_type(model.get(), architecture) != GGUF_TYPE_STRING ||
+        strcmp(gguf_get_val_str(model.get(), architecture), "lfm2moe") != 0) return nullptr;
+
+    std::unique_ptr<ggml_context, decltype(&ggml_free)> context(
+        ggml_init({3 * ggml_tensor_overhead(), nullptr, true}), ggml_free);
+    std::unique_ptr<ggml_backend_buffer, decltype(&ggml_backend_buffer_free)> buffer(
+        ggml_backend_buft_alloc_buffer(repack_buffer, 0), ggml_backend_buffer_free);
+    if (!context || !buffer) return nullptr;
+    const std::regex pattern(LFM_SHARED_MATRICES);
+    bool found = false;
+    for (int64_t i = 0; i < gguf_get_n_tensors(model.get()); ++i) {
+        if (!std::regex_match(gguf_get_tensor_name(model.get(), i), pattern)) continue;
+        const int64_t *shape = gguf_get_tensor_ne(model.get(), i);
+        if (shape[1] == 1 || shape[2] != 1 || shape[3] != 1) return nullptr;
+        ggml_reset(context.get());
+        auto *weight = ggml_new_tensor_2d(context.get(), gguf_get_tensor_type(model.get(), i), shape[0], shape[1]);
+        auto *input = ggml_new_tensor_2d(context.get(), GGML_TYPE_F32, shape[0], 1);
+        weight->buffer = buffer.get();
+        if (!ggml_backend_dev_supports_op(cpu, ggml_mul_mat(context.get(), weight, input))) return nullptr;
+        found = true;
+    }
+    return found ? repack_buffer : nullptr;
+}
+
+// Returns the handle, or 0 if the model can't be loaded, the grammar doesn't parse, or the trigger or a banned text
+// isn't one token. The grammar stays off until the model emits the trigger token; banned tokens are never picked.
 extern "C" JNIEXPORT jlong JNICALL
 Java_io_github_tostapane_hven_LlamaEngine_load(JNIEnv *env, jobject /* this */, jstring path,
                                                jint context_size, jint prompt_threads, jint generation_threads,
-                                               jfloat temperature, jint top_k, jfloat top_p, jfloat presence_penalty,
-                                               jfloat repeat_penalty, jboolean repack, jint prefetch_threads, jint warm_mb,
+                                               jintArray cores, jfloat temperature, jint top_k, jfloat top_p, jfloat presence_penalty,
+                                               jfloat repeat_penalty, jboolean repack, jboolean repack_non_experts,
+                                               jint prefetch_threads, jint warm_mb,
                                                jint prompt_chunk, jboolean random_access, jstring grammar,
-                                               jstring trigger_text, jint seed) {
+                                               jstring trigger_text, jobjectArray banned_texts, jint seed) {
     llama_log_set(log_to_logcat, nullptr);
     llama_backend_init();
 
@@ -379,8 +469,20 @@ Java_io_github_tostapane_hven_LlamaEngine_load(JNIEnv *env, jobject /* this */, 
     // Off: weights stay in the mapped file, so a model bigger than RAM still loads (see ModelConfig.repack).
     model_params.use_extra_bufts = repack;
     const char *c_path = env->GetStringUTFChars(path, nullptr);
+    if (!c_path) return 0;
+    llama_model_tensor_buft_override overrides[2]{};
+    if (repack_non_experts) {
+        auto buffer = shared_repack_buffer(c_path);
+        if (!buffer || repack) {
+            __android_log_print(ANDROID_LOG_ERROR, "hven", "Can't selectively repack the shared LFM matrices");
+            env->ReleaseStringUTFChars(path, c_path);
+            return 0;
+        }
+        overrides[0] = {LFM_SHARED_MATRICES, buffer};
+        model_params.tensor_buft_overrides = overrides;
+    }
     llama_model *model = llama_model_load_from_file(c_path, model_params);
-    // Prefetching only helps when the weights stay in the file (repack off).
+    // Selective repacking keeps the experts in the file, so prefetch still helps.
     Prefetcher *prefetcher =
         model && prefetch_threads > 0 && !repack ? prefetcher_open(c_path, model, prefetch_threads, warm_mb) : nullptr;
     int random_access_ranges = model && random_access ? advise_random(c_path) : 0;
@@ -413,10 +515,24 @@ Java_io_github_tostapane_hven_LlamaEngine_load(JNIEnv *env, jobject /* this */, 
         llama_sampler_init_grammar_lazy_patterns(vocab, c_grammar, "root", nullptr, 0, &trigger, 1);
     env->ReleaseStringUTFChars(grammar, c_grammar);
     if (!grammar_sampler) return load_failed(model, ctx, prefetcher);
+    std::vector<llama_logit_bias> banned;
+    for (jsize i = 0; i < env->GetArrayLength(banned_texts); i++) {
+        auto text = (jstring) env->GetObjectArrayElement(banned_texts, i);
+        const char *c_text = env->GetStringUTFChars(text, nullptr);
+        std::vector<llama_token> tokens;
+        bool is_one_token = tokenize(vocab, c_text, false, true, tokens) && tokens.size() == 1;
+        env->ReleaseStringUTFChars(text, c_text);
+        env->DeleteLocalRef(text);
+        if (!is_one_token) return load_failed(model, ctx, prefetcher);
+        banned.push_back({tokens[0], -INFINITY});
+    }
 
     // How the next token is picked from the model's predictions.
     llama_sampler *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
     llama_sampler_chain_add(sampler, grammar_sampler);  // first: later steps see only allowed tokens
+    if (!banned.empty()) {
+        llama_sampler_chain_add(sampler, llama_sampler_init_logit_bias(llama_vocab_n_tokens(vocab), banned.size(), banned.data()));
+    }
     // Penalize tokens seen in the last 64 (llama.cpp's default window), to avoid repetition.
     llama_sampler_chain_add(sampler, llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 64, repeat_penalty, 0.0f, presence_penalty));
     llama_sampler_chain_add(sampler, llama_sampler_init_top_k(top_k));
@@ -425,7 +541,11 @@ Java_io_github_tostapane_hven_LlamaEngine_load(JNIEnv *env, jobject /* this */, 
     // A negative seed means a random one; the benchmark fixes it so the same build gives the same text.
     llama_sampler_chain_add(sampler, llama_sampler_init_dist(seed < 0 ? LLAMA_DEFAULT_SEED : seed));
 
-    auto *engine = new Engine{model, ctx, sampler, llama_batch_ext_init(ctx), prefetcher, random_access_ranges};
+    auto *engine = new Engine{model, ctx, sampler, llama_batch_ext_init(ctx), prefetcher, random_access_ranges,
+                              nullptr, nullptr, nullptr, nullptr, false};
+    engine->cores.resize(env->GetArrayLength(cores));
+    env->GetIntArrayRegion(cores, 0, engine->cores.size(), engine->cores.data());
+    pin_threads(engine);
     return reinterpret_cast<jlong>(engine);
 }
 // Reads text into the model's memory without generating (control markers count), in batches of at most
@@ -446,6 +566,7 @@ Java_io_github_tostapane_hven_LlamaEngine_prefill(JNIEnv *env, jobject /* this *
         if (used + n > static_cast<int>(llama_n_ctx(engine->ctx))) return -1;
         fill_batch(engine->batch, tokens.data() + i, n, used);
         if (llama_process(engine->ctx, LLAMA_PROCESS_TYPE_DECODE, engine->batch) != 0) return -1;
+        engine->pools_used = true;
     }
     return tokens.size();
 }
@@ -480,6 +601,7 @@ Java_io_github_tostapane_hven_LlamaEngine_generate(JNIEnv *env, jobject /* this 
                                                    jbyteArray after, jint fixed_prompt, jint fixed_output,
                                                    jboolean counters, jobject listener) {
     auto *engine = reinterpret_cast<Engine *>(handle);
+    pin_threads(engine);
     engine->stop_requested = false;
     engine->trace = {};
     engine->prompt_tokens = 0;
@@ -534,6 +656,7 @@ Java_io_github_tostapane_hven_LlamaEngine_generate(JNIEnv *env, jobject /* this 
 
         fill_batch(engine->batch, next, n_next, used);
         if (llama_process(engine->ctx, LLAMA_PROCESS_TYPE_DECODE, engine->batch) != 0) return 2;
+        engine->pools_used = true;
 
         bool prefill = next == prompt_tokens.data();
         if (prefill) trace.prompt_tokens = n_prompt;
@@ -603,6 +726,26 @@ Java_io_github_tostapane_hven_LlamaEngine_configuration(JNIEnv *env, jobject /* 
                      engine->random_access_ranges};
     jintArray array = env->NewIntArray(std::size(values));
     env->SetIntArrayRegion(array, 0, std::size(values), values);
+    return array;
+}
+
+// Counts bytes by the buffers actually assigned by llama.cpp.
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_repackStats(JNIEnv *env, jobject /* this */, jlong handle) {
+    auto *engine = reinterpret_cast<Engine *>(handle);
+    jlong packed = 0, experts = 0, mapped_experts = 0;
+    for (const auto &[name, tensor] : llama_internal_get_tensor_map(engine->model)) {
+        const auto bytes = static_cast<jlong>(ggml_nbytes(tensor));
+        const char *buffer = tensor->buffer ? ggml_backend_buffer_name(tensor->buffer) : "";
+        if (strcmp(buffer, "CPU_REPACK") == 0) packed += bytes;
+        if (name.find("_exps.") != std::string::npos) {
+            experts += bytes;
+            if (strcmp(buffer, "CPU_Mapped") == 0) mapped_experts += bytes;
+        }
+    }
+    jlong values[] = {packed, experts, mapped_experts};
+    jlongArray array = env->NewLongArray(std::size(values));
+    env->SetLongArrayRegion(array, 0, std::size(values), values);
     return array;
 }
 
@@ -691,6 +834,10 @@ Java_io_github_tostapane_hven_LlamaEngine_free(JNIEnv * /* env */, jobject /* th
     llama_batch_ext_free(engine->batch);
     llama_sampler_free(engine->sampler);
     llama_free(engine->ctx);
+    ggml_threadpool_free(engine->pool_prompt);
+    ggml_threadpool_free(engine->pool_generation);
+    ggml_threadpool_free(engine->old_prompt);
+    ggml_threadpool_free(engine->old_generation);
     prefetcher_close(engine->prefetcher);
     llama_model_free(engine->model);
     delete engine;

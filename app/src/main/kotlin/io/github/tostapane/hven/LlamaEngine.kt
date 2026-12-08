@@ -17,25 +17,30 @@ object LlamaEngine {
         System.loadLibrary("hven")
     }
 
-    // Returns the handle, or 0 if the model can't be loaded, the grammar doesn't parse or triggerText isn't
-    // one token. The grammar stays off until the model emits that token. A negative seed means a random one.
+    // Returns the handle, or 0 if the model can't be loaded, the grammar doesn't parse, or triggerText or one of
+    // bannedTexts isn't one token. The grammar stays off until the model emits triggerText; the bannedTexts are
+    // never written. A negative seed means a random one.
+    // The threads stay on the first promptThreads / generationThreads of cores (fastest first, Cpu.cores).
     external fun load(
         path: String,
         contextSize: Int,
         promptThreads: Int,
         generationThreads: Int,
+        cores: IntArray,
         temperature: Float,
         topK: Int,
         topP: Float,
         presencePenalty: Float,
         repeatPenalty: Float,
         repack: Boolean,
+        repackNonExperts: Boolean,
         prefetchThreads: Int,
         warmMb: Int,
         promptChunk: Int,
         randomAccess: Boolean,
         grammar: String,
         triggerText: String,
+        bannedTexts: Array<String>,
         seed: Int,
     ): Long
 
@@ -68,6 +73,9 @@ object LlamaEngine {
 
     // Actual context, prompt/generation threads, batch, prompt chunk, prefetch threads, warm MiB and advised ranges.
     external fun configuration(handle: Long): IntArray
+
+    // Repacked weight bytes, total expert weight bytes, and file-mapped expert bytes.
+    external fun repackStats(handle: Long): LongArray
 
     // The model and GGUF weight type according to llama.cpp.
     external fun modelDescription(handle: Long): String

@@ -61,8 +61,8 @@ class ModelFormatTest {
         )
     }
 
-    // LFM2.5 with thinking on prints exactly the template's chat (the template drops earlier reasoning, and Hven's
-    // answers here have none). Thinking off only adds an empty <think></think> after each "assistant" line.
+    // LFM2.5 prints exactly the template's chat (the template drops earlier reasoning, and Hven's answers here have
+    // none). Thinking off prints the same chat: it only bans the two think tokens.
     @Test
     fun lfmChatMatchesTemplate() {
         val lfm = Lfm25(thinking = true)

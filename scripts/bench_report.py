@@ -4,7 +4,7 @@ import json
 import statistics
 from pathlib import Path
 
-from night_cases import TOOLS
+from bench_cases import TOOLS
 
 MIB = 1024 * 1024
 
@@ -52,6 +52,8 @@ def metrics(record, name):
         result = {"load s": setup.get("load_s"), "prefix warm-up s": setup.get("warm_up_s"),
                   "cached prefix tokens": setup.get("system_tokens"),
                   "load reads MiB": ratio(setup.get("load_read_bytes"), MIB),
+                  "repacked weights MiB": ratio(setup.get("repacked_weight_bytes"), MIB),
+                  "file-mapped experts MiB": ratio(setup.get("mapped_expert_bytes"), MIB),
                   "warm-up reads MiB": ratio(setup.get("warmup_read_bytes"), MIB)}
         for field, label in (("before_load", "before load"), ("after_warmup", "after warm-up")):
             result.update({f"{label} {k}": v for k, v in memory(setup.get(field, {})).items()})
@@ -85,7 +87,9 @@ def metrics(record, name):
                        "output/decode counter": p["output_tokens"], "generation ms": p["decode_ms"]})
         for phase in ("prefill", "decode"):
             result[f"{phase} reads MiB"] = ratio(p.get(f"{phase}_read_bytes"), MIB)
-            result[f"{phase} average cores"] = ratio(p.get(f"{phase}_cpu_ns"), p[f"{phase}_ms"] * 1e6)
+            phase_ms = p.get(f"{phase}_ms")
+            phase_ns = phase_ms * 1e6 if phase_ms is not None else None
+            result[f"{phase} average cores"] = ratio(p.get(f"{phase}_cpu_ns"), phase_ns)
         stamps = p["checkpoints_ms"]
         for lo, hi in ((1, 16), (16, 64), (64, 128), (128, 256)):
             if str(hi) in stamps:
@@ -99,7 +103,7 @@ def metrics(record, name):
 
 # Saves a reader-friendly account of the run next to its JSON record.
 def attempt_report(path, record):
-    lines = [f"# {path.stem}", "", f"{record['name']} · round {record['round']} · {record['status']}",
+    lines = [f"# {path.stem}", "", f"{record['name']} · round {record['round']} · seed {record['seed']} · {record['status']}",
              "", f"[Raw measurements and tool traces]({path.name})", ""]
     if record.get("error"):
         lines += [str(record["error"]), ""]
@@ -117,14 +121,15 @@ def attempt_report(path, record):
     path.with_suffix(".md").write_text("\n".join(lines) + "\n")
 
 
-# Writes paired comparisons using only complete repeats of the same round with passing workloads.
+# Writes paired comparisons using only complete attempts of the same round (one seed) with passing workloads.
 def morning_report(path, state):
     plan = state["plan"]
     profiles = [p["name"] for p in plan["profiles"]]
     baseline = profiles[0]
     records = {name: {} for name in profiles}
-    lines = ["# Overnight comparison", "", f"Baseline **{baseline}** · {plan['suite']} · {plan['repeats']} planned rounds",
-             "", "| Profile | Round | Attempt | Status | Cases passed | Details |", "|---|---:|---:|---|---|---|"]
+    seeds = plan["seeds"]
+    lines = ["# Benchmark comparison", "", f"Baseline **{baseline}** · {plan['suite']} · one round per seed: {seeds}",
+             "", "| Profile | Round | Seed | Attempt | Status | Cases passed | Details |", "|---|---:|---:|---:|---|---|---|"]
     for filename in state["attempts"]:
         record_path = path.parent / filename
         r = json.loads(record_path.read_text())
@@ -136,10 +141,16 @@ def morning_report(path, state):
             gap = set(r["setup"]["tools"]) - TOOLS
             if gap:
                 detail.append(f"Tools lacking a case: {', '.join(sorted(gap))}")
-        lines.append(f"| {r['name']} | {r['round']} | [{r['attempt']}]({record_path.stem}.md) | {r['status']} "
+        lines.append(f"| {r['name']} | {r['round']} | {r['seed']} | [{r['attempt']}]({record_path.stem}.md) | {r['status']} "
                      f"| {passed}/{len(r['cases'])} | {cell(' · '.join(detail))} |")
         if r["status"] == "complete":
             records[r["name"]][r["round"]] = r
+    lines += ["", "Cases passed per seed (complete rounds). The spread over seeds is the noise of one pass.", "",
+              "| Profile | " + " | ".join(f"Seed {s}" for s in seeds) + " | Lowest-highest |", "|---" + "|---:" * (len(seeds) + 1) + "|"]
+    for name in profiles:
+        counts = {i: sum(c["passed"] for c in r["cases"]) for i, r in records[name].items()}
+        spread = f"{min(counts.values())}-{max(counts.values())}" if counts else "—"
+        lines.append(f"| {name} | " + " | ".join(str(counts.get(i + 1, "—")) for i in range(len(seeds))) + f" | {spread} |")
     if state.get("estimate_s"):
         lines += ["", f"Estimated wall time per complete round from round one: {state['estimate_s']:.0f} s."]
     lines += ["", "Values show median [min, max] (samples). Differences use candidate minus baseline within the same round.",

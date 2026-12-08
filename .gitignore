@@ -11,7 +11,6 @@ local.properties
 # Editor settings
 .vscode/
 
-# Phone benchmark results and reports
-bench/results.jsonl
-bench/reports/
+# Phone tests: case lists, plans, results and reports stay local
+bench/
 __pycache__/

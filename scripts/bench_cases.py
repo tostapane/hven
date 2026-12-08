@@ -1,4 +1,4 @@
-# Workloads and deterministic checks for the overnight phone benchmark.
+# Workloads and deterministic checks for the full benchmark (bench.py).
 # Every tool verdict uses the Android trace, the fixture result and the final reply.
 import json
 import re
@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from phone_test import check
+from phone import check
 
 VERSION = 1
 MISSING = "hvenmissing927451"
@@ -17,8 +17,10 @@ IDLE_MESSAGE = "What's the capital of Spain? Just the city name."
 
 # Builds all cases in their fixed order. Every case starts fresh unless it explicitly continues a chat.
 def cases_for(suite):
-    if suite in ("full", "knowledge"):
-        path = Path("bench") / ("cases.jsonl" if suite == "full" else "knowledge.jsonl")
+    if suite == "all":
+        return cases_for("full") + cases_for("knowledge") + cases_for("files")
+    if suite in ("full", "knowledge", "files"):
+        path = Path("bench") / {"full": "cases.jsonl", "knowledge": "knowledge.jsonl", "files": "files.jsonl"}[suite]
         return [dict(json.loads(line), legacy=True) for line in path.read_text().splitlines()
                 if line.strip() and not line.startswith("#")]
     if suite == "confirm":
@@ -80,8 +82,8 @@ def errors(case, answer, setup):
             failures.append(f"unexpected tools {names}")
         if any(tool not in names for tool in case.get("calls", [])):
             failures.append("missing executed tool")
-        if set(names) & {"set_timer", "set_alarm"}:
-            failures.append("attempted a clock action")
+        if (set(names) & {"set_timer", "set_alarm"}) - set(case.get("calls", [])):
+            failures.append("set a timer or alarm nobody asked for")
         return failures
     wanted = {"tool/find": ["find_files"], "tool/read": ["find_files", "read_file"],
               "tool/calendar": ["add_calendar_event"], "tool/miss": ["find_files"]}.get(name, [])

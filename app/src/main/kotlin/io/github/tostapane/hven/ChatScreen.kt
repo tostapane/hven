@@ -73,9 +73,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val files = Files(app)
     // Picked before this is created (MainActivity); a model switch means a new app start.
     private val model = ModelConfig.current
+    private val repackNonExperts = ModelConfig.repackNonExperts && model.fileName == Lfm25.Q4_FILE_NAME
     private val modelFile = File(app.getExternalFilesDir(null), model.fileName)
     // Debug builds only: every finished message goes to test-answers.jsonl, the setup to test-setup.json,
-    // for scripts/phone_test.py and scripts/bench.py.
+    // for scripts/phone.py and scripts/speed_test.py.
     private val testDir = if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
         app.getExternalFilesDir(null) else null
     private val testLog = testDir?.let { File(it, "test-answers.jsonl") }
@@ -97,26 +98,33 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch(modelThread) {
+            if (!Cpu.supported()) {
+                status = "This phone's processor isn't supported: Hven needs ARM dot product and FP16."
+                return@launch
+            }
             val overnight = Overnight.enabled
             val beforeLoad = if (overnight) Overnight.snapshot(modelFile) else null
             val start = System.nanoTime()
             handle = LlamaEngine.load(
                 modelFile.path,
                 ModelConfig.CONTEXT_SIZE,
-                ModelConfig.promptThreads,
-                ModelConfig.generationThreads,
+                Cpu.threads(ModelConfig.promptThreads),
+                Cpu.threads(ModelConfig.generationThreads),
+                if (ModelConfig.pin) Cpu.cores else IntArray(0),
                 model.temperature,
                 model.topK,
                 model.topP,
                 model.presencePenalty,
                 model.repeatPenalty,
                 model.repack,
+                repackNonExperts,
                 ModelConfig.prefetchThreads,
                 ModelConfig.warmMb,
                 ModelConfig.promptChunk,
                 ModelConfig.randomAccess,
                 app.assets.open(model.grammarFile).bufferedReader().use { it.readText() },
                 model.toolCallStart,
+                model.bannedTokens.toTypedArray(),
                 ModelConfig.seed,
             )
             loadSeconds = secondsSince(start)
@@ -356,13 +364,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 Tools.run(getApplication(), call)
             } else {
                 trace?.put("dispatch", "invalid")
-                Tools.run(getApplication(), call) { intent ->
+                Tools.run(getApplication(), call) { intent, line ->
                     if (call.name == "add_calendar_event") {
                         trace?.put("dispatch", "prepared")?.put("intent", Overnight.captureCalendar(intent))
                         "Calendar draft prepared. The event has not been saved."
                     } else {
                         trace?.put("dispatch", "blocked")
-                        "Action blocked for this benchmark."
+                        line
                     }
                 }
             }
@@ -391,12 +399,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         .put("warm_mb", ModelConfig.warmMb)
         .put("prompt_chunk", ModelConfig.promptChunk)
         .put("random_access", ModelConfig.randomAccess)
+        .put("pin", ModelConfig.pin)
+        .put("banned_tokens", JSONArray(model.bannedTokens))
         .put("temperature", model.temperature.toDouble())
         .put("top_k", model.topK)
         .put("top_p", model.topP.toDouble())
         .put("presence_penalty", model.presencePenalty.toDouble())
         .put("repeat_penalty", model.repeatPenalty.toDouble())
         .put("repack", model.repack)
+        .put("repack_non_experts", repackNonExperts)
         .put("seed", ModelConfig.seed)
         .put("clock", ModelConfig.clock?.toString() ?: "real")
         .put("tools", JSONArray(ModelConfig.TOOLS.map { it.name }))
@@ -410,6 +421,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // Records the settings reported by the loaded engine and the exact fixture the run can see.
     private fun addOvernightSetup(record: JSONObject, before: JSONObject?, afterLoadReads: Long?, after: JSONObject?) {
         val loaded = LlamaEngine.configuration(handle)
+        val packing = LlamaEngine.repackStats(handle)
         record.put("overnight", true)
             .put("bench_counters", Overnight.counters)
             .put("model_key", ModelConfig.MODELS.entries.first { it.value === model }.key)
@@ -423,6 +435,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 .put("batch", loaded[3]).put("prompt_chunk", loaded[4])
                 .put("prefetch_threads", loaded[5]).put("warm_mb", loaded[6])
                 .put("random_access_ranges", loaded[7]))
+            .put("repacked_weight_bytes", packing[0])
+            .put("expert_weight_bytes", packing[1])
+            .put("mapped_expert_bytes", packing[2])
             .put("passage_ready", benchmarkPassage != null)
             .put("fixture", files.benchmarkFixture(Overnight.missingFile))
             .nullable("before_load", before)
