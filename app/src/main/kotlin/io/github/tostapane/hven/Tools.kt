@@ -1,84 +1,72 @@
-// Runs the model's tool calls as Android Intents: timer, alarm, calendar event.
-// Each Intent opens the clock or calendar app, which shows the user what was set.
+// Dispatch calls on the model thread. Every external action goes through the same
+// benchmark, permission and confirmation checks before it reaches Android.
 package io.github.tostapane.hven
 
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.provider.AlarmClock
-import android.provider.CalendarContract
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneId
+import android.content.pm.PackageManager
+import org.json.JSONObject
 
-object Tools {
-    // An Intent ready to fire, and the line the chat shows for it.
-    private class Action(val intent: Intent, val line: String)
+class PhoneIntent(val intent: Intent, val line: String)
 
-    // Runs the call and returns the chat line: what was set, or why nothing was. The benchmark passes intercept, which
-    // gets the Intent and its line instead of Android, so nothing opens or rings.
-    fun run(context: Context, call: ModelConfig.ToolCall, intercept: ((Intent, String) -> String)? = null): String {
+sealed interface ToolResult {
+    sealed interface Finished : ToolResult { val line: String }
+    class Success(override val line: String) : Finished
+    class Error(override val line: String) : Finished
+    sealed interface Pending : ToolResult
+    class NeedsPermission(val permissions: List<String>) : Pending
+    class NeedsConfirmation(val summary: String, val execute: () -> Finished) : Pending
+    class ChooseCalendar(val calendars: Map<Long, String>, val select: (Long) -> Unit) : Pending
+}
+
+class Tools(private val context: Context, private val files: Files) {
+    private val calendarNames = setOf("find_events", "add_event", "edit_events", "delete_events")
+    private val calendar = CalendarTools(context.contentResolver)
+
+    // A new chat cannot act on ids from an older conversation.
+    fun forget() {
+        files.forget()
+        calendar.forget()
+    }
+
+    // Debug messages must never read the personal calendar or write to it.
+    fun run(call: ToolCall, trace: JSONObject?, debugMessage: Boolean): ToolResult {
+        val benchmark = trace != null || Overnight.enabled
+        val calendarCall = call.name in calendarNames
+        if (calendarCall && (benchmark || debugMessage)) return calendar.preview(call, trace)
+        val missing = call.tool.permissions.filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) {
+            if (benchmark) return ToolResult.Error("Permission unavailable in benchmark mode.")
+            return ToolResult.NeedsPermission(missing)
+        }
+        if (calendarCall) return calendar.run(call)
+        val args = call.args
+        if (!call.tool.action) {
+            trace?.put("dispatch", "executed")
+            return when (call.name) {
+                "find_files" -> files.find(args.text("query"))
+                "read_file" -> files.read(args.text("id"))
+                else -> ToolResult.Error("Unknown read tool.")
+            }
+        }
         val action = when (call.name) {
-            "set_timer" -> timer(call.args)
-            "set_alarm" -> alarm(call.args)
-            "add_calendar_event" -> calendarEvent(call.args)
+            "set_timer" -> ClockTools.timer(args)
+            "set_alarm" -> ClockTools.alarm(args)
             else -> null
-        } ?: return "Couldn't do that: the request had missing or invalid values."
+        } ?: return ToolResult.Error("Couldn't do that: the request had missing or invalid values.")
         val intent = action.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (intercept != null) return intercept(intent, action.line)
+        if (benchmark) {
+            trace?.put("dispatch", "blocked")
+            return ToolResult.Success(action.line)
+        }
         return try {
             context.startActivity(intent)
-            action.line
+            ToolResult.Success(action.line)
         } catch (e: ActivityNotFoundException) {
-            "No app on this phone can handle it. ${action.line}"
+            ToolResult.Error("No app on this phone can handle it. ${action.line}")
+        } catch (e: SecurityException) {
+            ToolResult.Error("Android denied access.")
         }
     }
-
-    // Null if the duration is zero or longer than 24 h, the most AlarmClock accepts.
-    private fun timer(args: Map<String, String>): Action? {
-        val hours = args["hours"]?.toIntOrNull() ?: 0
-        val minutes = args["minutes"]?.toIntOrNull() ?: 0
-        val seconds = args["seconds"]?.toIntOrNull() ?: 0
-        val total = hours * 3600 + minutes * 60 + seconds
-        if (total !in 1..86400) return null
-        val intent = Intent(AlarmClock.ACTION_SET_TIMER)
-            .putExtra(AlarmClock.EXTRA_LENGTH, total)
-            .putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-        return Action(intent, "Timer: ${durationText(total)}")
-    }
-
-    // Null if hour or minute is out of range. Android rings at the next time the clock shows hh:mm.
-    private fun alarm(args: Map<String, String>): Action? {
-        val hour = args["hour"]?.toIntOrNull() ?: return null
-        val minute = args["minute"]?.toIntOrNull() ?: return null
-        if (hour !in 0..23 || minute !in 0..59) return null
-        val intent = Intent(AlarmClock.ACTION_SET_ALARM)
-            .putExtra(AlarmClock.EXTRA_HOUR, hour)
-            .putExtra(AlarmClock.EXTRA_MINUTES, minute)
-            .putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-        return Action(intent, "Alarm: ${LocalTime.of(hour, minute)}")
-    }
-
-    // Null if the title is empty or the date or time isn't real (2026-02-30, 25:00).
-    // Without a duration, the calendar app picks its own default length.
-    private fun calendarEvent(args: Map<String, String>): Action? {
-        val title = args["title"]?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val date = runCatching { LocalDate.parse(args["date"]) }.getOrNull() ?: return null
-        val start = runCatching { LocalTime.parse(args["start"]) }.getOrNull() ?: return null
-        val begin = date.atTime(start).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val intent = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
-            .putExtra(CalendarContract.Events.TITLE, title)
-            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
-        val minutes = args["duration_minutes"]?.toIntOrNull()
-        if (minutes != null && minutes > 0) {
-            intent.putExtra(CalendarContract.EXTRA_EVENT_END_TIME, begin + minutes * 60_000L)
-        }
-        return Action(intent, "Event: $title, $date $start")
-    }
-
-    // e.g. "1 h 30 min", "10 min", "45 s".
-    private fun durationText(totalSeconds: Int): String =
-        listOf(totalSeconds / 3600 to "h", totalSeconds % 3600 / 60 to "min", totalSeconds % 60 to "s")
-            .filter { it.first > 0 }
-            .joinToString(" ") { "${it.first} ${it.second}" }
 }

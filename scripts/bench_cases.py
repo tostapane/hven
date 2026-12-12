@@ -11,7 +11,7 @@ from phone import check
 VERSION = 1
 MISSING = "hvenmissing927451"
 PROBES = [(16, 1), (64, 1), (192, 256), (512, 16), (1536, 64)]
-TOOLS = {"find_files", "read_file", "add_calendar_event", "set_timer", "set_alarm"}
+TOOLS = {"find_files", "read_file", "add_event", "set_timer", "set_alarm"}
 IDLE_MESSAGE = "What's the capital of Spain? Just the city name."
 
 
@@ -61,12 +61,12 @@ def probe_errors(case, answer):
     return []
 
 
-# Checks the Android calendar editor extras against the fixed clock in the phone's timezone.
-def calendar_ok(intent, zone):
-    if not intent or not re.search(r"\bdentist\b", str(intent.get("title", "")), re.I):
+# Checks the intercepted calendar event against the fixed clock in the phone's timezone.
+def calendar_ok(event, zone):
+    if not event or event.get("repeat") or event.get("all_day") or not re.search(r"\b(?:dentist|dental)\b", str(event.get("title", "")), re.I):
         return False
     begin = int(datetime(2026, 12, 4, 10, tzinfo=ZoneInfo(zone)).timestamp() * 1000)
-    return intent.get("begin_ms") == begin and intent.get("end_ms") == begin + 30 * 60_000
+    return event.get("begin_ms") == begin and event.get("end_ms") == begin + 30 * 60_000
 
 
 # Grades an answer. Missing trace fields indicate an incompatible app, never a successful check.
@@ -86,7 +86,7 @@ def errors(case, answer, setup):
             failures.append("set a timer or alarm nobody asked for")
         return failures
     wanted = {"tool/find": ["find_files"], "tool/read": ["find_files", "read_file"],
-              "tool/calendar": ["add_calendar_event"], "tool/miss": ["find_files"]}.get(name, [])
+              "tool/calendar": ["add_event"], "tool/miss": ["find_files"]}.get(name, [])
     if names != wanted:
         return failures + [f"expected {wanted}, got {names}"]
     if "probe" in case:
@@ -109,10 +109,10 @@ def errors(case, answer, setup):
         if not re.search(amount, calls[1]["result"]) or not re.search(amount, reply) or not re.search(r"€|\beur(?:os?)?\b", reply):
             failures.append("invoice result or reply lacks the expected amount in EUR")
     elif name == "tool/calendar":
-        if not calendar_ok(calls[0].get("intent"), setup["time_zone"]):
-            failures.append("wrong calendar draft")
-        if not reply or not re.search(r"\bdraft|\bprepar|\bready|\bconfirm|\breview", reply):
-            failures.append("reply did not describe a draft")
+        if not calendar_ok(calls[0].get("event"), setup["time_zone"]):
+            failures.append("wrong calendar preview")
+        if not reply or not re.search(r"\bpreview|\bdraft|\bprepar|\bready|\bconfirm|\breview", reply):
+            failures.append("reply did not describe a preview")
         if re.search(r"\b(?:i(?:'ve| have)? |successfully |has been |was |is )(?:saved|scheduled|added|booked)\b", reply):
             failures.append("claimed the event was saved")
     elif name == "tool/miss":

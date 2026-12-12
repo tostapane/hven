@@ -1,32 +1,57 @@
 # Hven
 
-A private assistant for Android that runs a small language model entirely on your phone. No cloud, no account, no dependency on Google services.
+Hven is a private Android assistant. It runs a small language model on your phone, without a cloud service,
+an account or Google services. The goal is to make everyday actions fast and reliable on ordinary phones.
 
-Hven supports only a few models, and each one is tested end to end on real phones. The goal is an assistant that is fast and reliable rather than powerful.
+**Early development.** The app streams replies and can use eight tools for timers, alarms, calendar events and files. You still need to install a model manually.
+The models can pick the wrong action or values. Check the result in the app that opens.
 
-> **Status: early development.** A local chat works on the phone, but the model file has to be copied over by hand and the assistant can't do anything on the phone yet. Next up: tool calls (timer, alarm, calendar event).
+## What works
 
-## Requirements
+- The clock app handles timers and alarms.
+- After you grant calendar access, Hven searches visible calendars and **saves new events directly**.
+  If several calendars are writable, you choose one for the chat. Events can be timed, all-day or recurring.
+  Events in a synced calendar may sync through its provider.
+- Edits and deletions require confirmation. Check the preview, especially for a recurring event.
+  Edits apply to the series. Deletions can target one occurrence or the whole series.
+- Use **Folders** to share folders through Android's picker. Hven keeps read-only access across restarts.
+  Search returns up to five matches. Hven can read the first 2,000 characters of a `.txt` or `.md` file.
+- Hven can make up to three tool calls per message. For example, it can search for an invoice, read it and
+  answer a question about the total.
+- The app reads the system prompt and tools at startup. **New chat** restores a copy held in memory.
+  The current context limit is 8,192 tokens, including the prompt, tool results and replies.
 
-- Android 10 or newer
-- 64-bit ARM phone (arm64-v8a) with ARMv8.2 dot-product instructions
-- 6 GB of RAM
+## Build and run
 
-## Building
+Use a physical Android 10+ phone with a 64-bit ARM CPU supporting dot product and FP16 arithmetic.
+The development phone is a Galaxy M35 with 6 GB RAM. Memory use varies by model.
 
-You need JDK 21 and the Android SDK, with these packages installed:
-
-- `platform-tools`
-- `platforms/android-37.0`
-- `build-tools/36.1.0`
-- `ndk/29.0.14206865`
-- `cmake/3.31.6`
+Use JDK 21 and the Android SDK with `platform-tools`, `platforms/android-37.0`, `build-tools/36.1.0`,
+`ndk/29.0.14206865` and `cmake/3.31.6`. Connect the phone over adb, then run from this checkout.
 
 ```sh
 export ANDROID_HOME="$HOME/Android/Sdk"
-./gradlew installDebug   # builds the app and installs it on a connected phone
+git submodule update --init third_party/llama.cpp
+./gradlew test installDebug
 ```
+
+The current development default is LFM2.5-8B-A1B UD-Q2_K_XL with thinking allowed. Place the GGUF
+under its exact filename in the app's external files directory before opening Hven.
+
+```sh
+dir=/sdcard/Android/data/io.github.tostapane.hven/files
+"$ANDROID_HOME/platform-tools/adb" shell mkdir -p "$dir"
+"$ANDROID_HOME/platform-tools/adb" push "$HOME/models/LFM2.5-8B-A1B-UD-Q2_K_XL.gguf" "$dir/"
+```
+
+The debug build also supports Qwen3.5-2B, Gemma 4 E2B and other LFM configurations.
+[ModelConfig.kt](app/src/main/kotlin/io/github/tostapane/hven/ModelConfig.kt) lists the model keys.
+The release model is still open.
+
+**Debug privacy.** The debug build saves messages, replies and tool results in `test-answers.jsonl` in that
+directory for phone tests. Use test data. Starting a new chat leaves the log on disk.
+The benchmark scripts use local case files and fixtures that are excluded from the repository.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+[MIT](LICENSE)

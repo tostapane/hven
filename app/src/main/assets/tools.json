@@ -1,0 +1,71 @@
+[
+  {
+    "name": "set_timer",
+    "description": "Start a countdown timer for a duration.",
+    "parameters": {"type": "object", "properties": {"hours": {"type": "integer"}, "minutes": {"type": "integer"}, "seconds": {"type": "integer"}}, "required": []},
+    "hven": {"kind": "action", "requireOne": true}
+  },
+  {
+    "name": "set_alarm",
+    "description": "Set an alarm that rings at a time of day.",
+    "parameters": {"type": "object", "properties": {"hour": {"type": "integer", "description": "0-23"}, "minute": {"type": "integer", "description": "0-59"}}, "required": ["hour", "minute"]},
+    "hven": {"kind": "action", "formats": {"hour": "clock", "minute": "clock"}}
+  },
+  {
+    "name": "find_events",
+    "description": "Find calendar events from one date through another. Returns ids for editing and deleting.",
+    "parameters": {"type": "object", "properties": {
+      "from_date": {"type": "string", "format": "date"},
+      "to_date": {"type": "string", "format": "date", "description": "Defaults to from_date"},
+      "query": {"type": "string", "description": "Words in the title"}
+    }, "required": ["from_date"]},
+    "hven": {"kind": "read", "permissions": ["android.permission.READ_CALENDAR"]}
+  },
+  {
+    "name": "add_event",
+    "description": "Save a calendar event. Ask for missing times unless it is all day.",
+    "parameters": {"type": "object", "properties": {
+      "title": {"type": "string"},
+      "date": {"type": "string", "format": "date"},
+      "start": {"type": "string", "format": "time", "description": "HH:MM, 24-hour. Omit for all day"},
+      "duration_minutes": {"type": "integer", "description": "Default 60"},
+      "repeat": {"type": "string", "enum": ["daily", "weekdays", "weekly", "monthly", "yearly"]}
+    }, "required": ["title", "date"]},
+    "hven": {"kind": "action", "permissions": ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]}
+  },
+  {
+    "name": "edit_events",
+    "description": "Change events by id from find_events or add_event. Changes apply to the whole series.",
+    "parameters": {"type": "object", "properties": {
+      "ids": {"type": "array", "items": {"type": "integer"}},
+      "title": {"type": "string"},
+      "date": {"type": "string", "format": "date"},
+      "start": {"type": "string", "format": "time"},
+      "duration_minutes": {"type": "integer"},
+      "shift_days": {"type": "integer", "description": "Negative for earlier"},
+      "shift_minutes": {"type": "integer", "description": "Negative for earlier"}
+    }, "required": ["ids"]},
+    "hven": {"kind": "action", "confirm": true, "formats": {"shift_days": "signed", "shift_minutes": "signed"}, "permissions": ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]}
+  },
+  {
+    "name": "delete_events",
+    "description": "Delete events by id. For a recurring event include date to remove only that occurrence. Omit date for the whole series.",
+    "parameters": {"type": "object", "properties": {
+      "ids": {"type": "array", "items": {"type": "integer"}},
+      "date": {"type": "string", "format": "date"}
+    }, "required": ["ids"]},
+    "hven": {"kind": "action", "confirm": true, "permissions": ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]}
+  },
+  {
+    "name": "find_files",
+    "description": "Find files by name in the folders the user shared with Hven. Returns numbered matches with their folder.",
+    "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "Words from the file name"}}, "required": ["query"]},
+    "hven": {"kind": "read"}
+  },
+  {
+    "name": "read_file",
+    "description": "Read the start of a .txt or .md file found by find_files.",
+    "parameters": {"type": "object", "properties": {"id": {"type": "integer", "description": "The number find_files gave the file"}}, "required": ["id"]},
+    "hven": {"kind": "read"}
+  }
+]

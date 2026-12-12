@@ -31,7 +31,7 @@ Voice, iOS, cloud fallback, a generic model browser.
 
 1. **KISS.** Everything is implemented in the simplest way that works and can be easily explained. If a design can't be explained simply, it's the wrong design.
 2. **Few models, each fully validated.** Curated list only; no loading arbitrary models. Start with one, add more through the same validation pipeline.
-3. **One config object per model.** It covers prompt template, tool-call format and parser, grammar, and quantization config. It becomes an interface only when a second model exists.
+3. **One config object per model.** Each ModelConfig implementation owns its GGUF selection, prompt template, sampling, tool-call format, parser and grammar.
 4. **Persistent KV prefix cache.** The system prompt and tool definitions are prefilled once, saved to disk, and reloaded instantly. This attacks slow prefill, the main latency problem on phones.
 5. **Grammar-constrained tool calls**, so the model can't emit malformed calls.
 6. **Fully on-device.** No network except the one-time model download.
@@ -59,11 +59,11 @@ Everything else gets decided when a milestone needs it.
   - `src/main/kotlin/io/github/tostapane/hven/`: Kotlin sources.
   - `src/main/cpp/`: native code (`CMakeLists.txt` builds `libhven.so`).
   - `src/main/AndroidManifest.xml`: app name, screens, permissions.
-  - `src/main/assets/*.gbnf`: one tool-call grammar per model, read at model load.
+  - `src/main/assets/*.gbnf`: one tool-call grammar per model family, read at model load. Hven owns `app/src/main/assets/tools.json`. Run `python3 scripts/grammar.py` to regenerate all three grammars and `python3 scripts/grammar.py --check` to verify them. Train Tycho will follow Hven after phone evaluation.
   - `src/test/`: unit tests that run on the laptop (`./gradlew test`).
 - Phone tests, run over adb on the debug app. The scripts are in the repo; everything in `bench/` (case lists, plans,
   results, reports, fingerprints) is local and gitignored, so the test cases stay out of the public repo:
-  - `scripts/speed_test.py`: 5 fixed cases (`bench/speed.jsonl`), ~7 min: first word, words/s, heat.
+  - `scripts/speed_test.py`: 5 fixed cases (`bench/speed.jsonl`), ~7 min: first piece, tokens/s, heat.
     Spec: `../documentation/specs/speed-test.md`.
   - `scripts/quality_test.py`: 10 cases (`bench/quality.jsonl`), ~10 min: tool calls, math, knowledge, traps.
   - `scripts/bench.py`: the full benchmark: every case list (`bench/cases.jsonl`, `knowledge.jsonl`, `files.jsonl`)
@@ -79,7 +79,7 @@ Everything else gets decided when a milestone needs it.
 - `gradlew`, `gradle/wrapper/`: pinned Gradle; build with `./gradlew installDebug`.
 - `AGENTS.md`: rules, structure and goals. Stable; no progress tracking here.
 - `CLAUDE.md`: points to this file.
-- `TODO.md`: local and gitignored. What's done, what's missing, open questions.
+- `../documentation/TODO.md` tracks progress and open questions outside both repositories.
 
 ## Working rules
 
@@ -88,7 +88,7 @@ Everything else gets decided when a milestone needs it.
 - **The human must understand all code.** Code nobody can explain doesn't get merged.
 - **Avoid overengineering.** Build what the current milestone needs, nothing more.
 - **Commits:** the human makes most commits. Before committing, the agent always asks; if the human says yes, the commit gets the agent's `Co-Authored-By` trailer, otherwise it carries no agent attribution.
-- **Keep `TODO.md` current** when something is done or a new gap appears.
+- **Keep `../documentation/TODO.md` current** when something is done or a new gap appears.
 
 ## Code rules
 

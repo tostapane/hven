@@ -20,7 +20,7 @@ interface ModelConfig {
     val grammarFile: String // in assets/
     val toolCallStart: String // the token that starts a call and switches the grammar on
     val bannedTokens: List<String> get() = emptyList() // tokens the model may never write
-    val systemTurn: String // read into the model's memory once, before the first message (ChatViewModel.warmUp)
+    fun systemTurn(tools: List<Tool>): String // read into the model's memory once, before the first message (ChatViewModel.warmUp)
 
     // The new part of the chat (the system turn and earlier turns are already in the model's memory):
     // close the last answer, the user's message with the date list, open the model's answer.
@@ -31,18 +31,11 @@ interface ModelConfig {
     fun toolResponse(tool: String, result: String, isLast: Boolean): Turn
 
     // The tool call in a finished answer, or null if the model only chatted or was stopped mid-call.
-    fun parseToolCall(answer: String): ToolCall?
+    val format: CallFormat
 
     // One turn of the chat. `before` and `after` are our template, where control markers like
     // <|im_start|> are real. The user's text travels separately, so markers in it stay plain text.
     class Turn(val before: String, val userText: String, val after: String)
-
-    // A tool call as the model wrote it. Values stay text; Tools.kt checks and converts them.
-    class ToolCall(val name: String, val args: Map<String, String>)
-
-    // A tool as the models see it; each model prints the list in its own format.
-    class Tool(val name: String, val description: String, val params: List<Param>, val required: List<String>)
-    class Param(val name: String, val type: String, val description: String? = null)
 
     companion object {
         const val CONTEXT_SIZE = 8192 // Tokens of conversation the model can hold: our choice (memory), not a model limit.
@@ -78,22 +71,6 @@ interface ModelConfig {
         // Added to the 3rd tool result of a message: there's no 4th call.
         const val LAST_CALL = "That was the last tool call for this message: answer the user now."
 
-        // Must match each model's grammar (assets/*.gbnf), Tools.kt and Files.kt.
-        val TOOLS = listOf(
-            Tool("set_timer", "Start a countdown timer for a duration.",
-                listOf(Param("hours", "integer"), Param("minutes", "integer"), Param("seconds", "integer")), listOf()),
-            Tool("set_alarm", "Set an alarm that rings at a time of day.",
-                listOf(Param("hour", "integer", "0-23"), Param("minute", "integer", "0-59")), listOf("hour", "minute")),
-            Tool("add_calendar_event", "Add an event to the calendar.",
-                listOf(Param("title", "string"), Param("date", "string", "YYYY-MM-DD"),
-                    Param("start", "string", "HH:MM, 24-hour"), Param("duration_minutes", "integer")),
-                listOf("title", "date", "start")),
-            Tool("find_files", "Find files by name in the folders the user shared with Hven. Returns numbered matches with their folder.",
-                listOf(Param("query", "string", "Words from the file name")), listOf("query")),
-            Tool("read_file", "Read the start of a .txt or .md file found by find_files.",
-                listOf(Param("id", "integer", "The number find_files gave the file")), listOf("id")),
-        )
-
         // The models Hven can run, by the name debug builds take from adb (--es model gemma).
         val MODELS: Map<String, ModelConfig> by lazy {
             mapOf(
@@ -108,17 +85,6 @@ interface ModelConfig {
             )
         }
         var current: ModelConfig = MODELS.getValue("lfm-q2-think")
-
-        // One tool as Python's json.dumps prints it (ASCII text only), e.g.
-        // {"name": "set_alarm", "description": ..., "parameters": {"type": "object", "properties": {"hour": ...
-        fun toolJson(tool: Tool): String {
-            fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-            val properties = tool.params.joinToString(", ") { p ->
-                quote(p.name) + ": {\"type\": " + quote(p.type) + (p.description?.let { ", \"description\": " + quote(it) } ?: "") + "}"
-            }
-            return "{\"name\": ${quote(tool.name)}, \"description\": ${quote(tool.description)}, " +
-                "\"parameters\": {\"type\": \"object\", \"properties\": {$properties}, \"required\": [${tool.required.joinToString(", ", transform = ::quote)}]}}"
-        }
 
         // Dates the model can look up, so it never does date arithmetic. For example:
         //   Today: Wednesday 2026-11-11, 14:30

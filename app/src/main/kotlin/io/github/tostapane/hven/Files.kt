@@ -80,33 +80,33 @@ class Files(private val context: Context) {
 
     // The best matches, one per line, e.g. "3: march-invoice.txt (Documents/Invoices/)".
     // A name that matches only with typos ends in ", close match".
-    fun find(query: String?): String {
-        if (query.isNullOrBlank()) return "No file name to search for."
+    fun find(query: String?): ToolResult.Finished {
+        if (query.isNullOrBlank()) return ToolResult.Error("No file name to search for.")
         val trees = folders()
-        if (trees.isEmpty()) return "No folders are shared with Hven yet: the user can add one with the Folders button."
+        if (trees.isEmpty()) return ToolResult.Error("No folders are shared with Hven yet: the user can add one with the Folders button.")
         val ranked = try {
             search(query, walkAgain = false).ifEmpty {
                 if (System.currentTimeMillis() - walkedAt > WALK_AGAIN_AFTER_MS) search(query, walkAgain = true) else emptyList()
             }
         } catch (e: Exception) {
-            return "Couldn't list the shared folders."
+            return ToolResult.Error("Couldn't list the shared folders.")
         }
-        if (ranked.isEmpty()) return "No file name matches \"$query\"."
+        if (ranked.isEmpty()) return ToolResult.Success("No file name matches \"$query\".")
         val lines = ranked.take(MAX_RESULTS).map { match ->
             found += match.item
             "${found.size}: ${match.item.name.original} (${match.item.folder})" + if (match.close) ", close match" else ""
         }
         val more = ranked.size - MAX_RESULTS
-        return lines.joinToString("\n") + if (more > 0) "\n$more more not shown." else ""
+        return ToolResult.Success(lines.joinToString("\n") + if (more > 0) "\n$more more not shown." else "")
     }
 
     // The start of a found .txt or .md file, at most READ_LIMIT characters.
-    fun read(id: String?): String {
+    fun read(id: String?): ToolResult.Finished {
         val entry = id?.toIntOrNull()?.let { found.getOrNull(it - 1) }
-            ?: return "No file with id $id: search with find_files first."
+            ?: return ToolResult.Error("No file with id $id: search with find_files first.")
         val name = entry.name.original
         if (name.substringAfterLast('.', "").lowercase() !in TEXT_EXTENSIONS) {
-            return "$name isn't a text file: only .txt and .md can be read."
+            return ToolResult.Error("$name isn't a text file: only .txt and .md can be read.")
         }
         val text = try {
             context.contentResolver.openInputStream(entry.uri)?.bufferedReader()?.use { reader ->
@@ -120,12 +120,12 @@ class Files(private val context: Context) {
             }
         } catch (e: Exception) {
             null
-        } ?: return "Couldn't read $name."
-        return when {
+        } ?: return ToolResult.Error("Couldn't read $name.")
+        return ToolResult.Success(when {
             text.isBlank() -> "$name is empty."
             text.length > READ_LIMIT -> text.take(READ_LIMIT) + "\n(first $READ_LIMIT characters; the file goes on)"
             else -> text
-        }
+        })
     }
 
     // Ranks the file list, walking the folders first if asked or if there's no list yet.

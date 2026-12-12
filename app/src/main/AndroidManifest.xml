@@ -4,6 +4,9 @@
     <!-- Lets Hven ask the clock app to set timers and alarms. A "normal" permission: no prompt. -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+
     <!-- allowBackup=false: app data never goes to cloud backups. -->
     <application
         android:allowBackup="false"

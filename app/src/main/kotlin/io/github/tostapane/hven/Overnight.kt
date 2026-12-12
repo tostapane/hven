@@ -4,10 +4,8 @@ package io.github.tostapane.hven
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
-import android.provider.CalendarContract
 import org.json.JSONObject
 import java.io.File
-import java.time.ZoneId
 
 internal const val BENCH_PASSAGE_FILE = "bench-long-text.txt"
 private const val DEFAULT_MISSING = "hvenmissing927451"
@@ -44,15 +42,6 @@ internal object Overnight {
         if (intent.hasExtra("bench_counters")) counters = intent.getBooleanExtra("bench_counters", true)
         intent.getStringExtra("bench_missing")?.let { missingFile = it }
     }
-
-    // Captures the Intent after the production handler has finished building it.
-    fun captureCalendar(intent: Intent) = JSONObject()
-        .put("action", intent.action)
-        .put("uri", intent.dataString)
-        .nullable("title", intent.getStringExtra(CalendarContract.Events.TITLE))
-        .nullable("begin_ms", intent.calendarTime(CalendarContract.EXTRA_EVENT_BEGIN_TIME))
-        .nullable("end_ms", intent.calendarTime(CalendarContract.EXTRA_EVENT_END_TIME))
-        .put("time_zone", ZoneId.systemDefault().id)
 
     // Raw bytes read from storage by this process, with null for inaccessible counters.
     fun storageBytes(): Long? = procValues("/proc/self/io", setOf("read_bytes"))["read_bytes"]
@@ -92,9 +81,6 @@ internal object Overnight {
 
     private val MEMORY_FIELDS = setOf("VmRSS", "RssAnon", "RssFile", "VmHWM", "VmSwap")
 }
-
-// Android leaves the end extra unset if it chooses the duration itself.
-private fun Intent.calendarTime(key: String) = getLongExtra(key, -1).takeIf { hasExtra(key) }
 
 // Keep unavailable values in the wire record as JSON nulls.
 internal fun JSONObject.nullable(key: String, value: Any?) = put(key, value ?: JSONObject.NULL)

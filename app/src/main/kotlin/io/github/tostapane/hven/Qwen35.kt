@@ -4,9 +4,7 @@ package io.github.tostapane.hven
 
 import io.github.tostapane.hven.ModelConfig.Companion.LAST_CALL
 import io.github.tostapane.hven.ModelConfig.Companion.SYSTEM_PROMPT
-import io.github.tostapane.hven.ModelConfig.Companion.TOOLS
 import io.github.tostapane.hven.ModelConfig.Companion.dateList
-import io.github.tostapane.hven.ModelConfig.Companion.toolJson
 import java.time.LocalDateTime
 
 object Qwen35 : ModelConfig {
@@ -32,14 +30,13 @@ object Qwen35 : ModelConfig {
         "</IMPORTANT>"
 
     // Tools, instructions, our prompt: the order the template uses when tools are present.
-    override val systemTurn by lazy {
+    override fun systemTurn(tools: List<Tool>) =
         "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n" +
-            TOOLS.joinToString("\n", transform = ::json) + "\n</tools>\n\n" + TOOL_INSTRUCTIONS + "\n\n" +
+            tools.joinToString("\n", transform = ::json) + "\n</tools>\n\n" + TOOL_INSTRUCTIONS + "\n\n" +
             SYSTEM_PROMPT + "<|im_end|>\n"
-    }
 
     // One tool in Qwen's wrapper: {"type": "function", "function": {"name": "set_alarm", ...}}
-    fun json(tool: ModelConfig.Tool) = "{\"type\": \"function\", \"function\": " + toolJson(tool) + "}"
+    fun json(tool: Tool) = "{\"type\": \"function\", \"function\": " + promptJson(tool.schema) + "}"
 
     // Opens the model's answer, with thinking off.
     private const val ASSISTANT_START = "<|im_start|>assistant\n<think>\n\n</think>\n\n"
@@ -56,14 +53,5 @@ object Qwen35 : ModelConfig {
         after = "\n</tool_response>" + (if (isLast) "\n$LAST_CALL" else "") + "<|im_end|>\n$ASSISTANT_START",
     )
 
-    // <tool_call>\n<function=set_alarm>\n<parameter=hour>\n7\n</parameter>\n...</function>\n</tool_call>
-    override fun parseToolCall(answer: String): ModelConfig.ToolCall? {
-        val call = Regex("<tool_call>(.*)</tool_call>", RegexOption.DOT_MATCHES_ALL)
-            .find(answer)?.groupValues?.get(1) ?: return null
-        val name = Regex("<function=([^>]+)>").find(call)?.groupValues?.get(1) ?: return null
-        val args = Regex("<parameter=([^>]+)>\n(.*?)\n</parameter>", RegexOption.DOT_MATCHES_ALL)
-            .findAll(call)
-            .associate { it.groupValues[1] to it.groupValues[2] }
-        return ModelConfig.ToolCall(name, args)
-    }
+    override val format = CallFormat.QWEN
 }

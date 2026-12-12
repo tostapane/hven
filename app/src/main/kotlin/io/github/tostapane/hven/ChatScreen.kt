@@ -71,6 +71,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var stopped = false
     private var isFirstTurn = true
     private val files = Files(app)
+    private val tools = Tools(app, files)
+    private val catalog = app.assets.open("tools.json").bufferedReader().use { Tool.load(it.readText()) }
+    private val systemTurn by lazy { model.systemTurn(catalog) }
+    private var receipt = ""
+    var prompt by mutableStateOf<ToolPrompt?>(null)
+        private set
     // Picked before this is created (MainActivity); a model switch means a new app start.
     private val model = ModelConfig.current
     private val repackNonExperts = ModelConfig.repackNonExperts && model.fileName == Lfm25.Q4_FILE_NAME
@@ -163,7 +169,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun send(text: String) = send(text, request = null, restorePrefix = false)
 
     // Runs a regular message or one instrumented debug request on the same loaded engine.
-    private fun send(text: String, request: BenchRequest?, restorePrefix: Boolean) {
+    private fun send(text: String, request: BenchRequest?, restorePrefix: Boolean, debugMessage: Boolean = false) {
         if (!ready || generating || text.isBlank()) return
         messages += Message(fromUser = true, text = text)
         messages += Message(fromUser = false, text = "")
@@ -190,6 +196,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val start = System.nanoTime()
             firstWordSeconds = 0.0
             var calls = 0
+            val denied = mutableSetOf<String>()
             var result = LlamaEngine.ERROR
             var finalAnswer: String? = null
             val outputs = JSONArray()
@@ -238,12 +245,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 val reply = answer.toString()
                 outputs.put(reply)
                 if (fixed != null) break
-                val call = model.parseToolCall(reply)
+                val call = model.format.parse(reply, catalog)
                 if (call == null) {
                     if (result == LlamaEngine.DONE && !stopped) finalAnswer = reply.substringAfterLast("</think>").trim()
                     break
                 }
-                val tool = if (overnight) JSONObject().put("name", call.name).put("args", JSONObject(call.args))
+                val tool = if (overnight) JSONObject().put("name", call.name).put("args", JSONObject(call.args.toString()))
                     .put("dispatch", "skipped").also { toolCalls.put(it) } else null
                 if (result != LlamaEngine.DONE || stopped) break
                 if (calls == MAX_TOOL_CALLS) {
@@ -252,12 +259,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 calls++
                 val toolStart = System.nanoTime()
-                val line = runTool(call, tool)
+                val line = runTool(call, tool, denied, debugMessage).line
                 steps.put(JSONObject().put("tool", call.name).put("tool_s", secondsSince(toolStart)))
                 results.put(line)
                 tool?.put("result", line)
                 show("\n\n$line\n\n")
-                if (stopped) break
+                if (stopped || receipt.isNotEmpty()) break
                 turn = model.toolResponse(call.name, line, isLast = calls == MAX_TOOL_CALLS)
             }
             val seconds = secondsSince(start)
@@ -318,7 +325,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             while (!ready || generating) delay(200)
             if (request == null) {
                 if (newChat) newChat()
-                send(text)
+                send(text, null, restorePrefix = false, debugMessage = true)
             } else {
                 val reset = newChat || request.fixed
                 if (reset) messages.clear()
@@ -344,37 +351,63 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         request?.raw == true -> ModelConfig.Turn("", checkNotNull(benchmarkPassage), "")
         request?.fixed == true -> model.turn("Continue this passage.\n\n${checkNotNull(benchmarkPassage)}", isFirstTurn)
         request?.overflow == true -> model.turn(" apple".repeat(ModelConfig.CONTEXT_SIZE + 1), isFirstTurn)
-        else -> model.turn(text, isFirstTurn)
+        else -> {
+            val turn = model.turn(text, isFirstTurn)
+            ModelConfig.Turn(receipt + turn.before, turn.userText, turn.after).also { receipt = "" }
+        }
     }
 
     // A benchmark case reports a failed cache restore and leaves rebuilding the prefix to normal chat.
     private fun restoreBenchmarkPrefix(): Boolean {
         isFirstTurn = true
-        files.forget()
+        receipt = ""
+        tools.forget()
         val copy = warm ?: return false
         return LlamaEngine.restoreState(handle, copy)
     }
 
-    // File tools use the real shared fixture. External actions go through the same Intent preparation.
-    private suspend fun runTool(call: ModelConfig.ToolCall, trace: JSONObject?): String = when (call.name) {
-        "find_files" -> files.find(call.args["query"]).also { trace?.put("dispatch", "executed") }
-        "read_file" -> files.read(call.args["id"]).also { trace?.put("dispatch", "executed") }
-        else -> withContext(Dispatchers.Main) {
-            if (trace == null && !Overnight.enabled) {
-                Tools.run(getApplication(), call)
-            } else {
-                trace?.put("dispatch", "invalid")
-                Tools.run(getApplication(), call) { intent, line ->
-                    if (call.name == "add_calendar_event") {
-                        trace?.put("dispatch", "prepared")?.put("intent", Overnight.captureCalendar(intent))
-                        "Calendar draft prepared. The event has not been saved."
-                    } else {
-                        trace?.put("dispatch", "blocked")
-                        line
-                    }
-                }
+    // Suspend the model loop until Android or the user answers. Stop also releases the wait.
+    private suspend fun ask(request: ToolResult.Pending): Boolean = withContext(Dispatchers.Main) {
+        if (stopped) return@withContext false
+        val pending = ToolPrompt(request)
+        prompt = pending
+        try {
+            pending.answer.await()
+        } finally {
+            prompt = null
+        }
+    }
+
+    // Retry a permission once. A confirmation ends this turn and only its outcome enters the next one.
+    private suspend fun runTool(
+        call: ToolCall, trace: JSONObject?, denied: MutableSet<String>, debugMessage: Boolean,
+    ): ToolResult.Finished {
+        fun dispatch() = tools.run(call, trace, debugMessage)
+        var result = dispatch()
+        if (result is ToolResult.NeedsPermission) {
+            val missing = result.permissions
+            if (missing.none { it in denied } && ask(result) && !stopped) result = dispatch()
+            if (result is ToolResult.NeedsPermission) {
+                denied.addAll(missing)
+                return ToolResult.Error("Permission denied.")
             }
         }
+        if (result is ToolResult.ChooseCalendar) {
+            if (!ask(result) || stopped) return ToolResult.Error("Calendar selection cancelled.")
+            result = dispatch()
+        }
+        if (result is ToolResult.NeedsConfirmation) {
+            val approved = ask(result) && !stopped && !Overnight.enabled
+            val outcome = if (approved) result.execute() else ToolResult.Error("Cancelled.")
+            val status = when {
+                !approved -> "Cancelled."
+                outcome is ToolResult.Success -> "Done."
+                else -> "Failed."
+            }
+            receipt = model.format.receipt(call.name, status)
+            return outcome
+        }
+        return result as? ToolResult.Finished ?: ToolResult.Error("Calendar access changed. Please retry.")
     }
 
     fun addFolder(tree: Uri) {
@@ -410,7 +443,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         .put("repack_non_experts", repackNonExperts)
         .put("seed", ModelConfig.seed)
         .put("clock", ModelConfig.clock?.toString() ?: "real")
-        .put("tools", JSONArray(ModelConfig.TOOLS.map { it.name }))
+        .put("tools", JSONArray(catalog.map { it.name }))
         .put("system_tokens", systemTokens)
         .put("folders", JSONArray(files.folders().map(::folderName)))
         .put("load_s", loadSeconds)
@@ -459,13 +492,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun warmUp(): Boolean {
         val start = System.nanoTime()
         val copy = warm
-        val restored = copy != null && warmText == model.systemTurn && LlamaEngine.restoreState(handle, copy)
+        val restored = copy != null && warmText == systemTurn && LlamaEngine.restoreState(handle, copy)
         if (!restored) {
             LlamaEngine.reset(handle)
-            systemTokens = LlamaEngine.prefill(handle, model.systemTurn.toByteArray())
+            systemTokens = LlamaEngine.prefill(handle, systemTurn.toByteArray())
             if (systemTokens < 0) return false
             warm = LlamaEngine.saveState(handle)
-            warmText = model.systemTurn
+            warmText = systemTurn
         }
         warmUpSeconds = secondsSince(start)
         Log.i("hven", "warm-up %.2f s, %s, copy %d KB".format(
@@ -491,6 +524,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // Stops the answer and any tool calls still to come.
     fun stop() {
         stopped = true
+        prompt?.answer?.complete(false)
         if (ready) LlamaEngine.stop(handle)
     }
 
@@ -501,7 +535,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(modelThread) {
             if (!warmUp()) status = "Couldn't read the system prompt."
             isFirstTurn = true
-            files.forget()
+            receipt = ""
+            tools.forget()
         }
     }
 
@@ -544,6 +579,7 @@ fun ChatScreen(chat: ChatViewModel) {
         if (tree != null) chat.addFolder(tree)
     }
 
+    chat.prompt?.let { ToolDialog(it) }
     if (showFolders && !Overnight.enabled) {
         FoldersDialog(
             chat.folders,
