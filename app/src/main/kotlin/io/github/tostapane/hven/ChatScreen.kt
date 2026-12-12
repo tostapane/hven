@@ -185,6 +185,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             val restoreStart = System.nanoTime()
             val restored = !restorePrefix || restoreBenchmarkPrefix()
+            tools.beginTurn(text)
             val restoreMs = if (restorePrefix) secondsSince(restoreStart) * 1000 else null
             val preparationError = when {
                 !restored -> "restore_failed"
@@ -407,7 +408,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             receipt = model.format.receipt(call.name, status)
             return outcome
         }
-        return result as? ToolResult.Finished ?: ToolResult.Error("Calendar access changed. Please retry.")
+        return result as? ToolResult.Finished ?: ToolResult.Error("Access changed. Please retry.")
     }
 
     fun addFolder(tree: Uri) {

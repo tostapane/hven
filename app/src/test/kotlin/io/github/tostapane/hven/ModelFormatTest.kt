@@ -97,6 +97,18 @@ class ModelFormatTest {
         )
     }
 
+    // LFM must keep quoted punctuation intact and never interpret service codes as numbers.
+    @Test
+    fun messageDraft() {
+        val text = """<|tool_call_start|>[draft_message(number="+1 (202) 555-0142", text="I'm late, sorry!", app="sms")]<|tool_call_end|>"""
+        val call = CallFormat.LFM.parse(text, tools)!!
+        assertEquals("I'm late, sorry!", call.args.text("text"))
+        assertEquals("+12025550142", phoneNumber(call.args.text("number")))
+        assertEquals(null, phoneNumber("*123#"))
+        assertEquals(null, phoneNumber("Marco"))
+        assertEquals(null, CallFormat.LFM.parse(text.replace("sms", "unknown"), tools))
+    }
+
     // Relative shifts must accept negative values and keep the event ids.
     @Test
     fun calendarShift() {
@@ -104,6 +116,20 @@ class ModelFormatTest {
         val event = CalendarEvent("Dinner", now.toLocalDate(), java.time.LocalTime.of(0, 15), 60)
         assertEquals("2026-12-01", event.edit(call.args).date.toString())
         assertEquals("23:30", event.edit(call.args).start.toString())
+    }
+
+    // A reminder needs exactly one way to say when, in the future. List names match loosely.
+    @Test
+    fun reminderTimesAndListNames() {
+        fun at(args: String) = runCatching {
+            reminderTime(CallFormat.LFM.parse("<|tool_call_start|>[add_reminder(text='Pizza', $args)]<|tool_call_end|>", tools)!!.args, now)
+        }.getOrNull()?.toString()
+        assertEquals("2026-12-02T10:12", at("in_minutes=12"))
+        assertEquals("2026-12-03T09:00", at("date='2026-12-03', time='09:00'"))
+        assertEquals(null, at("date='2026-12-02', time='09:00'"))
+        assertEquals(null, at("date='2026-12-03'"))
+        assertEquals(null, at("date='2026-12-03', time='09:00', in_minutes=12"))
+        assertEquals(listOf("todo", "todo", "shopping"), listOf("To-do", "todo list", "Shopping List").map(::listKey))
     }
 
     // Calls use the same typed arguments across models. Partial calls cannot dispatch.

@@ -57,6 +57,140 @@
     "hven": {"kind": "action", "confirm": true, "permissions": ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]}
   },
   {
+    "name": "find_contact",
+    "description": "Find phone numbers and emails by contact name. Ask which one if there are multiple matches.",
+    "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
+    "hven": {"kind": "read", "permissions": ["android.permission.READ_CONTACTS"]}
+  },
+  {
+    "name": "add_contact",
+    "description": "Prepare a new contact. The user taps Save.",
+    "parameters": {"type": "object", "properties": {
+      "name": {"type": "string"}, "number": {"type": "string"}, "email": {"type": "string"}
+    }, "required": ["name", "number"]},
+    "hven": {"kind": "action"}
+  },
+  {
+    "name": "call",
+    "description": "Call a phone number after confirmation. For a name, use find_contact first.",
+    "parameters": {"type": "object", "properties": {"number": {"type": "string"}}, "required": ["number"]},
+    "hven": {"kind": "action", "confirm": true, "permissions": ["android.permission.CALL_PHONE"]}
+  },
+  {
+    "name": "draft_message",
+    "description": "Prepare a message. Look up named recipients with find_contact. The user presses Send.",
+    "parameters": {"type": "object", "properties": {
+      "number": {"type": "string", "description": "Omit only when the user will pick the chat"},
+      "text": {"type": "string", "maxLength": 500},
+      "app": {"type": "string", "enum": ["sms", "whatsapp", "telegram", "signal"], "description": "Default sms"}
+    }, "required": ["text"]},
+    "hven": {"kind": "action"}
+  },
+  {
+    "name": "draft_email",
+    "description": "Prepare an email. Look up named recipients with find_contact. The user presses Send.",
+    "parameters": {"type": "object", "properties": {
+      "to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string", "maxLength": 500}
+    }, "required": ["body"]},
+    "hven": {"kind": "action"}
+  },
+  {
+    "name": "add_reminder",
+    "description": "Remind the user with a notification at a date and time, or in some minutes. Ask if the time is missing.",
+    "parameters": {"type": "object", "properties": {
+      "text": {"type": "string"},
+      "date": {"type": "string", "format": "date"},
+      "time": {"type": "string", "format": "time", "description": "HH:MM, 24-hour"},
+      "in_minutes": {"type": "integer", "description": "Instead of date and time"}
+    }, "required": ["text"]},
+    "hven": {"kind": "action", "permissions": ["android.permission.POST_NOTIFICATIONS"]}
+  },
+  {
+    "name": "find_reminders",
+    "description": "List upcoming reminders with ids. A query keeps those with all its words.",
+    "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": []},
+    "hven": {"kind": "read"}
+  },
+  {
+    "name": "delete_reminders",
+    "description": "Delete reminders by id after confirmation. Use find_reminders first.",
+    "parameters": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "integer"}}}, "required": ["ids"]},
+    "hven": {"kind": "action", "confirm": true}
+  },
+  {
+    "name": "add_note",
+    "description": "Save a note.",
+    "parameters": {"type": "object", "properties": {"text": {"type": "string", "maxLength": 500}}, "required": ["text"]},
+    "hven": {"kind": "action"}
+  },
+  {
+    "name": "find_notes",
+    "description": "List saved notes with ids. A query keeps those with all its words.",
+    "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": []},
+    "hven": {"kind": "read"}
+  },
+  {
+    "name": "delete_notes",
+    "description": "Delete notes by id after confirmation. Use find_notes first.",
+    "parameters": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "integer"}}}, "required": ["ids"]},
+    "hven": {"kind": "action", "confirm": true}
+  },
+  {
+    "name": "add_to_list",
+    "description": "Add items to a list such as shopping or to-do. A new name starts a new list.",
+    "parameters": {"type": "object", "properties": {
+      "list": {"type": "string", "description": "The list's name"},
+      "items": {"type": "array", "items": {"type": "string"}}
+    }, "required": ["list", "items"]},
+    "hven": {"kind": "action"}
+  },
+  {
+    "name": "remove_from_list",
+    "description": "Remove items from a list, e.g. once bought or done.",
+    "parameters": {"type": "object", "properties": {
+      "list": {"type": "string", "description": "The list's name"},
+      "items": {"type": "array", "items": {"type": "string"}}
+    }, "required": ["list", "items"]},
+    "hven": {"kind": "action"}
+  },
+  {
+    "name": "show_list",
+    "description": "Show a list's items. Without a name, show which lists exist.",
+    "parameters": {"type": "object", "properties": {"list": {"type": "string", "description": "The list's name"}}, "required": []},
+    "hven": {"kind": "read"}
+  },
+  {
+    "name": "calculate",
+    "description": "Compute arithmetic, e.g. (52.40 / 4) * 1.15 or 80 * 15%.",
+    "parameters": {"type": "object", "properties": {"expression": {"type": "string"}}, "required": ["expression"]},
+    "hven": {"kind": "read"}
+  },
+  {
+    "name": "days_until",
+    "description": "Count the days from today to a date.",
+    "parameters": {"type": "object", "properties": {"date": {"type": "string", "format": "date"}}, "required": ["date"]},
+    "hven": {"kind": "read"}
+  },
+  {
+    "name": "convert",
+    "description": "Convert a value between units. Cup, pt and gal are US.",
+    "parameters": {"type": "object", "properties": {
+      "value": {"type": "number"},
+      "from_unit": {"type": "string", "enum": ["mm", "cm", "m", "km", "in", "ft", "yd", "mi", "g", "kg", "oz", "lb", "ml", "l", "tsp", "tbsp", "floz", "cup", "pt", "gal", "celsius", "fahrenheit", "kmh", "mph"]},
+      "to_unit": {"type": "string", "enum": ["mm", "cm", "m", "km", "in", "ft", "yd", "mi", "g", "kg", "oz", "lb", "ml", "l", "tsp", "tbsp", "floz", "cup", "pt", "gal", "celsius", "fahrenheit", "kmh", "mph"]}
+    }, "required": ["value", "from_unit", "to_unit"]},
+    "hven": {"kind": "read"}
+  },
+  {
+    "name": "time_in",
+    "description": "The time in another city, now or when it is a given time here.",
+    "parameters": {"type": "object", "properties": {
+      "place": {"type": "string", "description": "Only the name of a major city, e.g. Tokyo"},
+      "at": {"type": "string", "format": "time", "description": "A time here, HH:MM, 24-hour. Default now"}
+    }, "required": ["place"]},
+    "hven": {"kind": "read"}
+  },
+  {
     "name": "find_files",
     "description": "Find files by name in the folders the user shared with Hven. Returns numbered matches with their folder.",
     "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "Words from the file name"}}, "required": ["query"]},

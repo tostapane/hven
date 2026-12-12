@@ -12,7 +12,7 @@ ROOTS = {
     "lfm25": ('<|tool_call_start|> "["', '")]" <|tool_call_end|>'),
 }
 SHAPES = {
-    "integer": "[0-9]{1,4}", "clock": "[0-9]{1,2}",
+    "integer": "[0-9]{1,4}", "clock": "[0-9]{1,2}", "id": "[0-9]{1,9}",
     "signed": '"-"? [0-9]{1,5}',
     "number": r'"-"? [0-9]{1,9} ("." [0-9]{1,6})?',
     "date": '[0-9]{4} "-" [0-9]{2} "-" [0-9]{2}', "time": '[0-9]{2} ":" [0-9]{2}',
@@ -21,24 +21,26 @@ SHAPES = {
 
 
 # String delimiters depend on the model. Qwen arrays use JSON even though scalar strings are bare.
+# Integers in arrays are ids, which keep growing.
 def value(model, schema, shape=None, item=False):
     kind = schema["type"]
     if kind == "array":
         element = value(model, schema["items"], item=True)
         return f'"[" {element} ("," " "? {element})* "]"'
     if kind != "string":
-        return SHAPES[shape or kind]
+        return SHAPES["id" if item and kind == "integer" else shape or kind]
+    length = "{1," + str(schema.get("maxLength", 100)) + "}"
     content = SHAPES.get(shape or schema.get("format"))
     if "enum" in schema:
         content = "(" + " | ".join(map(json.dumps, schema["enum"])) + ")"
     if model == "qwen35" and not item:
-        return content or r'[^<\n]{1,100}'
+        return content or r'[^<\n]' + length
     if model == "gemma4":
-        return 'q ' + (content or r'[^<\n]{1,100}') + ' q'
+        return 'q ' + (content or r'[^<\n]' + length) + ' q'
     choices = []
     for char in ('"', "'") if model == "lfm25" else ('"',):
         quote = json.dumps(char)
-        text = content or '[^' + quote[1:-1] + r'\\<\n]{1,100}'
+        text = content or '[^' + quote[1:-1] + r'\\<\n]' + length
         choices.append(f"{quote} {text} {quote}")
     return "(" + " | ".join(choices) + ")"
 

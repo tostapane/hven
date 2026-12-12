@@ -2,13 +2,17 @@
 // benchmark, permission and confirmation checks before it reaches Android.
 package io.github.tostapane.hven
 
+import android.Manifest
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import org.json.JSONObject
 
-class PhoneIntent(val intent: Intent, val line: String)
+class PhoneIntent(val intent: Intent, val line: String, val confirmation: String? = null)
 
 sealed interface ToolResult {
     sealed interface Finished : ToolResult { val line: String }
@@ -24,47 +28,92 @@ class Tools(private val context: Context, private val files: Files) {
     private val calendarNames = setOf("find_events", "add_event", "edit_events", "delete_events")
     private val calendar = CalendarTools(context.contentResolver)
 
+    private val contacts = ContactTools(context.contentResolver)
+    private val saved = SavedTools(context)
+    private var openedApp = false
+
+    // Android can open one external activity before Hven goes into the background.
+    fun beginTurn(message: String) {
+        openedApp = false
+        contacts.rememberUserText(message)
+    }
+
     // A new chat cannot act on ids from an older conversation.
     fun forget() {
         files.forget()
         calendar.forget()
+        contacts.forget()
+        saved.forget()
     }
 
-    // Debug messages must never read the personal calendar or write to it.
+    // Before Android 13 notifications need no permission, but the user can still turn them off.
+    private fun granted(permission: String) =
+        if (permission == Manifest.permission.POST_NOTIFICATIONS)
+            context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+        else context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    // Debug messages cannot access the personal calendar, look up contacts or open communication apps.
     fun run(call: ToolCall, trace: JSONObject?, debugMessage: Boolean): ToolResult {
         val benchmark = trace != null || Overnight.enabled
+        val preview = benchmark || debugMessage
         val calendarCall = call.name in calendarNames
-        if (calendarCall && (benchmark || debugMessage)) return calendar.preview(call, trace)
-        val missing = call.tool.permissions.filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (missing.isNotEmpty()) {
-            if (benchmark) return ToolResult.Error("Permission unavailable in benchmark mode.")
-            return ToolResult.NeedsPermission(missing)
+        if (calendarCall && preview) return calendar.preview(call, trace)
+        if (call.name == "find_contact" && preview) {
+            trace?.put("dispatch", "blocked")
+            return ToolResult.Error("Contacts unavailable in benchmark mode.")
+        }
+        if (!preview) {
+            val missing = call.tool.permissions.filterNot(::granted)
+            if (missing.isNotEmpty()) return ToolResult.NeedsPermission(missing)
         }
         if (calendarCall) return calendar.run(call)
+        if (call.name in saved.names) {
+            trace?.put("dispatch", "executed")
+            return saved.run(call, preview)
+        }
         val args = call.args
         if (!call.tool.action) {
             trace?.put("dispatch", "executed")
             return when (call.name) {
+                "find_contact" -> contacts.find(args.text("name"))
+                "calculate", "days_until", "convert", "time_in" ->
+                    Compute.run(call, ModelConfig.clock?.atZone(ZoneId.systemDefault()) ?: ZonedDateTime.now())
                 "find_files" -> files.find(args.text("query"))
                 "read_file" -> files.read(args.text("id"))
                 else -> ToolResult.Error("Unknown read tool.")
             }
         }
+        if (openedApp) return ToolResult.Error("Return to Hven before opening another app.")
         val action = when (call.name) {
             "set_timer" -> ClockTools.timer(args)
             "set_alarm" -> ClockTools.alarm(args)
+            "call", "draft_email", "draft_message", "add_contact" -> try {
+                contacts.prepare(call)
+            } catch (e: IllegalArgumentException) {
+                return ToolResult.Error(e.message ?: "Invalid contact request.")
+            }
             else -> null
         } ?: return ToolResult.Error("Couldn't do that: the request had missing or invalid values.")
-        val intent = action.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (benchmark) {
+        val clock = call.name == "set_timer" || call.name == "set_alarm"
+        if (benchmark || debugMessage && !clock) {
             trace?.put("dispatch", "blocked")
-            return ToolResult.Success(action.line)
+            openedApp = true
+            return ToolResult.Success(if (clock) action.line else "Preview only. No app opened.")
         }
+        if (call.tool.confirm || action.confirmation != null) {
+            return ToolResult.NeedsConfirmation(action.confirmation ?: action.line) { launch(action) }
+        }
+        return launch(action)
+    }
+
+    // Callers must pass the exact Intent the user approved.
+    private fun launch(action: PhoneIntent): ToolResult.Finished {
         return try {
-            context.startActivity(intent)
+            context.startActivity(action.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            openedApp = true
             ToolResult.Success(action.line)
         } catch (e: ActivityNotFoundException) {
-            ToolResult.Error("No app on this phone can handle it. ${action.line}")
+            ToolResult.Error("No app on this phone can handle that request.")
         } catch (e: SecurityException) {
             ToolResult.Error("Android denied access.")
         }
