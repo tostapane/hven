@@ -3,7 +3,7 @@
 Hven is a private Android assistant. It runs a small language model on your phone, without a cloud service,
 an account or Google services. The goal is to make everyday actions fast and reliable on ordinary phones.
 
-**Early development.** The app streams replies and can use 26 tools for timers, alarms, calendar events, contacts, communication, reminders, notes, lists, calculations and files. You still need to install a model manually.
+**Early development.** The app streams replies and can use 33 tools for timers, alarms, calendar events, contacts, communication, reminders, notes, lists, calculations, phone status, settings, apps, maps, web searches and files. You still need to install a model manually.
 The models can pick the wrong action or values. Check the result in the app that opens.
 
 ## What works
@@ -23,8 +23,13 @@ The models can pick the wrong action or values. Check the result in the app that
   storage and are visible only through the chat. Uninstalling Hven deletes them. Deleting notes and reminders
   requires confirmation.
 - Arithmetic, unit conversions, days until a date and the time in other cities are computed by code on the phone.
+- Hven can open an installed app, show a place in your maps app or open a web search in your browser. Searches use
+  DuckDuckGo. Hven itself stays offline and can't see the results.
+- Hven can report the battery, Wi-Fi, Bluetooth, do not disturb, volume and free storage, and switch the flashlight.
+  For Wi-Fi, Bluetooth and other settings it opens the right page and you make the change.
 - Use **Folders** to share folders through Android's picker. Hven keeps read-only access across restarts.
-  Search returns up to five matches. Hven can read the first 2,000 characters of a `.txt` or `.md` file.
+  Search returns up to five matches. Hven can read the first 2,000 characters of a `.txt` or `.md` file,
+  and open any found file in the app that shows it.
 - Hven can make up to three tool calls per message. For example, it can search for an invoice, read it and
   answer a question about the total.
 - The app reads the system prompt and tools at startup. **New chat** restores a copy held in memory.

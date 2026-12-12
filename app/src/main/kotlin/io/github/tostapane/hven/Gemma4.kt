@@ -27,12 +27,13 @@ object Gemma4 : ModelConfig {
     // One tool, parameters in alphabetical order, e.g. declaration:set_alarm{description:<|"|>Set an alarm…<|"|>,
     // parameters:{properties:{hour:{description:<|"|>0-23<|"|>,type:<|"|>INTEGER<|"|>},…},required:[…],type:…}}
     fun declaration(tool: Tool): String {
-        val properties = tool.properties.keys.sorted().joinToString(",") { name ->
+        val names = tool.properties.keys.sorted()
+        val properties = if (names.isEmpty()) "" else names.joinToString(",", "properties:{", "},") { name ->
             "$name:" + property(tool.properties.getValue(name).jsonObject)
         }
         val required = if (tool.required.isEmpty()) "" else "required:[" + tool.required.joinToString(",") { "$Q$it$Q" } + "],"
         return "declaration:${tool.name}{description:$Q${tool.schema.text("description")}$Q," +
-            "parameters:{properties:{$properties},${required}type:${Q}OBJECT$Q}}"
+            "parameters:{$properties${required}type:${Q}OBJECT$Q}}"
     }
 
     // Gemma quotes strings with its own token and capitalizes schema types.

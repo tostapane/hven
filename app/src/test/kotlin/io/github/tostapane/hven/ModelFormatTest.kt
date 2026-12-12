@@ -132,6 +132,16 @@ class ModelFormatTest {
         assertEquals(listOf("todo", "todo", "shopping"), listOf("To-do", "todo list", "Shopping List").map(::listKey))
     }
 
+    // phone_status has no parameters. Gemma's template then leaves the properties out.
+    @Test
+    fun toolWithoutParameters() {
+        val calls = mapOf(CallFormat.QWEN to "<tool_call>\n<function=phone_status>\n</function>\n</tool_call>",
+            CallFormat.LFM to "<|tool_call_start|>[phone_status()]<|tool_call_end|>", CallFormat.GEMMA to "<|tool_call>call:phone_status{}<tool_call|>")
+        for ((format, text) in calls) assertEquals("phone_status", format.parse(text, tools)?.name)
+        val declaration = Gemma4.declaration(tools.first { it.name == "phone_status" })
+        assertEquals("parameters:{type:<|\"|>OBJECT<|\"|>}}", declaration.substringAfter("<|\"|>,"))
+    }
+
     // Calls use the same typed arguments across models. Partial calls cannot dispatch.
     @Test
     fun typedCalls() {

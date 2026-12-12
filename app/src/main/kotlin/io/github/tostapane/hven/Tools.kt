@@ -10,6 +10,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonPrimitive
 import org.json.JSONObject
 
 class PhoneIntent(val intent: Intent, val line: String, val confirmation: String? = null)
@@ -30,6 +32,8 @@ class Tools(private val context: Context, private val files: Files) {
 
     private val contacts = ContactTools(context.contentResolver)
     private val saved = SavedTools(context)
+    private val apps = AppTools(context)
+    private val phone = PhoneTools(context)
     private var openedApp = false
 
     // Android can open one external activity before Hven goes into the background.
@@ -52,10 +56,9 @@ class Tools(private val context: Context, private val files: Files) {
             context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
         else context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
-    // Debug messages cannot access the personal calendar, look up contacts or open communication apps.
+    // Test messages cannot access the personal calendar, contacts or installed apps, and never open another app.
     fun run(call: ToolCall, trace: JSONObject?, debugMessage: Boolean): ToolResult {
-        val benchmark = trace != null || Overnight.enabled
-        val preview = benchmark || debugMessage
+        val preview = trace != null || Overnight.enabled || debugMessage
         val calendarCall = call.name in calendarNames
         if (calendarCall && preview) return calendar.preview(call, trace)
         if (call.name == "find_contact" && preview) {
@@ -78,27 +81,35 @@ class Tools(private val context: Context, private val files: Files) {
                 "find_contact" -> contacts.find(args.text("name"))
                 "calculate", "days_until", "convert", "time_in" ->
                     Compute.run(call, ModelConfig.clock?.atZone(ZoneId.systemDefault()) ?: ZonedDateTime.now())
+                "phone_status" -> phone.status(preview)
                 "find_files" -> files.find(args.text("query"))
                 "read_file" -> files.read(args.text("id"))
                 else -> ToolResult.Error("Unknown read tool.")
             }
         }
+        if (call.name == "flashlight") {
+            trace?.put("dispatch", if (preview) "blocked" else "executed")
+            return phone.flashlight(args.getValue("on").jsonPrimitive.boolean, preview)
+        }
         if (openedApp) return ToolResult.Error("Return to Hven before opening another app.")
-        val action = when (call.name) {
-            "set_timer" -> ClockTools.timer(args)
-            "set_alarm" -> ClockTools.alarm(args)
-            "call", "draft_email", "draft_message", "add_contact" -> try {
-                contacts.prepare(call)
-            } catch (e: IllegalArgumentException) {
-                return ToolResult.Error(e.message ?: "Invalid contact request.")
+        val action = try {
+            when (call.name) {
+                "set_timer" -> ClockTools.timer(args)
+                "set_alarm" -> ClockTools.alarm(args)
+                "call", "draft_email", "draft_message", "add_contact" -> contacts.prepare(call)
+                "open_app", "navigate", "web_search" -> apps.prepare(call, preview)
+                "open_file" -> files.open(args.text("id"))
+                "open_settings" -> phone.settings(args.text("panel"))
+                else -> null
             }
-            else -> null
+        } catch (e: IllegalArgumentException) {
+            return ToolResult.Error(e.message ?: "Invalid request.")
         } ?: return ToolResult.Error("Couldn't do that: the request had missing or invalid values.")
-        val clock = call.name == "set_timer" || call.name == "set_alarm"
-        if (benchmark || debugMessage && !clock) {
+        // The model reads the same reply as in real use. The trace tells that nothing was opened.
+        if (preview) {
             trace?.put("dispatch", "blocked")
             openedApp = true
-            return ToolResult.Success(if (clock) action.line else "Preview only. No app opened.")
+            return ToolResult.Success(action.line)
         }
         if (call.tool.confirm || action.confirmation != null) {
             return ToolResult.NeedsConfirmation(action.confirmation ?: action.line) { launch(action) }

@@ -191,6 +191,44 @@
     "hven": {"kind": "read"}
   },
   {
+    "name": "open_app",
+    "description": "Open an installed app by name.",
+    "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
+    "hven": {"kind": "action"}
+  },
+  {
+    "name": "navigate",
+    "description": "Open the maps app on a destination. The user starts the route.",
+    "parameters": {"type": "object", "properties": {"destination": {"type": "string"}}, "required": ["destination"]},
+    "hven": {"kind": "action"}
+  },
+  {
+    "name": "open_settings",
+    "description": "Open a phone settings page, e.g. to turn Wi-Fi, Bluetooth or do not disturb (dnd) on or off. The user makes the change.",
+    "parameters": {"type": "object", "properties": {
+      "panel": {"type": "string", "enum": ["wifi", "bluetooth", "dnd", "airplane", "location", "battery", "display", "sound"]}
+    }, "required": ["panel"]},
+    "hven": {"kind": "action"}
+  },
+  {
+    "name": "phone_status",
+    "description": "Read the battery, Wi-Fi, Bluetooth, do not disturb, media volume and free storage.",
+    "parameters": {"type": "object", "properties": {}, "required": []},
+    "hven": {"kind": "read"}
+  },
+  {
+    "name": "flashlight",
+    "description": "Turn the flashlight on or off.",
+    "parameters": {"type": "object", "properties": {"on": {"type": "boolean"}}, "required": ["on"]},
+    "hven": {"kind": "action"}
+  },
+  {
+    "name": "web_search",
+    "description": "Open the browser with a web search, for what needs the internet: weather, news, prices, opening hours.",
+    "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+    "hven": {"kind": "action"}
+  },
+  {
     "name": "find_files",
     "description": "Find files by name in the folders the user shared with Hven. Returns numbered matches with their folder.",
     "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "Words from the file name"}}, "required": ["query"]},
@@ -201,5 +239,13 @@
     "description": "Read the start of a .txt or .md file found by find_files.",
     "parameters": {"type": "object", "properties": {"id": {"type": "integer", "description": "The number find_files gave the file"}}, "required": ["id"]},
     "hven": {"kind": "read"}
+  },
+  {
+    "name": "open_file",
+    "description": "Open a file found by find_files in the app that shows it, e.g. a photo or PDF.",
+    "parameters": {"type": "object", "properties": {
+      "id": {"type": "integer", "description": "The number find_files gave the file"}
+    }, "required": ["id"]},
+    "hven": {"kind": "action"}
   }
 ]

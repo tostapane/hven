@@ -1,5 +1,5 @@
 // The file tools: find_files searches the folders the user shared by file name, read_file reads
-// the start of a found text file. Folders are shared through Android's folder picker.
+// the start of a found text file, open_file hands a found file to another app. Folders are shared through Android's folder picker.
 // The file list is kept in memory: built in the background, walked again when a search finds nothing
 // and the list is over a minute old.
 package io.github.tostapane.hven
@@ -100,13 +100,23 @@ class Files(private val context: Context) {
         return ToolResult.Success(lines.joinToString("\n") + if (more > 0) "\n$more more not shown." else "")
     }
 
+    // Lets the app that opens the file read this one file only. No type means the file is gone.
+    fun open(id: String): PhoneIntent {
+        val entry = requireNotNull(id.toIntOrNull()?.let { found.getOrNull(it - 1) }) { "No file with id $id: search with find_files first." }
+        val name = entry.name.original
+        val type = runCatching { context.contentResolver.getType(entry.uri) }.getOrNull()
+        requireNotNull(type) { "Couldn't find $name: it may have been moved or deleted." }
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(entry.uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return PhoneIntent(intent, "Opening $name.")
+    }
+
     // The start of a found .txt or .md file, at most READ_LIMIT characters.
     fun read(id: String?): ToolResult.Finished {
         val entry = id?.toIntOrNull()?.let { found.getOrNull(it - 1) }
             ?: return ToolResult.Error("No file with id $id: search with find_files first.")
         val name = entry.name.original
         if (name.substringAfterLast('.', "").lowercase() !in TEXT_EXTENSIONS) {
-            return ToolResult.Error("$name isn't a text file: only .txt and .md can be read.")
+            return ToolResult.Error("$name isn't a text file: only .txt and .md can be read. open_file can show it to the user.")
         }
         val text = try {
             context.contentResolver.openInputStream(entry.uri)?.bufferedReader()?.use { reader ->
