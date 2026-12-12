@@ -57,7 +57,8 @@ def found(word, text):
 
 
 # What failed in an answer: tools called or not (Qwen's <function=NAME>, Gemma's call:NAME{, LFM's
-# <|tool_call_start|>[NAME(), words in the calls ("call_has") and in the reply, an empty or too short reply.
+# <|tool_call_start|>[NAME(), words in the calls ("call_has"), in the tool results ("result_has": the dates and times
+# Hven resolved) and in the reply, an empty or too short reply.
 # "has" entries may list alternatives: "412.50|412,50". "not_only": the reply mustn't be just that word.
 def check(case, answer):
     if answer is None:
@@ -69,6 +70,7 @@ def check(case, answer):
     fails = [f"didn't call {t}" for t in case.get("calls", []) if t not in called]
     fails += [f"called {t}" for t in case.get("no_calls", []) if t in called]
     fails += [f"the calls lack {w}" for w in case.get("call_has", []) if not found(w, calls)]
+    fails += [f"the results lack {w}" for w in case.get("result_has", []) if not found(w, plain(" ".join(answer.get("results", []))))]
     fails += [f"reply lacks {w}" for w in case.get("has", []) if not any(found(a, reply) for a in w.split("|"))]
     fails += [f"reply has {w}" for w in case.get("lacks", []) if found(w, reply)]
     if case.get("not_only") and re.sub(r"\W", "", reply) == re.sub(r"\W", "", case["not_only"].lower()):

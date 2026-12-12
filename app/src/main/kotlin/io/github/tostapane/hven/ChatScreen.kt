@@ -51,6 +51,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.concurrent.Executors
 
@@ -205,6 +206,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         generating = true
         stopped = false
         val temporaryChat = temporary
+        val now = ModelConfig.now()
         viewModelScope.launch(modelThread) {
             val overnight = Overnight.enabled || request != null
             val fixed = request?.takeIf { it.fixed }
@@ -215,7 +217,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             val restoreStart = System.nanoTime()
             val restored = !restorePrefix || restoreBenchmarkPrefix(keepTestData)
-            tools.beginTurn(text, sharedText = shared != null, temporary = temporaryChat)
+            tools.beginTurn(text, sharedText = shared != null, temporary = temporaryChat, now)
             val restoreMs = if (restorePrefix) secondsSince(restoreStart) * 1000 else null
             val preparationError = when {
                 !restored -> "restore_failed"
@@ -238,7 +240,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             var endTokens = 0L
             val counts = DoubleArray(4) // prompt tokens, prompt ms, answer tokens, answer ms, over every step
             val steps = JSONArray() // per step: model seconds and [tokens, ms] every 50 tokens; tool seconds
-            var turn = if (preparationError == null) benchmarkTurn(shared?.attachedTo(text) ?: text, request) else null
+            var turn = if (preparationError == null) benchmarkTurn(shared?.attachedTo(text) ?: text, request, now.toLocalDateTime()) else null
             while (turn != null) {
                 val answer = StringBuilder()
                 val stepStart = System.nanoTime()
@@ -390,12 +392,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // Uses the model's normal formatting for chat probes and bypasses it for raw reading probes.
-    private fun benchmarkTurn(text: String, request: BenchRequest?): ModelConfig.Turn = when {
+    private fun benchmarkTurn(text: String, request: BenchRequest?, now: LocalDateTime): ModelConfig.Turn = when {
         request?.raw == true -> ModelConfig.Turn("", checkNotNull(benchmarkPassage), "")
-        request?.fixed == true -> model.turn("Continue this passage.\n\n${checkNotNull(benchmarkPassage)}", isFirstTurn)
-        request?.overflow == true -> model.turn(" apple".repeat(ModelConfig.CONTEXT_SIZE + 1), isFirstTurn)
+        request?.fixed == true -> model.turn("Continue this passage.\n\n${checkNotNull(benchmarkPassage)}", isFirstTurn, now)
+        request?.overflow == true -> model.turn(" apple".repeat(ModelConfig.CONTEXT_SIZE + 1), isFirstTurn, now)
         else -> {
-            val turn = model.turn(text, isFirstTurn)
+            val turn = model.turn(text, isFirstTurn, now)
             ModelConfig.Turn(receipt + turn.before, turn.userText, turn.after).also { receipt = "" }
         }
     }

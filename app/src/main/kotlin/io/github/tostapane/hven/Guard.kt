@@ -3,6 +3,7 @@
 package io.github.tostapane.hven
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 internal class Guard {
@@ -22,12 +23,11 @@ internal class Guard {
 }
 
 // Exactly what will run. details replaces the arguments when they don't say it all, e.g. only a file's id.
-internal fun approvalText(call: ToolCall, details: String? = null): String {
-    val arguments = call.args.entries.joinToString("\n") { (key, value) ->
-        val shown = if (value is JsonArray) value.joinToString { it.jsonPrimitive.content } else value.jsonPrimitive.content
-        "${label(key)}: $shown"
-    }
-    return "${label(call.name)}\n\n${details ?: arguments}"
+internal fun approvalText(call: ToolCall, details: String? = null) = "${label(call.name)}\n\n${details ?: argumentsText(call.args)}"
+
+internal fun argumentsText(args: JsonObject) = args.entries.joinToString("\n") { (key, value) ->
+    val shown = if (value is JsonArray) value.joinToString { it.jsonPrimitive.content } else value.jsonPrimitive.content
+    "${label(key)}: $shown"
 }
 
 private fun label(name: String) = name.replace('_', ' ').replaceFirstChar { it.uppercase() }

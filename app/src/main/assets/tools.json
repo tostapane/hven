@@ -2,9 +2,9 @@
   {
     "name": "set_timer",
     "description": "Start a countdown timer for a duration.",
-    "parameters": {"type": "object", "properties": {"hours": {"type": "integer"}, "minutes": {"type": "integer"}, "seconds": {"type": "integer"},
-      "label": {"type": "string", "maxLength": 50, "description": "What it is for, if the user says it"}}, "required": []},
-    "hven": {"kind": "action", "requireOne": ["hours", "minutes", "seconds"]}
+    "parameters": {"type": "object", "properties": {"duration": {"type": "string", "description": "e.g. 1h30m or 45s"},
+      "label": {"type": "string", "maxLength": 50, "description": "What it is for, if the user says it"}}, "required": ["duration"]},
+    "hven": {"kind": "action", "formats": {"duration": "duration"}}
   },
   {
     "name": "stop_ringing_timers",
@@ -21,44 +21,44 @@
   {
     "name": "set_alarm",
     "description": "Set an alarm that rings at a time of day.",
-    "parameters": {"type": "object", "properties": {"hour": {"type": "integer", "description": "0-23"}, "minute": {"type": "integer", "description": "0-59"},
-      "days": {"type": "array", "items": {"type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]}, "description": "Repeat on these days. Omit to ring once"}}, "required": ["hour", "minute"]},
-    "hven": {"kind": "action", "formats": {"hour": "clock", "minute": "clock"}}
+    "parameters": {"type": "object", "properties": {"time": {"type": "string"},
+      "days": {"type": "array", "items": {"type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "daily", "weekdays", "weekends"]}, "description": "Repeat on these days. Omit to ring once"}}, "required": ["time"]},
+    "hven": {"kind": "action", "formats": {"time": "time"}}
   },
   {
     "name": "find_events",
-    "description": "Find calendar events from one date through another. Returns ids for editing and deleting.",
+    "description": "Find calendar events on a date, in a period, or from date through until. Returns ids for editing and deleting.",
     "parameters": {"type": "object", "properties": {
-      "from_date": {"type": "string", "format": "date"},
-      "to_date": {"type": "string", "format": "date", "description": "Defaults to from_date"},
+      "date": {"type": "string", "description": "A date, or a period such as next week"},
+      "until": {"type": "string", "description": "The last date, for a range"},
       "query": {"type": "string", "description": "Words in the title"}
-    }, "required": ["from_date"]},
-    "hven": {"kind": "read", "permissions": ["android.permission.READ_CALENDAR"]}
+    }, "required": ["date"]},
+    "hven": {"kind": "read", "formats": {"date": "period", "until": "date"}, "permissions": ["android.permission.READ_CALENDAR"]}
   },
   {
     "name": "find_free_time",
-    "description": "Find free time between calendar events, from one date through another. Searches 09:00-18:00 unless after or before is given.",
+    "description": "Find free time between calendar events on a date, in a period, or from date through until. Searches 09:00-18:00 unless after or before is given.",
     "parameters": {"type": "object", "properties": {
-      "duration_minutes": {"type": "integer"},
-      "from_date": {"type": "string", "format": "date"},
-      "to_date": {"type": "string", "format": "date", "description": "Defaults to from_date"},
-      "after": {"type": "string", "format": "time", "description": "Earliest time of day"},
-      "before": {"type": "string", "format": "time", "description": "Latest time of day"}
-    }, "required": ["duration_minutes", "from_date"]},
-    "hven": {"kind": "read", "permissions": ["android.permission.READ_CALENDAR"]}
+      "duration": {"type": "string"},
+      "date": {"type": "string", "description": "A date, or a period such as next week"},
+      "until": {"type": "string", "description": "The last date, for a range"},
+      "after": {"type": "string", "description": "Earliest time of day"},
+      "before": {"type": "string", "description": "Latest time of day"}
+    }, "required": ["duration", "date"]},
+    "hven": {"kind": "read", "formats": {"duration": "duration", "date": "period", "until": "date", "after": "time", "before": "time"}, "permissions": ["android.permission.READ_CALENDAR"]}
   },
   {
     "name": "add_event",
-    "description": "Save a calendar event. Ask for missing times unless it is all day.",
+    "description": "Save a calendar event. If the user gives no start time and it is not all day, ask.",
     "parameters": {"type": "object", "properties": {
       "title": {"type": "string"},
-      "date": {"type": "string", "format": "date"},
-      "start": {"type": "string", "format": "time", "description": "HH:MM, 24-hour. Omit for all day"},
-      "duration_minutes": {"type": "integer", "description": "Default 60"},
+      "date": {"type": "string"},
+      "start": {"type": "string", "description": "A time, or: all day"},
+      "duration": {"type": "string", "description": "Default 1h"},
       "repeat": {"type": "string", "enum": ["daily", "weekdays", "weekly", "monthly", "yearly"]},
       "location": {"type": "string", "maxLength": 200}
     }, "required": ["title", "date"]},
-    "hven": {"kind": "action", "permissions": ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]}
+    "hven": {"kind": "action", "formats": {"date": "date", "start": "start", "duration": "duration"}, "permissions": ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]}
   },
   {
     "name": "edit_events",
@@ -66,23 +66,22 @@
     "parameters": {"type": "object", "properties": {
       "ids": {"type": "array", "items": {"type": "integer"}},
       "title": {"type": "string"},
-      "date": {"type": "string", "format": "date"},
-      "start": {"type": "string", "format": "time"},
-      "duration_minutes": {"type": "integer"},
-      "shift_days": {"type": "integer", "description": "Negative for earlier"},
-      "shift_minutes": {"type": "integer", "description": "Negative for earlier"},
+      "date": {"type": "string"},
+      "start": {"type": "string"},
+      "duration": {"type": "string"},
+      "shift": {"type": "string", "description": "Later or earlier by, e.g. +2w, +1d, -30m, +1mo (month)"},
       "location": {"type": "string", "maxLength": 200, "description": "Empty removes it"}
     }, "required": ["ids"]},
-    "hven": {"kind": "action", "confirm": true, "formats": {"shift_days": "signed", "shift_minutes": "signed"}, "allowEmpty": ["location"], "permissions": ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]}
+    "hven": {"kind": "action", "confirm": true, "formats": {"date": "date", "start": "time", "duration": "duration", "shift": "shift"}, "allowEmpty": ["location"], "permissions": ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]}
   },
   {
     "name": "delete_events",
     "description": "Delete events by id. For a recurring event include date to remove only that occurrence. Omit date for the whole series.",
     "parameters": {"type": "object", "properties": {
       "ids": {"type": "array", "items": {"type": "integer"}},
-      "date": {"type": "string", "format": "date"}
+      "date": {"type": "string"}
     }, "required": ["ids"]},
-    "hven": {"kind": "action", "confirm": true, "permissions": ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]}
+    "hven": {"kind": "action", "confirm": true, "formats": {"date": "date"}, "permissions": ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]}
   },
   {
     "name": "find_contact",
@@ -124,15 +123,15 @@
   },
   {
     "name": "add_reminder",
-    "description": "Remind the user with a notification at a date and time, or in some minutes. Ask if the time is missing.",
+    "description": "Remind the user with a notification at a date and time, or after a delay. Ask if the time is missing.",
     "parameters": {"type": "object", "properties": {
       "text": {"type": "string"},
-      "date": {"type": "string", "format": "date"},
-      "time": {"type": "string", "format": "time", "description": "HH:MM, 24-hour"},
-      "in_minutes": {"type": "integer", "description": "Instead of date and time"},
-      "days": {"type": "array", "items": {"type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]}, "description": "Repeat on these days at that time. The date is then optional"}
+      "date": {"type": "string"},
+      "time": {"type": "string"},
+      "in": {"type": "string", "description": "A delay, e.g. 12m, instead of date and time"},
+      "days": {"type": "array", "items": {"type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "daily", "weekdays", "weekends"]}, "description": "Repeat on these days at that time. The date is then optional"}
     }, "required": ["text"]},
-    "hven": {"kind": "action", "permissions": ["android.permission.POST_NOTIFICATIONS"]}
+    "hven": {"kind": "action", "formats": {"date": "date", "time": "time", "in": "duration"}, "permissions": ["android.permission.POST_NOTIFICATIONS"]}
   },
   {
     "name": "edit_reminder",
@@ -140,12 +139,12 @@
     "parameters": {"type": "object", "properties": {
       "id": {"type": "integer"},
       "text": {"type": "string"},
-      "date": {"type": "string", "format": "date"},
-      "time": {"type": "string", "format": "time", "description": "HH:MM, 24-hour"},
-      "in_minutes": {"type": "integer", "description": "Instead of date and time"},
-      "days": {"type": "array", "items": {"type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]}, "description": "New days to repeat on. [] stops repeating"}
+      "date": {"type": "string"},
+      "time": {"type": "string"},
+      "in": {"type": "string", "description": "A delay, e.g. 12m, instead of date and time"},
+      "days": {"type": "array", "items": {"type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "daily", "weekdays", "weekends"]}, "description": "New days to repeat on. [] stops repeating"}
     }, "required": ["id"]},
-    "hven": {"kind": "action", "confirm": true, "formats": {"id": "id"}, "allowEmpty": ["days"], "permissions": ["android.permission.POST_NOTIFICATIONS"]}
+    "hven": {"kind": "action", "confirm": true, "formats": {"id": "id", "date": "date", "time": "time", "in": "duration"}, "allowEmpty": ["days"], "permissions": ["android.permission.POST_NOTIFICATIONS"]}
   },
   {
     "name": "find_reminders",
@@ -220,8 +219,8 @@
   {
     "name": "days_until",
     "description": "Count the days from today to a date.",
-    "parameters": {"type": "object", "properties": {"date": {"type": "string", "format": "date"}}, "required": ["date"]},
-    "hven": {"kind": "read"}
+    "parameters": {"type": "object", "properties": {"date": {"type": "string"}}, "required": ["date"]},
+    "hven": {"kind": "read", "formats": {"date": "date"}}
   },
   {
     "name": "convert",
@@ -238,10 +237,10 @@
     "description": "The time in a city, now or when it is a given time here or in another city.",
     "parameters": {"type": "object", "properties": {
       "place": {"type": "string", "description": "Only the name of a major city, e.g. Tokyo, or here"},
-      "at": {"type": "string", "format": "time", "description": "HH:MM, 24-hour. Default now"},
+      "at": {"type": "string", "description": "Default now"},
       "from": {"type": "string", "description": "The city where it is that time. Default here"}
     }, "required": ["place"]},
-    "hven": {"kind": "read"}
+    "hven": {"kind": "read", "formats": {"at": "time"}}
   },
   {
     "name": "open_app",

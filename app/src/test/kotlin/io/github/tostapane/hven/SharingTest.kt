@@ -56,7 +56,7 @@ class SharingTest {
         assertEquals("Add to list\n\nList: shopping\nItems: milk, eggs", approvalText(call("add_to_list(list='shopping', items=['milk', 'eggs'])")))
         assertEquals("App: whatsapp\nTo: Anna +39333\nText: Hi", draftDetails("whatsapp", "+39333", "Anna", "Hi"))
         for (number in listOf("+39333", null)) assertEquals("App: signal\nTo: you choose in the app\nText: Hi", draftDetails("signal", number, "Anna", "Hi"))
-        assertEquals("Set timer\n\nMinutes: 10\nLabel: pasta", approvalText(call("set_timer(minutes=10, label='pasta')")))
+        assertEquals("Set timer\n\nDuration: 10m\nLabel: pasta", approvalText(call("set_timer(duration='10m', label='pasta')")))
         assertEquals("Share file\n\nCV.pdf (Documents/)", approvalText(call("share_file(id=2)"), "CV.pdf (Documents/)"))
     }
 }

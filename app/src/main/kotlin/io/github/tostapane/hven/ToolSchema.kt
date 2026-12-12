@@ -79,28 +79,31 @@ enum class CallFormat(pattern: String, val quote: String, separator: String) {
             val schema = tool.properties[key]?.jsonObject ?: return null
             if (key in args) return null
             args[key] = when (schema.text("type")) {
-                "array" -> {
-                    if (!raw.startsWith('[') || !raw.endsWith(']')) return null
-                    val values = raw.drop(1).dropLast(1)
-                    val elements = mutableListOf<JsonElement>()
-                    var offset = 0
-                    if (values.isEmpty() && !tool.canBeEmpty(key)) return null
-                    while (values.isNotEmpty()) {
-                        val value = item.matchAt(values, offset) ?: return null
-                        elements += primitive(schema.getValue("items").jsonObject, value.value, true) ?: return null
-                        offset = value.range.last + 1
-                        if (offset == values.length) break
-                        if (values[offset++] != ',') return null
-                        if (values.getOrNull(offset) == ' ') offset++
-                    }
-                    JsonArray(elements)
-                }
+                "array" -> list(schema.getValue("items").jsonObject, raw)?.takeIf { it.isNotEmpty() || tool.canBeEmpty(key) } ?: return null
                 else -> primitive(schema, raw, false)?.takeIf { it.content.isNotEmpty() || tool.canBeEmpty(key) } ?: return null
             }
             pos = match.range.last + 1
         }
         if (!args.keys.containsAll(tool.required) || tool.requireOne.isNotEmpty() && tool.requireOne.none { it in args }) return null
         return ToolCall(tool, JsonObject(args))
+    }
+
+    // A list in brackets. One choice can also stand alone: days="weekdays".
+    private fun list(items: JsonObject, raw: String): JsonArray? {
+        if (!raw.startsWith('[')) return if ("enum" in items) primitive(items, raw, false)?.let { JsonArray(listOf(it)) } else null
+        if (!raw.endsWith(']')) return null
+        val values = raw.drop(1).dropLast(1)
+        val elements = mutableListOf<JsonElement>()
+        var offset = 0
+        while (values.isNotEmpty()) {
+            val value = item.matchAt(values, offset) ?: return null
+            elements += primitive(items, value.value, true) ?: return null
+            offset = value.range.last + 1
+            if (offset == values.length) break
+            if (values[offset++] != ',') return null
+            if (values.getOrNull(offset) == ' ') offset++
+        }
+        return JsonArray(elements)
     }
 
     // Keep numbers and booleans typed, even when the wire format is XML.

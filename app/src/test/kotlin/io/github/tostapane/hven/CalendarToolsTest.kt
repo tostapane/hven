@@ -34,42 +34,76 @@ class CalendarToolsTest {
     fun end() { ModelConfig.clock = null }
 
     private fun run(call: String) =
-        (calendar.run(CallFormat.LFM.parse("<|tool_call_start|>[$call]<|tool_call_end|>", tools)!!, true, null) as ToolResult.Finished).line
+        (calendar.run(CallFormat.LFM.parse("<|tool_call_start|>[$call]<|tool_call_end|>", tools)!!, true, null, ModelConfig.now()) as ToolResult.Finished).line
 
     @Test
     fun findsASlotAndFillsIt() {
-        val search = "find_free_time(duration_minutes=60, from_date='2026-12-03')"
+        val search = "find_free_time(duration='1h', date='tomorrow')"
         assertEquals("""Free for at least 60 min, between 09:00 and 18:00:
             |Thursday 2026-12-03 09:45 to 12:30
             |Thursday 2026-12-03 16:00 to 18:00""".trimMargin(), run(search))
-        assertTrue(run("add_event(title='Dentist', date='2026-12-03', start='16:30', duration_minutes=60)").startsWith("Added: id 1: Dentist"))
+        assertTrue(run("add_event(title='Dentist', date='2026-12-03', start='4:30pm')").startsWith("Added: id 1: Dentist"))
         assertEquals("Thursday 2026-12-03 09:45 to 12:30", run(search).lines().drop(1).single())
-        assertTrue(run("find_free_time(duration_minutes=30, from_date='2026-12-07')").startsWith("No free time"))
-        assertTrue("Busy all day Monday 2026-12-07: Conference" in run("find_free_time(duration_minutes=30, from_date='2026-12-07')"))
-        assertTrue("2026-12-05 09:00 to 18:00" in run("find_free_time(duration_minutes=540, from_date='2026-12-05')"))
+        assertTrue(run("find_free_time(duration='30m', date='next monday')").startsWith("No free time"))
+        assertTrue("Busy all day Monday 2026-12-07: Conference" in run("find_free_time(duration='30m', date='next monday')"))
+        assertTrue("2026-12-05 09:00 to 18:00" in run("find_free_time(duration='9h', date='this weekend')"))
     }
 
     @Test
     fun editsKeepTheLocationUnlessAsked() {
-        assertTrue("at Trattoria da Enzo" in run("find_events(from_date='2026-12-03', query='lunch')"))
-        run("edit_events(ids=[1], shift_minutes=30)")
-        assertTrue(run("find_events(from_date='2026-12-03', query='lunch')").let { "13:00" in it && "Trattoria" in it })
+        assertTrue("at Trattoria da Enzo" in run("find_events(date='tomorrow', query='lunch')"))
+        run("edit_events(ids=[1], shift='+30m')")
+        assertTrue(run("find_events(date='tomorrow', query='lunch')").let { "13:00" in it && "Trattoria" in it })
         run("edit_events(ids=[2], location='')")
-        assertEquals("id 3: Lunch with Anna, Thursday 2026-12-03 13:00, 60 min", run("find_events(from_date='2026-12-03', query='lunch')"))
+        assertEquals("Thursday 2026-12-03:\nid 3: Lunch with Anna, Thursday 2026-12-03 13:00, 60 min", run("find_events(date='tomorrow', query='lunch')"))
     }
 
     @Test
     fun repeatsLikeARealCalendar() {
-        fun count(query: String, to: String) = run("find_events(from_date='2026-12-02', to_date='$to', query='$query')").lines().count { "id " in it }
+        fun count(query: String, to: String) = run("find_events(date='today', until='$to', query='$query')").lines().count { "id " in it }
         assertEquals(8, count("standup", "2026-12-11"))
-        run("add_event(title='Rent', date='2026-12-31', repeat='monthly')")
+        run("add_event(title='Rent', date='2026-12-31', start='all day', repeat='monthly')")
         assertEquals(3, count("rent", "2027-04-15")) // December, January, March: no 31st in February
         run("delete_events(ids=[2], date='2026-12-03')")
         assertEquals(7, count("standup", "2026-12-11"))
-        run("find_events(from_date='2026-12-11', query='gym')")
-        val gym = run("find_events(from_date='2026-12-11', query='gym')").substringAfter("id ").substringBefore(":")
-        run("edit_events(ids=[$gym], shift_days=1)")
-        assertTrue("Saturday 2026-12-05" in run("find_events(from_date='2026-12-05', query='gym')"))
+        run("find_events(date='2026-12-11', query='gym')")
+        val gym = run("find_events(date='2026-12-11', query='gym')").substringAfter("id ").substringBefore(":")
+        run("edit_events(ids=[$gym], shift='+1d')")
+        assertTrue("Saturday 2026-12-05" in run("find_events(date='2026-12-05', query='gym')"))
+    }
+
+    // The occurrence the user saw lands where the reply says, and the rest of the series follows it.
+    @Test
+    fun movesSeriesByMonths() {
+        var id = 0
+        // Adds a series, finds one occurrence, edits it, and lists when the series then happens.
+        fun dates(start: String, repeat: String, seen: String, change: String): String {
+            val title = "Series${++id}"
+            run("add_event(title='$title', date='$start', start='9am', repeat='$repeat')")
+            val found = run("find_events(date='$seen', query='$title')").substringAfter("id ").substringBefore(":")
+            val reply = run("edit_events(ids=[$found], $change)")
+            if (!reply.startsWith("Updated")) return reply
+            return Regex("id .*?day (\\S+)").findAll(run("find_events(date='2027-01-01', until='2027-04-30', query='$title')")).joinToString(" ") { it.groupValues[1] }
+        }
+        assertEquals("2027-02-15 2027-03-15 2027-04-15", dates("2027-01-15", "monthly", "2027-02-15", "shift='+1mo'"))
+        assertEquals("2027-01-18 2027-02-18 2027-03-18 2027-04-18", dates("2027-01-15", "monthly", "2027-02-15", "date='2027-02-18'"))
+        assertEquals("2027-03-10", dates("2026-02-10", "yearly", "2027-02-10", "shift='+1mo'"))
+        assertEquals("2027-01-31 2027-03-31", dates("2027-01-31", "monthly", "2027-03-31", "start='8am'"))
+        // Weekly series keep the weekday the user saw.
+        assertTrue(dates("2027-01-06", "weekly", "2027-02-03", "shift='+1mo'").startsWith("2027-02-03 2027-02-10"))
+        // April 30 would need a February 30.
+        assertTrue("starts in is shorter" in dates("2027-01-31", "monthly", "2027-03-31", "shift='+1mo'"))
+    }
+
+    // The reply names the days it searched, also when they are empty.
+    @Test
+    fun searchesPeriods() {
+        val week = run("find_events(date='next week')").lines()
+        assertEquals("Monday 2026-12-07 to Sunday 2026-12-13:", week.first())
+        assertTrue(week.any { "Conference, Monday 2026-12-07" in it } && week.any { "standup, Friday 2026-12-11" in it })
+        assertEquals("No events, Sunday 2026-12-06.", run("find_events(date='sunday')"))
+        assertTrue("not both" in run("find_events(date='next week', until='12-20')"))
+        assertTrue("is before the first" in run("find_events(date='next monday', until='friday')"))
     }
 
     // The event is saved before the calendar stops answering: reporting a failure would invite a duplicate.
@@ -80,8 +114,8 @@ class CalendarToolsTest {
             override fun occurrences(first: LocalDate, last: LocalDate) = error("Calendar provider unavailable")
             override fun add(calendar: Long, event: CalendarEvent) = 50L.also { saved++ }
         }
-        val call = CallFormat.LFM.parse("<|tool_call_start|>[add_event(title='Dentist', date='2026-12-03')]<|tool_call_end|>", tools)!!
-        assertEquals("Added: id 1: Dentist, Thursday 2026-12-03 all day", (CalendarTools(phone).run(call, false, null) as ToolResult.Success).line)
+        val call = CallFormat.LFM.parse("<|tool_call_start|>[add_event(title='Dentist', date='2026-12-03', start='all day')]<|tool_call_end|>", tools)!!
+        assertEquals("Added: id 1: Dentist, Thursday 2026-12-03 all day", (CalendarTools(phone).run(call, false, null, ModelConfig.now()) as ToolResult.Success).line)
         assertEquals(1, saved)
     }
 

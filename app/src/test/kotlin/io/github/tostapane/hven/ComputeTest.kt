@@ -40,10 +40,10 @@ class ComputeTest {
 
     @Test
     fun countsDays() {
-        assertEquals("13 days until Friday 2026-12-25.", run("days_until(date='2026-12-25')"))
+        assertEquals("13 days until Friday 2026-12-25.", run("days_until(date='12-25')"))
         assertEquals("2 days until Wednesday 2028-03-01.", run("days_until(date='2028-03-01')", now = "2028-02-28T23:00"))
         assertEquals("Friday 2026-12-11 was 1 day ago.", run("days_until(date='2026-12-11')"))
-        assertError(run("days_until(date='2027-02-29')"), "Invalid date")
+        assertError(run("days_until(date='2027-02-29')"), "Can't read the date")
     }
 
     @Test

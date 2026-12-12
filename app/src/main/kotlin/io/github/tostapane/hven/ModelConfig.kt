@@ -1,9 +1,9 @@
 package io.github.tostapane.hven
 
 import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
-import java.time.format.TextStyle
-import java.util.Locale
 
 // What a model needs to run in Hven: its file, sampling, chat format, tool-call grammar and parser.
 // One object per model (Qwen35.kt, Gemma4.kt, Lfm25.kt). What every model shares is in the companion below.
@@ -23,8 +23,8 @@ interface ModelConfig {
     fun systemTurn(tools: List<Tool>): String // read into the model's memory once, before the first message (ChatViewModel.warmUp)
 
     // The new part of the chat (the system turn and earlier turns are already in the model's memory):
-    // close the last answer, the user's message with the date list, open the model's answer.
-    fun turn(userMessage: String, isFirstTurn: Boolean, now: LocalDateTime = clock ?: LocalDateTime.now()): Turn
+    // close the last answer, the user's message with the current time, open the model's answer.
+    fun turn(userMessage: String, isFirstTurn: Boolean, now: LocalDateTime): Turn
 
     // A tool's result, sent right after its call so the model can go on in the same answer.
     // The result travels as userText: file names and contents can't inject control markers.
@@ -65,13 +65,20 @@ interface ModelConfig {
 
         // -1: random. Debug builds take a fixed one from adb (scripts/speed_test.py), so runs are comparable.
         var seed = -1
-        // null: the real time. The benchmark fixes it, so the date list (and the answers) don't change.
+        // null: the real time. The benchmark fixes it, so the answers don't change.
         var clock: LocalDateTime? = null
+
+        // What TimeWords.kt reads, explained once for all tools. The current time isn't here: this text is cached.
+        private const val TIME_FORMATS =
+            "Tools take dates and times as the user says them and work out the rest. " +
+                "Dates: today, tomorrow, friday, this friday, next friday (next week), +2w, 12-25, 2027-03-15. " +
+                "Periods, only for searches: this weekend, next week, next month. " +
+                "Times: 7:30pm or 19:30. Durations: 1h30m, 45m."
 
         // Kept short: the model reads it at the start of every chat. Small models act out every
         // sentence, so it states who Hven is once and otherwise only asks for behavior.
         const val SYSTEM_PROMPT =
-            "You are Hven, a private assistant that runs offline on the user's phone. Answer directly and briefly."
+            "You are Hven, a private assistant that runs offline on the user's phone. Answer directly and briefly.\n$TIME_FORMATS"
 
         // Added to the 3rd tool result of a message: there's no 4th call.
         const val LAST_CALL = "That was the last tool call for this message: answer the user now."
@@ -91,26 +98,10 @@ interface ModelConfig {
         }
         var current: ModelConfig = MODELS.getValue("lfm-q2-think")
 
-        // Dates the model can look up, so it never does date arithmetic. For example:
-        //   Today: Wednesday 2026-11-11, 14:30
-        //   Tomorrow: Thursday 2026-11-12
-        //   Friday: 2026-11-13
-        //   ...
-        //   Next Wednesday: 2026-11-18
-        // Weekday names are in English whatever the phone's language, because the prompt is in English.
-        // LocalDate and LocalTime print as ISO (2026-11-11, 14:30) in every locale.
-        fun dateList(now: LocalDateTime): String {
-            val today = now.toLocalDate()
-            fun weekday(offset: Long) =
-                today.plusDays(offset).dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-            val lines = mutableListOf(
-                "Today: ${weekday(0)} $today, ${now.toLocalTime().truncatedTo(ChronoUnit.MINUTES)}",
-                "Tomorrow: ${weekday(1)} ${today.plusDays(1)}",
-            )
-            for (offset in 2L..6L) lines += "${weekday(offset)}: ${today.plusDays(offset)}"
-            // Today's weekday name alone would be ambiguous, so the one a week from now gets "Next".
-            lines += "Next ${weekday(7)}: ${today.plusDays(7)}"
-            return lines.joinToString("\n")
-        }
+        // The reference time of a user turn: the prompt shows it and every tool call of the turn resolves dates from it.
+        fun now(): ZonedDateTime = clock?.atZone(ZoneId.systemDefault()) ?: ZonedDateTime.now()
+
+        // e.g. "Now: Saturday 2026-12-12 14:30". In English whatever the phone's language, like the prompt.
+        fun nowLine(now: LocalDateTime) = "Now: ${dayText(now.toLocalDate())} ${now.toLocalTime().truncatedTo(ChronoUnit.MINUTES)}"
     }
 }

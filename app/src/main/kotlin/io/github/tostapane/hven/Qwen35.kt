@@ -4,7 +4,7 @@ package io.github.tostapane.hven
 
 import io.github.tostapane.hven.ModelConfig.Companion.LAST_CALL
 import io.github.tostapane.hven.ModelConfig.Companion.SYSTEM_PROMPT
-import io.github.tostapane.hven.ModelConfig.Companion.dateList
+import io.github.tostapane.hven.ModelConfig.Companion.nowLine
 import java.time.LocalDateTime
 
 object Qwen35 : ModelConfig {
@@ -42,7 +42,7 @@ object Qwen35 : ModelConfig {
     private const val ASSISTANT_START = "<|im_start|>assistant\n<think>\n\n</think>\n\n"
 
     override fun turn(userMessage: String, isFirstTurn: Boolean, now: LocalDateTime) = ModelConfig.Turn(
-        before = (if (isFirstTurn) "" else "<|im_end|>\n") + "<|im_start|>user\n" + dateList(now) + "\n\n",
+        before = (if (isFirstTurn) "" else "<|im_end|>\n") + "<|im_start|>user\n" + nowLine(now) + "\n\n",
         userText = userMessage,
         after = "<|im_end|>\n$ASSISTANT_START",
     )

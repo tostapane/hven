@@ -11,9 +11,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
-import java.util.Locale
 import kotlin.math.abs
 import kotlinx.serialization.json.*
 
@@ -22,10 +20,10 @@ object Compute {
         val args = call.args
         ToolResult.Success(when (call.name) {
             "calculate" -> args.text("expression").let { "$it = ${show(Expression(it).value(), 6)}" }
-            "days_until" -> daysUntil(LocalDate.parse(args.text("date")), now.toLocalDate())
+            "days_until" -> daysUntil(resolveDate(args.text("date"), now.toLocalDate()), now.toLocalDate())
             "convert" -> convert(BigDecimal(args.text("value")), args.text("from_unit"), args.text("to_unit"))
-            else -> timeIn(args.text("place").trim(), args["at"]?.let { LocalTime.parse(it.jsonPrimitive.content) },
-                args["from"]?.jsonPrimitive?.content?.trim() ?: HERE, now)
+            else -> timeIn(args.text("place").trim(), args.find("at")?.let(::resolveTime),
+                args.find("from")?.trim() ?: HERE, now)
         })
     } catch (e: DateTimeException) {
         ToolResult.Error("Invalid date or time.")
@@ -40,15 +38,13 @@ object Compute {
         return rounded.stripTrailingZeros().toPlainString()
     }
 
-    private fun day(date: LocalDate) = "${date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)} $date"
-
     private fun daysUntil(date: LocalDate, today: LocalDate): String {
         val days = ChronoUnit.DAYS.between(today, date)
         val count = if (abs(days) == 1L) "1 day" else "${abs(days)} days"
         return when {
-            days == 0L -> "${day(date)} is today."
-            days > 0 -> "$count until ${day(date)}."
-            else -> "${day(date)} was $count ago."
+            days == 0L -> "${dayText(date)} is today."
+            days > 0 -> "$count until ${dayText(date)}."
+            else -> "${dayText(date)} was $count ago."
         }
     }
 
@@ -96,7 +92,7 @@ object Compute {
         val offsets = source.rules.getValidOffsets(local)
         val where = if (isHere(from)) HERE else "in $from"
         require(offsets.isNotEmpty()) { "$at doesn't exist $where today: the clocks go forward." }
-        val date = if (isHere(from)) "$at here today" else "$at in $from on ${day(local.toLocalDate())}"
+        val date = if (isHere(from)) "$at here today" else "$at in $from on ${dayText(local.toLocalDate())}"
         return offsets.mapIndexed { i, offset ->
             val time = if (offsets.size == 1) "" else if (i == 0) ", the first time" else ", the second time (the clocks go back)"
             "$place ($zone): ${there(ZonedDateTime.ofLocal(local, source, offset), zone, from)}, when it is $date$time."
@@ -109,7 +105,7 @@ object Compute {
         val gap = Duration.ofSeconds((there.offset.totalSeconds - time.offset.totalSeconds).toLong())
         val size = gap.abs().let { "${it.toHours()} h" + if (it.toMinutes() % 60 == 0L) "" else " ${it.toMinutes() % 60} min" }
         val difference = if (gap.isZero) "same time as $from" else size + if (gap.isNegative) " behind $from" else " ahead of $from"
-        return "${day(there.toLocalDate())} ${there.toLocalTime().truncatedTo(ChronoUnit.MINUTES)}, $difference"
+        return "${dayText(there.toLocalDate())} ${there.toLocalTime().truncatedTo(ChronoUnit.MINUTES)}, $difference"
     }
 }
 

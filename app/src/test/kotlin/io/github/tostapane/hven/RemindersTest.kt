@@ -24,13 +24,24 @@ class RemindersTest {
 
     @Test
     fun newReminders() {
-        assertEquals("2026-12-02T10:12", at("in_minutes=12"))
+        assertEquals("2026-12-02T10:12", at("in='12m'"))
         assertEquals("2026-12-03T09:00", at("date='2026-12-03', time='09:00'"))
         assertEquals("2026-12-04T09:00 WED, FRI", at("time='09:00', days=['friday', 'wednesday']"))
         assertEquals("2026-12-02T18:00 WED", at("time='18:00', days=['wednesday']"))
         assertEquals("2026-12-14T09:00 MON", at("date='2026-12-10', time='09:00', days=['monday']"))
-        for (bad in listOf("date='2026-12-02', time='09:00'", "date='2026-12-03'", "days=['monday']", "in_minutes=12, days=['monday']",
-            "date='2026-12-03', time='09:00', in_minutes=12")) assertEquals(null, at(bad))
+        for (bad in listOf("date='2026-12-02', time='09:00'", "date='2026-12-03'", "days=['monday']", "in='12m', days=['monday']",
+            "date='2026-12-03', time='09:00', in='12m'")) assertEquals(null, at(bad))
+    }
+
+    // Seconds show only when there are some.
+    @Test
+    fun secondsAreShown() {
+        fun shown(args: String, now: java.time.ZonedDateTime) = schedule(
+            CallFormat.LFM.parse("<|tool_call_start|>[add_reminder(text='Tea', $args)]<|tool_call_end|>", tools)!!.args, now, Saved(0, "Tea")).describe(rome)
+        assertEquals("Tea, Wednesday 2026-12-02 10:01:30", shown("in='90s'", now))
+        assertEquals("Tea, Wednesday 2026-12-02 10:12", shown("in='12m'", now))
+        assertEquals("Tea, Wednesday 2026-12-02 10:12:17", shown("in='12m'", now.plusSeconds(17)))
+        assertEquals("Tea, every Friday, next Friday 2026-12-04 09:00", shown("time='9am', days=['friday']", now.plusSeconds(17)))
     }
 
     // After ringing late or missing several, the next time is always ahead.
@@ -58,7 +69,7 @@ class RemindersTest {
     @Test
     fun relativeTimesAreExact() {
         val start = LocalDate.of(2027, 10, 31).atTime(1, 40).atZone(rome)
-        val call = CallFormat.LFM.parse("<|tool_call_start|>[add_reminder(text='Pizza', in_minutes=90)]<|tool_call_end|>", tools)!!
+        val call = CallFormat.LFM.parse("<|tool_call_start|>[add_reminder(text='Pizza', in='90m')]<|tool_call_end|>", tools)!!
         val pizza = schedule(call.args, start, Saved(0, "Pizza"))
         for (zone in listOf(rome, ZoneId.of("America/New_York")))
             assertEquals(90 * 60_000L, pizza.ringTime(zone) - start.toInstant().toEpochMilli())
@@ -77,8 +88,8 @@ class RemindersTest {
         assertEquals("2026-12-03T09:00 THU", at("days=['thursday']", weekly))
         assertEquals("2026-12-18T09:00 FRI", at("date='2026-12-12'", weekly))
         assertEquals("2026-12-04T09:00", at("days=[]", weekly))
-        assertEquals("2026-12-02T10:30", at("days=[], in_minutes=30", weekly))
-        assertEquals(null, at("in_minutes=30", weekly))
+        assertEquals("2026-12-02T10:30", at("days=[], in='30m'", weekly))
+        assertEquals(null, at("in='30m'", weekly))
         assertEquals("2027-01-08T18:00 FRI", at("time='18:00'", later))
     }
 }

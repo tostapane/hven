@@ -6,7 +6,7 @@ package io.github.tostapane.hven
 
 import io.github.tostapane.hven.ModelConfig.Companion.LAST_CALL
 import io.github.tostapane.hven.ModelConfig.Companion.SYSTEM_PROMPT
-import io.github.tostapane.hven.ModelConfig.Companion.dateList
+import io.github.tostapane.hven.ModelConfig.Companion.nowLine
 import java.time.LocalDateTime
 
 // fileName: Liquid's Q4_0, or Unsloth's UD-IQ3_XXS (experts at 2-3 bits, attention at 6; 3.27 GB), UD-Q2_K_XL
@@ -34,7 +34,7 @@ class Lfm25(val thinking: Boolean, override val fileName: String = Q4_FILE_NAME)
 
     // The model's last answer ended with <|im_end|>, which stops generating and so isn't in its memory yet.
     override fun turn(userMessage: String, isFirstTurn: Boolean, now: LocalDateTime) = ModelConfig.Turn(
-        before = (if (isFirstTurn) "" else "<|im_end|>\n") + "<|im_start|>user\n" + dateList(now) + "\n\n",
+        before = (if (isFirstTurn) "" else "<|im_end|>\n") + "<|im_start|>user\n" + nowLine(now) + "\n\n",
         userText = userMessage,
         after = "<|im_end|>\n<|im_start|>assistant\n",
     )

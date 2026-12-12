@@ -28,12 +28,21 @@ data class Found(
 class CalendarChange(val found: Found, val to: CalendarEvent?, val day: LocalDate? = null) {
     val retimed get() = to != null && to.copy(title = found.event.title, location = found.event.location) != found.event
 
-    // The first occurrence moves by as many days as the one the user saw.
+    // The new first occurrence, so that the one the user saw lands on the date they confirmed. Months differ in length:
+    // monthly and yearly series count back in months, the others move by the same number of days.
     fun seriesBegin(): Long {
         val event = found.event
-        val days = ChronoUnit.DAYS.between(event.date, to!!.date)
-        val first = Instant.ofEpochMilli(found.seriesStart).atZone(if (event.allDay) ZoneOffset.UTC else event.zone)
-        return to.copy(date = first.toLocalDate().plusDays(days)).begin
+        val moved = to!!.date
+        val first = Instant.ofEpochMilli(found.seriesStart).atZone(if (event.allDay) ZoneOffset.UTC else event.zone).toLocalDate()
+        if (event.rule != repeats["monthly"] && event.rule != repeats["yearly"]) {
+            return to.copy(date = first.plusDays(ChronoUnit.DAYS.between(event.date, moved))).begin
+        }
+        val months = ChronoUnit.MONTHS.between(first, event.date)
+        val newFirst = moved.minusMonths(months)
+        require(newFirst.plusMonths(months) == moved) {
+            "Can't move this series to day ${moved.dayOfMonth}: the month it starts in is shorter. Edit it in the calendar app."
+        }
+        return to.copy(date = newFirst).begin
     }
 }
 

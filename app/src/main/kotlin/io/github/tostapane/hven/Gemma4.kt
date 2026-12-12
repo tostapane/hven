@@ -5,7 +5,7 @@ package io.github.tostapane.hven
 
 import io.github.tostapane.hven.ModelConfig.Companion.LAST_CALL
 import io.github.tostapane.hven.ModelConfig.Companion.SYSTEM_PROMPT
-import io.github.tostapane.hven.ModelConfig.Companion.dateList
+import io.github.tostapane.hven.ModelConfig.Companion.nowLine
 import java.time.LocalDateTime
 import kotlinx.serialization.json.*
 
@@ -46,7 +46,7 @@ object Gemma4 : ModelConfig {
 
     // The model's last answer ended with <turn|>, which stops generating and so isn't in its memory yet.
     override fun turn(userMessage: String, isFirstTurn: Boolean, now: LocalDateTime) = ModelConfig.Turn(
-        before = (if (isFirstTurn) "" else "<turn|>\n") + "<|turn>user\n" + dateList(now) + "\n\n",
+        before = (if (isFirstTurn) "" else "<turn|>\n") + "<|turn>user\n" + nowLine(now) + "\n\n",
         userText = userMessage,
         after = "<turn|>\n<|turn>model\n",
     )
