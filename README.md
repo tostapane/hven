@@ -3,12 +3,12 @@
 Hven is a private Android assistant. It runs a small language model on your phone, without a cloud service,
 an account or Google services. The goal is to make everyday actions fast and reliable on ordinary phones.
 
-**Early development.** The app streams replies and can use 37 tools for timers, alarms, calendar events, contacts, communication, reminders, notes, lists, notifications, calculations, phone status, settings, music, volume, apps, maps, web searches and files. You still need to install a model manually.
+**Early development.** The app streams replies and can use 39 tools for timers, alarms, calendar events, contacts, communication, reminders, notes, lists, notifications, calculations, phone status, settings, music, volume, apps, maps, web searches and files. You still need to install a model manually.
 The models can pick the wrong action or values. Check the result in the app that opens.
 
 ## What works
 
-- The clock app handles timers and alarms.
+- The clock app handles timers and alarms. Alarms can repeat on chosen weekdays.
 - After you grant calendar access, Hven searches visible calendars and **saves new events directly**.
   If several calendars are writable, you choose one for the chat. Events can be timed, all-day or recurring.
   Events in a synced calendar may sync through its provider.
@@ -19,9 +19,9 @@ The models can pick the wrong action or values. Check the result in the app that
 - Hven opens drafts for you to review and send. SMS is the default. WhatsApp and Telegram use international
   numbers for direct chats. Signal opens a recipient picker. Email drafts open in the mail app.
   A recipient number or address must come from your messages or a contact lookup in this chat.
-- Reminders ring as a notification, also after a restart. Notes, reminders and lists stay in Hven's private
-  storage and are visible only through the chat. Uninstalling Hven deletes them. Deleting notes and reminders
-  requires confirmation.
+- Reminders ring as a notification, also after a restart, and can repeat on chosen weekdays. Notes, reminders and lists stay in Hven's private
+  storage and are visible only through the chat. Uninstalling Hven deletes them. Editing or deleting notes and
+  reminders requires confirmation.
 - Arithmetic, unit conversions, days until a date and the time in other cities are computed by code on the phone.
 - Hven can open an installed app, show a place in your maps app or open a web search in your browser. Searches use
   DuckDuckGo. Hven itself stays offline and can't see the results.

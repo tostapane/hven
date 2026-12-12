@@ -22,11 +22,12 @@ SHAPES = {
 
 # String delimiters depend on the model. Qwen arrays use JSON even though scalar strings are bare.
 # Integers in arrays are ids, which keep growing.
-def value(model, schema, shape=None, item=False):
+def value(model, schema, shape=None, item=False, empty=False):
     kind = schema["type"]
     if kind == "array":
         element = value(model, schema["items"], item=True)
-        return f'"[" {element} ("," " "? {element})* "]"'
+        elements = f'{element} ("," " "? {element})*'
+        return f'"[" ({elements})? "]"' if empty else f'"[" {elements} "]"'
     if kind != "string":
         return SHAPES["id" if item and kind == "integer" else shape or kind]
     length = "{1," + str(schema.get("maxLength", 100)) + "}"
@@ -79,7 +80,7 @@ def build(model, tools):
         functions.append(rule)
         refs = {key: rule + "-" + key.replace("_", "-") for key in keys}
         for key, ref in refs.items():
-            val = value(model, props[key], options.get("formats", {}).get(key))
+            val = value(model, props[key], options.get("formats", {}).get(key), empty=key in options.get("allowEmpty", []))
             if model == "qwen35":
                 body = f'"<parameter={key}>\\n" {val} "\\n</parameter>\\n"'
             else:

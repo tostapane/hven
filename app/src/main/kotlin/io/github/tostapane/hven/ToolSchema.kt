@@ -18,7 +18,11 @@ class Tool(source: JsonObject) {
     }
     val permissions = options["permissions"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
     val confirm = options["confirm"]?.jsonPrimitive?.boolean ?: false
+    private val allowEmpty = options["allowEmpty"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
     val requireOne = options["requireOne"]?.jsonPrimitive?.boolean ?: false
+
+    // True if an empty list means something for this argument.
+    fun canBeEmpty(argument: String) = argument in allowEmpty
 
     companion object {
         // Preserve declaration order, including the order of optional arguments.
@@ -49,7 +53,7 @@ enum class CallFormat(pattern: String, val quote: String, separator: String) {
     private val call = Regex(pattern + "\\s*$", RegexOption.DOT_MATCHES_ALL)
     private val scalar = """(?:<\|"\|>[^<\n]*<\|"\|>|"[^"\n]*"|'[^'\n]*'|-?\d+(?:\.\d+)?|true|false)"""
     private val argument = if (quote.isEmpty()) Regex("""<parameter=(\w+)>\n([^<\n]+)\n</parameter>\n""")
-        else Regex("""(\w+)$separator($scalar|\[$scalar(?:, ?$scalar)*\])""")
+        else Regex("""(\w+)$separator($scalar|\[(?:$scalar(?:, ?$scalar)*)?\])""")
     private val item = Regex(scalar)
 
     // Only trusted status strings go here. The next user turn supplies the closing marker.
@@ -80,7 +84,8 @@ enum class CallFormat(pattern: String, val quote: String, separator: String) {
                     val values = raw.drop(1).dropLast(1)
                     val elements = mutableListOf<JsonElement>()
                     var offset = 0
-                    while (true) {
+                    if (values.isEmpty() && !tool.canBeEmpty(key)) return null
+                    while (values.isNotEmpty()) {
                         val value = item.matchAt(values, offset) ?: return null
                         elements += primitive(schema.getValue("items").jsonObject, value.value, true) ?: return null
                         offset = value.range.last + 1

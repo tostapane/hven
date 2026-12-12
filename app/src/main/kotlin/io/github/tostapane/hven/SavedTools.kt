@@ -1,13 +1,16 @@
 // The note, reminder and list tools, on Hven's own storage (Store.kt).
-// Deleting needs ids shown in this chat and a confirmation. Test messages use a table in memory.
+// Editing and deleting need ids shown in this chat and a confirmation. Test messages use a table in memory.
 package io.github.tostapane.hven
 
 import android.content.Context
 import android.database.SQLException
 import java.time.DateTimeException
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -15,29 +18,62 @@ import kotlinx.serialization.json.*
 
 private const val MAX_SHOWN = 10
 
-// When a reminder rings: in some minutes, or at a date and time.
-internal fun reminderTime(args: JsonObject, now: LocalDateTime): LocalDateTime {
+private const val MAX_NOTE = 500
+
+// The weekdays in a call, in order. Null if the call has none, empty if it asks to stop repeating.
+internal fun weekdays(args: JsonObject): Set<DayOfWeek>? =
+    args["days"]?.jsonArray?.map { DayOfWeek.valueOf(it.jsonPrimitive.content.uppercase()) }?.toSortedSet()
+
+// e.g. "every day", "every Monday, Friday".
+internal fun repeatText(days: Set<DayOfWeek>) =
+    "every " + if (days.size == 7) "day" else days.joinToString { it.getDisplayName(TextStyle.FULL, Locale.ENGLISH) }
+
+// The first of these days, from start on, whose time is still to come.
+internal fun nextTime(days: Set<DayOfWeek>, time: LocalTime, now: ZonedDateTime, start: LocalDate = now.toLocalDate()): LocalDateTime {
+    val first = maxOf(start, now.toLocalDate())
+    return (0L..7L).map { first.plusDays(it).atTime(time) }.first { it.dayOfWeek in days && it.ringsAfter(now) }
+}
+
+// What the phone's clock shows when a reminder rings. Null if it has no time yet.
+internal fun Saved.localTime(zone: ZoneId) = moment?.atZone(zone)?.toLocalDateTime() ?: at
+
+// Sets when a new or edited reminder rings, and the days it repeats on. An edit keeps what the call leaves out.
+internal fun schedule(args: JsonObject, now: ZonedDateTime, item: Saved): Saved {
     val minutes = args["in_minutes"]?.jsonPrimitive?.long
     val date = args["date"]?.let { LocalDate.parse(it.jsonPrimitive.content) }
     val time = args["time"]?.let { LocalTime.parse(it.jsonPrimitive.content) }
+    val days = weekdays(args) ?: item.days
+    val old = item.localTime(now.zone)
+    if (old != null && minutes == null && date == null && time == null && days == item.days) return item
     require(minutes == null || date == null && time == null) { "Give in_minutes, or a date and time, not both." }
-    require(minutes != null || date != null && time != null) { "Give a date and a time, or in_minutes." }
-    val at = if (minutes != null) now.plusMinutes(minutes) else date!!.atTime(time!!)
-    require(at > now) { "That time has already passed." }
-    return at.truncatedTo(ChronoUnit.SECONDS)
+    require(minutes == null || days.isEmpty()) { "A repeating reminder needs a time, not in_minutes." }
+    // The exact moment: a clock change or a trip to another time zone must not change how long it takes.
+    val new = if (minutes != null) item.copy(at = null, days = days, moment = now.plusMinutes(minutes).truncatedTo(ChronoUnit.SECONDS).toInstant())
+    else {
+        val clock = requireNotNull(time ?: old?.toLocalTime()) { "Give a date and a time, or in_minutes." }
+        val at = if (days.isEmpty()) requireNotNull(date ?: old?.toLocalDate()) { "Give a date and a time, or in_minutes." }.atTime(clock)
+        else {
+            // Keep the date of a one-time reminder, and of a series that starts later, as the earliest day.
+            val start = old?.takeIf { item.days.isEmpty() || it > nextTime(item.days, it.toLocalTime(), now) }?.toLocalDate()
+            nextTime(days, clock, now, date ?: start ?: now.toLocalDate())
+        }
+        item.copy(at = at, days = days, moment = null)
+    }
+    require(!new.isDue(now)) { "That time has already passed." }
+    return new
 }
 
 // "To-do", "todo list" and "to do" are the same list.
 internal fun listKey(name: String) = normalize(name).removeSuffix("list").replace(" ", "")
 
 class SavedTools(private val context: Context) {
-    val names = setOf("add_note", "find_notes", "delete_notes", "add_reminder", "find_reminders", "delete_reminders",
-        "add_to_list", "remove_from_list", "show_list")
+    val names = setOf("add_note", "find_notes", "edit_note", "delete_notes", "add_reminder", "find_reminders",
+        "edit_reminder", "delete_reminders", "add_to_list", "remove_from_list", "show_list")
     private val saved = Store(context)
     private var scratch = Store(context, null)
     private val shown = mutableSetOf<Long>()
 
-    // A new chat can't delete by old ids, and a test starts with nothing saved.
+    // A new chat can't use old ids, and a test starts with nothing saved.
     fun forget() {
         shown.clear()
         scratch.close()
@@ -50,48 +86,102 @@ class SavedTools(private val context: Context) {
         return try {
             when (call.name) {
                 "add_note" -> {
-                    val id = store.add("note", text(args))
-                    shown += id
-                    ToolResult.Success("Note saved, id $id.")
+                    val note = store.add("note", Saved(0, text(args)))
+                    shown += note.id
+                    ToolResult.Success("Note saved, id ${note.id}.")
                 }
                 "add_reminder" -> addReminder(store, args, preview)
+                "edit_note" -> editNote(store, args, preview)
+                "edit_reminder" -> editReminder(store, args, preview)
                 "find_notes" -> find(store, "note", args)
                 "find_reminders" -> find(store, "reminder", args)
                 "delete_notes" -> delete(store, "note", args, preview)
                 "delete_reminders" -> delete(store, "reminder", args, preview)
                 else -> list(store, call)
             }
-        } catch (e: DateTimeException) {
-            ToolResult.Error("Invalid date or time.")
-        } catch (e: IllegalArgumentException) {
-            ToolResult.Error(e.message ?: "Invalid request.")
-        } catch (e: SQLException) {
-            ToolResult.Error("Couldn't use Hven's storage.")
+        } catch (e: RuntimeException) {
+            error(e)
         }
     }
 
-    private fun text(args: JsonObject) = args.text("text").trim().also { require(it.isNotEmpty()) { "Give the text." } }
+    // What the model reads when a request is wrong or the storage fails. Anything else is a bug.
+    private fun error(e: RuntimeException) = ToolResult.Error(when (e) {
+        is DateTimeException -> "Invalid date or time."
+        is IllegalArgumentException -> e.message ?: "Invalid request."
+        is SQLException -> "Couldn't use Hven's storage."
+        else -> throw e
+    })
+
+    private fun text(args: JsonObject, key: String = "text") = args.text(key).trim().also { require(it.isNotEmpty()) { "Give the text." } }
 
     private fun addReminder(store: Store, args: JsonObject, preview: Boolean): ToolResult {
-        val at = reminderTime(args, ModelConfig.clock ?: LocalDateTime.now())
-        val text = text(args)
-        require(preview || Reminders.canShow(context)) { "Not saved: the user must turn on Reminders in Hven's notification settings." }
-        val id = store.add("reminder", text, at)
-        shown += id
+        val new = schedule(args, now(), Saved(0, text(args)))
+        requireNotifications(preview)
+        val reminder = store.add("reminder", new)
+        shown += reminder.id
         if (!preview) Reminders.refresh(context, store)
-        val late = if (preview || Reminders.canBeExact(context)) "" else "\nAndroid blocks exact alarms for Hven: it may ring an hour late or more."
-        return ToolResult.Success("Reminder set: " + line(Saved(id, text, at, null)) + late)
+        return ToolResult.Success("Reminder set: " + line(reminder) + lateWarning(preview))
     }
 
-    // "id 3: Call the bank, Friday 2026-12-18 09:00"; a note has no time.
-    private fun line(item: Saved) = "id ${item.id}: ${item.text}" + (item.at?.let {
-        ", ${it.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)} ${it.toLocalDate()} ${it.toLocalTime().truncatedTo(ChronoUnit.MINUTES)}"
+    private fun now() = ModelConfig.clock?.atZone(ZoneId.systemDefault()) ?: ZonedDateTime.now()
+
+    private fun requireNotifications(preview: Boolean) = require(preview || Reminders.canShow(context)) {
+        "Not saved: the user must turn on Reminders in Hven's notification settings."
+    }
+
+    private fun lateWarning(preview: Boolean) =
+        if (preview || Reminders.canBeExact(context)) "" else "\nAndroid blocks exact alarms for Hven: it may ring an hour late or more."
+
+    // Changes the reminder itself, and with it every repeat. What the call leaves out stays.
+    private fun editReminder(store: Store, args: JsonObject, preview: Boolean): ToolResult {
+        val old = item(store, "reminder", args)
+        val text = if ("text" in args) text(args) else old.text
+        val new = schedule(args, now(), old).copy(text = text)
+        requireNotifications(preview)
+        return edit(store, "reminder", old, new, preview)
+    }
+
+    // Replaces the text of a note, or adds a line to it.
+    private fun editNote(store: Store, args: JsonObject, preview: Boolean): ToolResult {
+        require(("text" in args) != ("append" in args)) { "Give either text or append." }
+        val old = item(store, "note", args)
+        val text = if ("text" in args) text(args) else old.text + "\n" + text(args, "append")
+        require(text.length <= MAX_NOTE) { "Notes can have $MAX_NOTE characters and this one would have ${text.length}. Save another note instead." }
+        return edit(store, "note", old, old.copy(text = text), preview)
+    }
+
+    // The one item an edit is about.
+    private fun item(store: Store, kind: String, args: JsonObject): Saved {
+        val id = args.getValue("id").jsonPrimitive.long
+        return requireNotNull(store.all(kind).find { it.id == id && id in shown }) { "Unknown $kind id. Use find_${kind}s first." }
+    }
+
+    // Saves only if the item is still as the dialog showed it: a reminder may have rung in the meantime.
+    private fun edit(store: Store, kind: String, old: Saved, new: Saved, preview: Boolean): ToolResult {
+        require(new != old) { "Nothing to change." }
+        val execute = {
+            try {
+                require(new.at == old.at && new.moment == old.moment || !new.isDue(now())) { "Not changed: that time has already passed." }
+                require(store.replace(old, new)) { "Not changed: the $kind was different by then. Use find_${kind}s again." }
+                if (kind == "reminder" && !preview) Reminders.refresh(context, store)
+                ToolResult.Success("Changed: " + line(new) + if (kind == "reminder") lateWarning(preview) else "")
+            } catch (e: RuntimeException) {
+                error(e)
+            }
+        }
+        val series = if (old.days.isEmpty()) "" else "\n\nThis changes every repeat."
+        return if (preview) execute() else ToolResult.NeedsConfirmation("Change:\n${line(old)}\n\nTo:\n${line(new)}$series", execute)
+    }
+
+    // "id 3: Call the bank, Friday 2026-12-18 09:00", or ", every Friday, next Friday 2026-12-18 09:00". Notes have no time.
+    private fun line(item: Saved) = "id ${item.id}: ${item.text}" + (item.localTime(now().zone)?.let {
+        (if (item.days.isEmpty()) ", " else ", ${repeatText(item.days)}, next ") + "${it.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)} ${it.toLocalDate()} ${it.toLocalTime().truncatedTo(ChronoUnit.MINUTES)}"
     } ?: "")
 
     // Items with every word of the query: newest notes first, soonest reminders first.
     private fun find(store: Store, kind: String, args: JsonObject): ToolResult {
         val words = normalize(args["query"]?.jsonPrimitive?.content.orEmpty()).split(' ')
-        val all = store.all(kind).let { if (kind == "note") it.reversed() else it }
+        val all = store.all(kind).let { if (kind == "note") it.reversed() else it.sortedBy { item -> item.ringTime(now().zone) } }
         val found = all.filter { item -> words.all { it in normalize(item.text) } }
         if (found.isEmpty()) return ToolResult.Success("No ${kind}s found.")
         val first = found.take(MAX_SHOWN)
@@ -105,11 +195,16 @@ class SavedTools(private val context: Context) {
         val items = store.all(kind).filter { it.id in ids && it.id in shown }
         require(items.size == ids.size) { "Unknown $kind id. Use find_${kind}s first." }
         val execute = {
-            store.delete(items)
-            if (kind == "reminder" && !preview) Reminders.refresh(context, store)
-            ToolResult.Success("Deleted ${items.size} $kind(s).")
+            try {
+                store.delete(items)
+                if (kind == "reminder" && !preview) Reminders.refresh(context, store)
+                ToolResult.Success("Deleted ${items.size} $kind(s).")
+            } catch (e: RuntimeException) {
+                error(e)
+            }
         }
-        return if (preview) execute() else ToolResult.NeedsConfirmation("Delete:\n" + items.joinToString("\n", transform = ::line), execute)
+        val series = if (items.all { it.days.isEmpty() }) "" else "\n\nRepeating reminders are deleted with every repeat."
+        return if (preview) execute() else ToolResult.NeedsConfirmation("Delete:\n" + items.joinToString("\n", transform = ::line) + series, execute)
     }
 
     // A list exists while it has items: adding to a new name starts one.
@@ -131,7 +226,7 @@ class SavedTools(private val context: Context) {
         require(items.isNotEmpty()) { "Give the items." }
         val (present, absent) = items.partition { item -> before.any { normalize(it) == normalize(item) } }
         if (call.name == "add_to_list") {
-            for (item in absent) store.add("list", item, list = name)
+            for (item in absent) store.add("list", Saved(0, item, list = name))
             val already = if (present.isEmpty()) "" else "Already on the list: ${present.joinToString()}. "
             return ToolResult.Success(already + contents(before + absent))
         }

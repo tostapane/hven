@@ -20,7 +20,7 @@ object ClockTools {
         return PhoneIntent(intent, "Timer: ${durationText(total)}")
     }
 
-    // Null if hour or minute is out of range. Android rings at the next time the clock shows hh:mm.
+    // Null if hour or minute is out of range. Rings at the next time the clock shows hh:mm, or on the given weekdays.
     fun alarm(args: JsonObject): PhoneIntent? {
         val hour = args["hour"]?.jsonPrimitive?.intOrNull ?: return null
         val minute = args["minute"]?.jsonPrimitive?.intOrNull ?: return null
@@ -29,7 +29,10 @@ object ClockTools {
             .putExtra(AlarmClock.EXTRA_HOUR, hour)
             .putExtra(AlarmClock.EXTRA_MINUTES, minute)
             .putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-        return PhoneIntent(intent, "Alarm: ${LocalTime.of(hour, minute)}")
+        val days = weekdays(args).orEmpty()
+        // Android counts the days from Sunday = 1.
+        if (days.isNotEmpty()) intent.putIntegerArrayListExtra(AlarmClock.EXTRA_DAYS, ArrayList(days.map { it.value % 7 + 1 }))
+        return PhoneIntent(intent, "Alarm: ${LocalTime.of(hour, minute)}" + if (days.isEmpty()) "" else " ${repeatText(days)}")
     }
 
     // e.g. "1 h 30 min", "10 min", "45 s".

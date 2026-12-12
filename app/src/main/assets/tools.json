@@ -8,7 +8,8 @@
   {
     "name": "set_alarm",
     "description": "Set an alarm that rings at a time of day.",
-    "parameters": {"type": "object", "properties": {"hour": {"type": "integer", "description": "0-23"}, "minute": {"type": "integer", "description": "0-59"}}, "required": ["hour", "minute"]},
+    "parameters": {"type": "object", "properties": {"hour": {"type": "integer", "description": "0-23"}, "minute": {"type": "integer", "description": "0-59"},
+      "days": {"type": "array", "items": {"type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]}, "description": "Repeat on these days. Omit to ring once"}}, "required": ["hour", "minute"]},
     "hven": {"kind": "action", "formats": {"hour": "clock", "minute": "clock"}}
   },
   {
@@ -101,9 +102,23 @@
       "text": {"type": "string"},
       "date": {"type": "string", "format": "date"},
       "time": {"type": "string", "format": "time", "description": "HH:MM, 24-hour"},
-      "in_minutes": {"type": "integer", "description": "Instead of date and time"}
+      "in_minutes": {"type": "integer", "description": "Instead of date and time"},
+      "days": {"type": "array", "items": {"type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]}, "description": "Repeat on these days at that time. The date is then optional"}
     }, "required": ["text"]},
     "hven": {"kind": "action", "permissions": ["android.permission.POST_NOTIFICATIONS"]}
+  },
+  {
+    "name": "edit_reminder",
+    "description": "Change a reminder by id after confirmation. Use find_reminders first. Values you omit stay the same. Changes apply to every repeat.",
+    "parameters": {"type": "object", "properties": {
+      "id": {"type": "integer"},
+      "text": {"type": "string"},
+      "date": {"type": "string", "format": "date"},
+      "time": {"type": "string", "format": "time", "description": "HH:MM, 24-hour"},
+      "in_minutes": {"type": "integer", "description": "Instead of date and time"},
+      "days": {"type": "array", "items": {"type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]}, "description": "New days to repeat on. [] stops repeating"}
+    }, "required": ["id"]},
+    "hven": {"kind": "action", "confirm": true, "formats": {"id": "id"}, "allowEmpty": ["days"], "permissions": ["android.permission.POST_NOTIFICATIONS"]}
   },
   {
     "name": "find_reminders",
@@ -128,6 +143,16 @@
     "description": "List saved notes with ids. A query keeps those with all its words.",
     "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": []},
     "hven": {"kind": "read"}
+  },
+  {
+    "name": "edit_note",
+    "description": "Change a note by id after confirmation. Use find_notes first. Give either text or append.",
+    "parameters": {"type": "object", "properties": {
+      "id": {"type": "integer"},
+      "text": {"type": "string", "description": "Replaces the whole note", "maxLength": 500},
+      "append": {"type": "string", "description": "Added to the end of the note", "maxLength": 500}
+    }, "required": ["id"]},
+    "hven": {"kind": "action", "confirm": true, "formats": {"id": "id"}}
   },
   {
     "name": "delete_notes",

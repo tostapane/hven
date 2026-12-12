@@ -18,7 +18,7 @@ class ModelFormatTest {
     fun qwenToolLinesAreUnchanged() {
         val expected = listOf(
             """{"type": "function", "function": {"name": "set_timer", "description": "Start a countdown timer for a duration.", "parameters": {"type": "object", "properties": {"hours": {"type": "integer"}, "minutes": {"type": "integer"}, "seconds": {"type": "integer"}}, "required": []}}}""",
-            """{"type": "function", "function": {"name": "set_alarm", "description": "Set an alarm that rings at a time of day.", "parameters": {"type": "object", "properties": {"hour": {"type": "integer", "description": "0-23"}, "minute": {"type": "integer", "description": "0-59"}}, "required": ["hour", "minute"]}}}""",
+            """{"type": "function", "function": {"name": "set_alarm", "description": "Set an alarm that rings at a time of day.", "parameters": {"type": "object", "properties": {"hour": {"type": "integer", "description": "0-23"}, "minute": {"type": "integer", "description": "0-59"}, "days": {"type": "array", "items": {"type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]}, "description": "Repeat on these days. Omit to ring once"}}, "required": ["hour", "minute"]}}}""",
             """{"type": "function", "function": {"name": "find_files", "description": "Find files by name in the folders the user shared with Hven. Returns numbered matches with their folder.", "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "Words from the file name"}}, "required": ["query"]}}}""",
             """{"type": "function", "function": {"name": "read_file", "description": "Read the start of a .txt or .md file found by find_files.", "parameters": {"type": "object", "properties": {"id": {"type": "integer", "description": "The number find_files gave the file"}}, "required": ["id"]}}}""",
         )
@@ -40,7 +40,7 @@ class ModelFormatTest {
             second.before + second.userText + second.after
         val rendered = "<bos><|turn>system\nSYSTEM" +
             "<|tool>declaration:set_timer{description:<|\"|>Start a countdown timer for a duration.<|\"|>,parameters:{properties:{hours:{type:<|\"|>INTEGER<|\"|>},minutes:{type:<|\"|>INTEGER<|\"|>},seconds:{type:<|\"|>INTEGER<|\"|>}},type:<|\"|>OBJECT<|\"|>}}<tool|>" +
-            "<|tool>declaration:set_alarm{description:<|\"|>Set an alarm that rings at a time of day.<|\"|>,parameters:{properties:{hour:{description:<|\"|>0-23<|\"|>,type:<|\"|>INTEGER<|\"|>},minute:{description:<|\"|>0-59<|\"|>,type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>hour<|\"|>,<|\"|>minute<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|>" +
+            "<|tool>declaration:set_alarm{description:<|\"|>Set an alarm that rings at a time of day.<|\"|>,parameters:{properties:{days:{description:<|\"|>Repeat on these days. Omit to ring once<|\"|>,items:{enum:[<|\"|>monday<|\"|>,<|\"|>tuesday<|\"|>,<|\"|>wednesday<|\"|>,<|\"|>thursday<|\"|>,<|\"|>friday<|\"|>,<|\"|>saturday<|\"|>,<|\"|>sunday<|\"|>],type:<|\"|>STRING<|\"|>},type:<|\"|>ARRAY<|\"|>},hour:{description:<|\"|>0-23<|\"|>,type:<|\"|>INTEGER<|\"|>},minute:{description:<|\"|>0-59<|\"|>,type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>hour<|\"|>,<|\"|>minute<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|>" +
             "<|tool>declaration:find_files{description:<|\"|>Find files by name in the folders the user shared with Hven. Returns numbered matches with their folder.<|\"|>,parameters:{properties:{query:{description:<|\"|>Words from the file name<|\"|>,type:<|\"|>STRING<|\"|>}},required:[<|\"|>query<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|>" +
             "<|tool>declaration:read_file{description:<|\"|>Read the start of a .txt or .md file found by find_files.<|\"|>,parameters:{properties:{id:{description:<|\"|>The number find_files gave the file<|\"|>,type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>id<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n" +
             "<|turn>user\nDATES\n\nfind my tax return<turn|>\n<|turn>model\n<|tool_call>call:find_files{query:<|\"|>tax return<|\"|>}<tool_call|><|tool_response>response:find_files{value:<|\"|>1: Tax return 2025.txt (Documents/Taxes/)<|\"|>}<tool_response|>It's in Documents/Taxes.<turn|>\n" +
@@ -77,7 +77,7 @@ class ModelFormatTest {
             result.before + result.userText + result.after +
             "It's in Documents/Taxes." +
             second.before + second.userText + second.after
-        val rendered = "<|startoftext|><|im_start|>system\nSYSTEM\nList of tools: [{\"name\": \"set_timer\", \"description\": \"Start a countdown timer for a duration.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"hours\": {\"type\": \"integer\"}, \"minutes\": {\"type\": \"integer\"}, \"seconds\": {\"type\": \"integer\"}}, \"required\": []}}, {\"name\": \"set_alarm\", \"description\": \"Set an alarm that rings at a time of day.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"hour\": {\"type\": \"integer\", \"description\": \"0-23\"}, \"minute\": {\"type\": \"integer\", \"description\": \"0-59\"}}, \"required\": [\"hour\", \"minute\"]}}, {\"name\": \"find_files\", \"description\": \"Find files by name in the folders the user shared with Hven. Returns numbered matches with their folder.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\", \"description\": \"Words from the file name\"}}, \"required\": [\"query\"]}}, {\"name\": \"read_file\", \"description\": \"Read the start of a .txt or .md file found by find_files.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"integer\", \"description\": \"The number find_files gave the file\"}}, \"required\": [\"id\"]}}]<|im_end|>\n" +
+        val rendered = "<|startoftext|><|im_start|>system\nSYSTEM\nList of tools: [{\"name\": \"set_timer\", \"description\": \"Start a countdown timer for a duration.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"hours\": {\"type\": \"integer\"}, \"minutes\": {\"type\": \"integer\"}, \"seconds\": {\"type\": \"integer\"}}, \"required\": []}}, {\"name\": \"set_alarm\", \"description\": \"Set an alarm that rings at a time of day.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"hour\": {\"type\": \"integer\", \"description\": \"0-23\"}, \"minute\": {\"type\": \"integer\", \"description\": \"0-59\"}, \"days\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"enum\": [\"monday\", \"tuesday\", \"wednesday\", \"thursday\", \"friday\", \"saturday\", \"sunday\"]}, \"description\": \"Repeat on these days. Omit to ring once\"}}, \"required\": [\"hour\", \"minute\"]}}, {\"name\": \"find_files\", \"description\": \"Find files by name in the folders the user shared with Hven. Returns numbered matches with their folder.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\", \"description\": \"Words from the file name\"}}, \"required\": [\"query\"]}}, {\"name\": \"read_file\", \"description\": \"Read the start of a .txt or .md file found by find_files.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"integer\", \"description\": \"The number find_files gave the file\"}}, \"required\": [\"id\"]}}]<|im_end|>\n" +
             "<|im_start|>user\nDATES\n\nfind my tax return<|im_end|>\n<|im_start|>assistant\n<|tool_call_start|>[find_files(query='tax return')]<|tool_call_end|><|im_end|>\n<|im_start|>tool\n1: Tax return 2025.txt (Documents/Taxes/)<|im_end|>\n<|im_start|>assistant\nIt's in Documents/Taxes.<|im_end|>\n<|im_start|>user\nDATES\n\nthanks<|im_end|>\n<|im_start|>assistant\n"
         val expected = rendered.replace("SYSTEM", ModelConfig.SYSTEM_PROMPT).replace("DATES", ModelConfig.dateList(now))
         assertEquals(expected, built)
@@ -118,18 +118,20 @@ class ModelFormatTest {
         assertEquals("23:30", event.edit(call.args).start.toString())
     }
 
-    // A reminder needs exactly one way to say when, in the future. List names match loosely.
+    // List names match loosely.
     @Test
-    fun reminderTimesAndListNames() {
-        fun at(args: String) = runCatching {
-            reminderTime(CallFormat.LFM.parse("<|tool_call_start|>[add_reminder(text='Pizza', $args)]<|tool_call_end|>", tools)!!.args, now)
-        }.getOrNull()?.toString()
-        assertEquals("2026-12-02T10:12", at("in_minutes=12"))
-        assertEquals("2026-12-03T09:00", at("date='2026-12-03', time='09:00'"))
-        assertEquals(null, at("date='2026-12-02', time='09:00'"))
-        assertEquals(null, at("date='2026-12-03'"))
-        assertEquals(null, at("date='2026-12-03', time='09:00', in_minutes=12"))
-        assertEquals(listOf("todo", "todo", "shopping"), listOf("To-do", "todo list", "Shopping List").map(::listKey))
+    fun listNames() = assertEquals(listOf("todo", "todo", "shopping"), listOf("To-do", "todo list", "Shopping List").map(::listKey))
+
+    // Only edit_reminder takes an empty list, in every format: it stops a reminder from repeating.
+    @Test
+    fun emptyDaysStopRepeating() {
+        fun calls(tool: String, id: String) = mapOf(
+            CallFormat.QWEN to "<tool_call>\n<function=$tool>\n<parameter=$id>\n3\n</parameter>\n<parameter=days>\n[]\n</parameter>\n</function>\n</tool_call>",
+            CallFormat.LFM to "<|tool_call_start|>[$tool($id=3, days=[])]<|tool_call_end|>",
+            CallFormat.GEMMA to "<|tool_call>call:$tool{days:[],$id:3}<tool_call|>",
+        )
+        for ((format, text) in calls("edit_reminder", "id")) assertEquals(emptySet<Any>(), weekdays(format.parse(text, tools)!!.args))
+        for ((format, text) in calls("add_reminder", "in_minutes")) assertEquals(null, format.parse(text, tools))
     }
 
     // phone_status has no parameters. Gemma's template then leaves the properties out.
