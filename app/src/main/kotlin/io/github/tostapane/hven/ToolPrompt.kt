@@ -2,6 +2,8 @@
 // repeat a permission request or execute the same confirmation twice.
 package io.github.tostapane.hven
 
+import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -51,7 +53,9 @@ fun ToolDialog(prompt: ToolPrompt) {
             dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
         )
         is ToolResult.NeedsPermission -> {
-            var settings by rememberSaveable { mutableStateOf(false) }
+            // Notification access has no Android prompt: explain it and go straight to its settings page.
+            val notifications = Manifest.permission.BIND_NOTIFICATION_LISTENER_SERVICE in request.permissions
+            var settings by rememberSaveable { mutableStateOf(notifications && !prompt.launched) }
             val openSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
                 prompt.answer.complete(true)
             }
@@ -63,18 +67,26 @@ fun ToolDialog(prompt: ToolPrompt) {
             LaunchedEffect(prompt) {
                 if (!prompt.launched) {
                     prompt.launched = true
-                    permission.launch(request.permissions.toTypedArray())
+                    if (!notifications) permission.launch(request.permissions.toTypedArray())
                 }
             }
             if (settings) AlertDialog(
                 onDismissRequest = cancel,
-                title = { Text("Permission unavailable") },
-                text = { Text("You can grant access in Hven’s app settings.") },
+                title = { Text(if (notifications) "Let Hven read notifications?" else "Permission unavailable") },
+                text = {
+                    Text(if (notifications) "Turn on Hven on the next screen. It reads notifications only when you ask, on this phone, and doesn't store them."
+                        else "You can grant access in Hven’s app settings.")
+                },
                 confirmButton = {
                     TextButton(onClick = {
                         settings = false
-                        openSettings.launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.parse("package:${activity.packageName}")))
+                        val page = if (notifications) Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                            else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))
+                        try {
+                            openSettings.launch(page)
+                        } catch (e: ActivityNotFoundException) {
+                            cancel()
+                        }
                     }) { Text("Settings") }
                 },
                 dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },

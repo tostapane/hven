@@ -223,10 +223,37 @@
     "hven": {"kind": "action"}
   },
   {
+    "name": "media_control",
+    "description": "Control the music or video that is playing.",
+    "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["play", "pause", "next", "previous"]}}, "required": ["action"]},
+    "hven": {"kind": "action"}
+  },
+  {
+    "name": "volume",
+    "description": "Change the media volume: one step up or down, or to a level.",
+    "parameters": {"type": "object", "properties": {
+      "direction": {"type": "string", "enum": ["up", "down"]},
+      "percent": {"type": "integer", "description": "0-100"}
+    }, "required": []},
+    "hven": {"kind": "action", "requireOne": true}
+  },
+  {
+    "name": "play_music",
+    "description": "Play music matching a search: artist, song, album or genre.",
+    "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+    "hven": {"kind": "action"}
+  },
+  {
     "name": "web_search",
     "description": "Open the browser with a web search, for what needs the internet: weather, news, prices, opening hours.",
     "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
     "hven": {"kind": "action"}
+  },
+  {
+    "name": "read_notifications",
+    "description": "Read the phone's recent notifications; with an app, only that app's.",
+    "parameters": {"type": "object", "properties": {"app": {"type": "string"}}, "required": []},
+    "hven": {"kind": "read", "permissions": ["android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"]}
   },
   {
     "name": "find_files",

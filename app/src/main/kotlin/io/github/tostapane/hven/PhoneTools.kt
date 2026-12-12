@@ -9,17 +9,13 @@ import android.content.Intent
 import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
-import android.media.AudioManager
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Environment
 import android.os.StatFs
 import android.provider.Settings
 
-private const val TEST_STATUS =
-    "Battery 80%, not charging. Wi-Fi on. Bluetooth off. Do not disturb off. Media volume 50%. Free storage 23 GB."
-
-class PhoneTools(private val context: Context) {
+class PhoneTools(private val context: Context, private val media: MediaTools) {
     private val panels = mapOf(
         "wifi" to Settings.ACTION_WIFI_SETTINGS,
         "bluetooth" to Settings.ACTION_BLUETOOTH_SETTINGS,
@@ -34,8 +30,11 @@ class PhoneTools(private val context: Context) {
     fun settings(panel: String) = PhoneIntent(Intent(panels.getValue(panel)), "Opening the $panel settings. The user makes the change there.")
 
     // Each reading is taken on its own: one that fails is "unknown" and the others still show.
+    // In tests they are fixed, except the volume, which the volume tool can change.
     fun status(preview: Boolean): ToolResult.Finished {
-        if (preview) return ToolResult.Success(TEST_STATUS)
+        val volume = read { "${media.percent(preview)}%" }
+        if (preview) return ToolResult.Success("Battery 80%, not charging. Wi-Fi on. Bluetooth off. Do not disturb off. " +
+            "Media volume $volume. Free storage 23 GB.")
         val battery = context.getSystemService(BatteryManager::class.java)
         val level = read { battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }?.let { "$it%" } }
         val charging = runCatching { if (battery.isCharging) "charging" else "not charging" }.getOrDefault("charging unknown")
@@ -47,10 +46,6 @@ class PhoneTools(private val context: Context) {
                 NotificationManager.INTERRUPTION_FILTER_ALL -> "off"
                 else -> "on"
             }
-        }
-        val volume = read {
-            val audio = context.getSystemService(AudioManager::class.java)
-            "${audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}%"
         }
         val storage = read { "${StatFs(Environment.getDataDirectory().path).availableBytes / 1_000_000_000} GB" }
         return ToolResult.Success("Battery $level, $charging. Wi-Fi $wifi. Bluetooth $bluetooth. Do not disturb $dnd. " +

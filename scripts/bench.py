@@ -30,7 +30,8 @@ MODELS = {"qwen": "Qwen3.5-2B-Q4_K_M.gguf", "gemma": "gemma-4-E2B_q4_0-it.gguf",
           "lfm-iq3": "LFM2.5-8B-A1B-UD-IQ3_XXS.gguf", "lfm-q3": "LFM2.5-8B-A1B-UD-Q3_K_M.gguf"}
 KNOBS = {"prompt_threads": "pt", "generation_threads": "gt", "prefetch_threads": "pf",
          "prompt_chunk": "chunk", "warm_mb": "warm", "random_access": "random",
-         "pause": "pause", "bench_counters": "counters", "repack_non_experts": "repack"}
+         "pause": "pause", "bench_counters": "counters", "repack_non_experts": "repack",
+         "max_reply_tokens": "max"}
 
 
 # Stops active device work when the operator's wall-clock budget expires.

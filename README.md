@@ -3,7 +3,7 @@
 Hven is a private Android assistant. It runs a small language model on your phone, without a cloud service,
 an account or Google services. The goal is to make everyday actions fast and reliable on ordinary phones.
 
-**Early development.** The app streams replies and can use 33 tools for timers, alarms, calendar events, contacts, communication, reminders, notes, lists, calculations, phone status, settings, apps, maps, web searches and files. You still need to install a model manually.
+**Early development.** The app streams replies and can use 37 tools for timers, alarms, calendar events, contacts, communication, reminders, notes, lists, notifications, calculations, phone status, settings, music, volume, apps, maps, web searches and files. You still need to install a model manually.
 The models can pick the wrong action or values. Check the result in the app that opens.
 
 ## What works
@@ -27,6 +27,10 @@ The models can pick the wrong action or values. Check the result in the app that
   DuckDuckGo. Hven itself stays offline and can't see the results.
 - Hven can report the battery, Wi-Fi, Bluetooth, do not disturb, volume and free storage, and switch the flashlight.
   For Wi-Fi, Bluetooth and other settings it opens the right page and you make the change.
+- Hven can play, pause and skip in the current media player, change the media volume and ask a music app to play a search.
+  It can't see whether the player reacted.
+- Hven can read your current notifications if you turn on notification access in Android's settings. It connects only
+  when you ask, then disconnects, and doesn't store them. After reading them it takes no action until your next message.
 - Use **Folders** to share folders through Android's picker. Hven keeps read-only access across restarts.
   Search returns up to five matches. Hven can read the first 2,000 characters of a `.txt` or `.md` file,
   and open any found file in the app that shows it.
@@ -62,8 +66,9 @@ The debug build also supports Qwen3.5-2B, Gemma 4 E2B and other LFM configuratio
 [ModelConfig.kt](app/src/main/kotlin/io/github/tostapane/hven/ModelConfig.kt) lists the model keys.
 The release model is still open.
 
-**Debug privacy.** The debug build saves messages, replies and tool results in `test-answers.jsonl` in that
-directory for phone tests. Use test data. Starting a new chat leaves the log on disk.
+**Debug privacy.** The debug build saves test messages sent through adb, their replies and tool results in
+`test-answers.jsonl` in that directory. Chats you type are not saved, and a test message after one
+starts a new chat. Use test data. Starting a new chat leaves the log on disk.
 The benchmark scripts use local case files and fixtures that are excluded from the repository.
 
 ## License

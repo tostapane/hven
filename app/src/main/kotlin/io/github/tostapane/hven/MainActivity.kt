@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
             ModelConfig.prefetchThreads = intent.getIntExtra("prefetch_threads", ModelConfig.prefetchThreads)
             ModelConfig.warmMb = intent.getIntExtra("warm_mb", ModelConfig.warmMb)
             ModelConfig.promptChunk = intent.getIntExtra("prompt_chunk", ModelConfig.promptChunk)
+            ModelConfig.maxReplyTokens = intent.getIntExtra("max_reply_tokens", ModelConfig.maxReplyTokens)
             ModelConfig.randomAccess = intent.getBooleanExtra("random_access", ModelConfig.randomAccess)
             ModelConfig.pin = intent.getBooleanExtra("pin", ModelConfig.pin)
             ModelConfig.repackNonExperts = intent.getBooleanExtra("repack_non_experts", false)

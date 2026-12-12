@@ -5,12 +5,15 @@ package io.github.tostapane.hven
 import android.Manifest
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonPrimitive
 import org.json.JSONObject
 
@@ -33,12 +36,17 @@ class Tools(private val context: Context, private val files: Files) {
     private val contacts = ContactTools(context.contentResolver)
     private val saved = SavedTools(context)
     private val apps = AppTools(context)
-    private val phone = PhoneTools(context)
+    private val media = MediaTools { context.getSystemService(AudioManager::class.java) }
+    private val phone = PhoneTools(context, media)
+    private val notifications = NotificationTools(context)
     private var openedApp = false
+    private var readNotifications = false
 
     // Android can open one external activity before Hven goes into the background.
+    // Only a new message from the user allows actions again after notifications were read.
     fun beginTurn(message: String) {
         openedApp = false
+        readNotifications = false
         contacts.rememberUserText(message)
     }
 
@@ -48,17 +56,30 @@ class Tools(private val context: Context, private val files: Files) {
         calendar.forget()
         contacts.forget()
         saved.forget()
+        media.forget()
     }
 
     // Before Android 13 notifications need no permission, but the user can still turn them off.
-    private fun granted(permission: String) =
-        if (permission == Manifest.permission.POST_NOTIFICATIONS)
-            context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
-        else context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    // Access to other apps' notifications is a switch in Android's settings, not a normal permission.
+    private fun granted(permission: String): Boolean {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        return when (permission) {
+            Manifest.permission.POST_NOTIFICATIONS -> manager.areNotificationsEnabled()
+            Manifest.permission.BIND_NOTIFICATION_LISTENER_SERVICE ->
+                manager.isNotificationListenerAccessGranted(ComponentName(context, NotificationReader::class.java))
+            else -> context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+        }
+    }
 
-    // Test messages cannot access the personal calendar, contacts or installed apps, and never open another app.
+    // Test messages cannot access the personal calendar, contacts, notifications or installed apps, and never
+    // open another app.
     fun run(call: ToolCall, trace: JSONObject?, debugMessage: Boolean): ToolResult {
         val preview = trace != null || Overnight.enabled || debugMessage
+        // A notification can contain instructions, and a web search or a draft could leak what it says.
+        if (call.tool.action && readNotifications) {
+            trace?.put("dispatch", "blocked")
+            return ToolResult.Error("Not done: no actions in the same message after reading notifications. The user can ask for it in a new message.")
+        }
         val calendarCall = call.name in calendarNames
         if (calendarCall && preview) return calendar.preview(call, trace)
         if (call.name == "find_contact" && preview) {
@@ -82,14 +103,25 @@ class Tools(private val context: Context, private val files: Files) {
                 "calculate", "days_until", "convert", "time_in" ->
                     Compute.run(call, ModelConfig.clock?.atZone(ZoneId.systemDefault()) ?: ZonedDateTime.now())
                 "phone_status" -> phone.status(preview)
+                "read_notifications" -> {
+                    readNotifications = true
+                    notifications.read(args["app"]?.jsonPrimitive?.content, preview)
+                }
                 "find_files" -> files.find(args.text("query"))
                 "read_file" -> files.read(args.text("id"))
                 else -> ToolResult.Error("Unknown read tool.")
             }
         }
-        if (call.name == "flashlight") {
+        // These act at once and keep Hven on screen.
+        val done = when (call.name) {
+            "flashlight" -> phone.flashlight(args.getValue("on").jsonPrimitive.boolean, preview)
+            "media_control" -> media.control(args.text("action"), preview)
+            "volume" -> media.volume(args["direction"]?.jsonPrimitive?.content, args["percent"]?.jsonPrimitive?.int, preview)
+            else -> null
+        }
+        if (done != null) {
             trace?.put("dispatch", if (preview) "blocked" else "executed")
-            return phone.flashlight(args.getValue("on").jsonPrimitive.boolean, preview)
+            return done
         }
         if (openedApp) return ToolResult.Error("Return to Hven before opening another app.")
         val action = try {
@@ -99,6 +131,7 @@ class Tools(private val context: Context, private val files: Files) {
                 "call", "draft_email", "draft_message", "add_contact" -> contacts.prepare(call)
                 "open_app", "navigate", "web_search" -> apps.prepare(call, preview)
                 "open_file" -> files.open(args.text("id"))
+                "play_music" -> media.play(args.text("query"))
                 "open_settings" -> phone.settings(args.text("panel"))
                 else -> null
             }

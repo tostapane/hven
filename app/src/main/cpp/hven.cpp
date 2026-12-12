@@ -599,7 +599,7 @@ extern "C" JNIEXPORT jint JNICALL
 Java_io_github_tostapane_hven_LlamaEngine_generate(JNIEnv *env, jobject /* this */, jlong handle,
                                                    jbyteArray before, jbyteArray user_text,
                                                    jbyteArray after, jint fixed_prompt, jint fixed_output,
-                                                   jboolean counters, jobject listener) {
+                                                   jint max_output, jboolean counters, jobject listener) {
     auto *engine = reinterpret_cast<Engine *>(handle);
     pin_threads(engine);
     engine->stop_requested = false;
@@ -649,6 +649,7 @@ Java_io_github_tostapane_hven_LlamaEngine_generate(JNIEnv *env, jobject /* this 
     const llama_token *next = prompt_tokens.data();
     int n_next = n_prompt;
     llama_token token;
+    bool limited = false;
 
     while (!engine->stop_requested) {
         used = llama_memory_seq_pos_max(memory, 0) + 1;
@@ -675,6 +676,11 @@ Java_io_github_tostapane_hven_LlamaEngine_generate(JNIEnv *env, jobject /* this 
         }
         if (llama_vocab_is_eog(vocab, token)) {
             trace.end_tokens++;
+            break;
+        }
+        // A fixed probe has its own length.
+        if (!fixed && max_output > 0 && trace.output_tokens == max_output) {
+            limited = true;
             break;
         }
         trace.output_tokens++;
@@ -710,7 +716,7 @@ Java_io_github_tostapane_hven_LlamaEngine_generate(JNIEnv *env, jobject /* this 
         n_next = 1;
     }
     warm(engine->prefetcher);
-    return 0;
+    return limited ? 3 : 0;
 }
 
 // Actual sizes/threads of the loaded engine, plus the number of GGUF ranges advised for random access.

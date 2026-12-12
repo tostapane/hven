@@ -48,6 +48,20 @@
             </intent-filter>
         </activity>
 
+        <!-- read_notifications: the user grants access in Android's settings. autobind=false: Android 14+ connects
+             it only when Hven asks. Before 14 Android may connect it, and it disconnects at once. -->
+        <service
+            android:name=".NotificationReader"
+            android:exported="false"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.notification.default_autobind_listenerservice"
+                android:value="false" />
+        </service>
+
         <!-- Runs when a reminder is due, and whenever the alarm must be set again. -->
         <receiver android:name=".ReminderReceiver" android:exported="false">
             <intent-filter>

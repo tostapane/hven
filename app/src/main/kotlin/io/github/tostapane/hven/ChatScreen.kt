@@ -70,6 +70,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var firstWordSeconds = 0.0
     @Volatile private var stopped = false
     private var isFirstTurn = true
+    private var testChat = false
     private val files = Files(app)
     private val tools = Tools(app, files)
     private val catalog = app.assets.open("tools.json").bufferedReader().use { Tool.load(it.readText()) }
@@ -81,7 +82,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val model = ModelConfig.current
     private val repackNonExperts = ModelConfig.repackNonExperts && model.fileName == Lfm25.Q4_FILE_NAME
     private val modelFile = File(app.getExternalFilesDir(null), model.fileName)
-    // Debug builds only: every finished message goes to test-answers.jsonl, the setup to test-setup.json,
+    // Debug builds only: every finished test message goes to test-answers.jsonl, the setup to test-setup.json,
     // for scripts/phone.py and scripts/speed_test.py.
     private val testDir = if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
         app.getExternalFilesDir(null) else null
@@ -169,8 +170,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun send(text: String) = send(text, request = null, restorePrefix = false)
 
     // Runs a regular message or one instrumented debug request on the same loaded engine.
+    // The user's messages and test messages never share a chat: test replies are logged and could repeat personal data.
     private fun send(text: String, request: BenchRequest?, restorePrefix: Boolean, debugMessage: Boolean = false) {
         if (!ready || generating || text.isBlank()) return
+        val test = request != null || debugMessage
+        if (test != testChat && messages.isNotEmpty()) newChat()
+        testChat = test
         messages += Message(fromUser = true, text = text)
         messages += Message(fromUser = false, text = "")
         generating = true
@@ -221,6 +226,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     turn.after.toByteArray(),
                     fixed?.promptTokens ?: 0,
                     fixed?.outputTokens ?: 0,
+                    ModelConfig.maxReplyTokens,
                     fixed != null && Overnight.counters,
                 ) { bytes ->
                     // What the user waits for: from tapping Send to the first piece of the answer.
@@ -253,6 +259,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val tool = if (overnight) JSONObject().put("name", call.name).put("args", JSONObject(call.args.toString()))
                     .put("dispatch", "skipped").also { toolCalls.put(it) } else null
+                // Only a finished reply can call a tool: a cut one may lack part of what the user asked.
                 if (result != LlamaEngine.DONE || stopped) break
                 if (calls == MAX_TOOL_CALLS) {
                     show("\n\nNot run: more than $MAX_TOOL_CALLS tool calls for one message.")
@@ -274,15 +281,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 stopped -> "stopped"
                 result == LlamaEngine.DONE -> "done"
                 result == LlamaEngine.CONTEXT_FULL -> "context_full"
+                result == LlamaEngine.TOKEN_LIMIT -> "token_limit"
                 else -> "error"
             }
             status = when (resultName) {
                 "context_full" -> "The chat is full: start a new one."
+                "token_limit" -> "The reply was too long, so Hven stopped it."
                 "done", "stopped" -> ""
                 else -> "Something went wrong while generating."
             }
             if (!overnight) Log.i("hven", statsLine())
-            testLog?.let { log ->
+            // Chats the user types are never saved: they can contain personal data.
+            testLog?.takeIf { test }?.let { log ->
                 val record = JSONObject()
                     .put("message", text)
                     .put("outputs", outputs)
@@ -433,6 +443,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         .put("warm_mb", ModelConfig.warmMb)
         .put("prompt_chunk", ModelConfig.promptChunk)
         .put("random_access", ModelConfig.randomAccess)
+        .put("max_reply_tokens", ModelConfig.maxReplyTokens)
         .put("pin", ModelConfig.pin)
         .put("banned_tokens", JSONArray(model.bannedTokens))
         .put("temperature", model.temperature.toDouble())

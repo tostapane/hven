@@ -12,6 +12,7 @@ object LlamaEngine {
     const val DONE = 0
     const val CONTEXT_FULL = 1
     const val ERROR = 2
+    const val TOKEN_LIMIT = 3
 
     init {
         System.loadLibrary("hven")
@@ -45,8 +46,9 @@ object LlamaEngine {
     ): Long
 
     // Feeds before + userText + after, then blocks until the answer is complete, stop() is called,
-    // or the context is full. Control markers like <|im_start|> only count in before and after:
-    // in userText they're plain text. Returns DONE, CONTEXT_FULL or ERROR.
+    // the context is full, or the model wants more than maxOutput tokens (0 = no limit; fixed probes ignore it).
+    // Control markers like <|im_start|> only count in before and after: in userText they're plain text.
+    // Returns DONE, CONTEXT_FULL, ERROR or TOKEN_LIMIT.
     external fun generate(
         handle: Long,
         before: ByteArray,
@@ -54,6 +56,7 @@ object LlamaEngine {
         after: ByteArray,
         fixedPrompt: Int = 0,
         fixedOutput: Int = 0,
+        maxOutput: Int = 0,
         counters: Boolean = false,
         listener: PieceListener,
     ): Int

@@ -274,6 +274,7 @@ def main(cases="bench/speed.jsonl"):
     parser.add_argument("--warm-mb", type=int, help="MB of experts read back after each answer (app default: 0)")
     parser.add_argument("--pause", type=int, default=0, help="seconds to wait before each message, like a person typing")
     parser.add_argument("--prompt-chunk", type=int, help="prompt tokens computed together (app default: 512)")
+    parser.add_argument("--max-reply-tokens", type=int, help="longest model step in tokens, 0 = no limit (app default: 1536)")
     parser.add_argument("--random-access", action="store_true", help="tell Android the model file is read in random order")
     parser.add_argument("--no-pin", action="store_true", help="let Android place the model's threads (app default: pinned)")
     parser.add_argument("--runs", type=int, default=1, help="how many times to run every case")
@@ -292,6 +293,7 @@ def main(cases="bench/speed.jsonl"):
                      [("prompt_threads", args.prompt_threads), ("generation_threads", args.generation_threads),
                       ("prompt_chunk", args.prompt_chunk), ("warm_mb", args.warm_mb)] if value is not None)
     extras += f" --ei prefetch_threads {args.prefetch_threads}" if args.prefetch_threads is not None else ""
+    extras += f" --ei max_reply_tokens {args.max_reply_tokens}" if args.max_reply_tokens is not None else ""
     extras += " --ez random_access true" if args.random_access else ""
     extras += " --ez pin false" if args.no_pin else ""
     for i in range(args.runs):

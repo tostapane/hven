@@ -58,6 +58,11 @@ interface ModelConfig {
         var promptChunk = 512
         var randomAccess = false
 
+        // The longest one model step can be, thinking included, so a confused model can't write until the chat is full;
+        // 0 = no limit. The longest good one in past benchmarks had 1,213 tokens.
+        // Debug builds take it from adb (--ei max_reply_tokens 2048).
+        var maxReplyTokens = 1536
+
         // -1: random. Debug builds take a fixed one from adb (scripts/speed_test.py), so runs are comparable.
         var seed = -1
         // null: the real time. The benchmark fixes it, so the date list (and the answers) don't change.
