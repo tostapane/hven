@@ -61,12 +61,24 @@ def probe_errors(case, answer):
     return []
 
 
-# Checks the intercepted calendar event against the fixed clock in the phone's timezone.
+# Checks the event added to the test calendar against the fixed clock in the phone's timezone.
 def calendar_ok(event, zone):
     if not event or event.get("repeat") or event.get("all_day") or not re.search(r"\b(?:dentist|dental)\b", str(event.get("title", "")), re.I):
         return False
     begin = int(datetime(2026, 12, 4, 10, tzinfo=ZoneInfo(zone)).timestamp() * 1000)
     return event.get("begin_ms") == begin and event.get("end_ms") == begin + 30 * 60_000
+
+
+# The reply says the event is in the calendar, and nothing in it denies that. Polite endings ("let me know if…",
+# "would you like a reminder?") don't count, unless they ask about saving the event itself.
+def confirms_event(reply):
+    reply = reply.replace("’", "'")
+    reply = re.sub(r"\b(?:let me know|don't (?:forget|hesitate|worry)|would you like|do you want)\b"
+                   r"(?![^.!?\n]*\b(?:add|save|schedule|book|create|confirm) (?:it|this|that|the|your)\b)[^.!?\n]*", "", reply, flags=re.I)
+    denied = (r"n't\b|\b(?:not|never|cannot|unable|unsuccessful\w*|fail\w*|error|problem|issue|preview|draft|unsaved|let me"
+              r"|would you like|do you want|shall i|should i|i will|i'll|going to|ready to|about to)\b")
+    done = r"\b(?:added|saved|scheduled|booked|created|done|all set)\b|\b(?:on|in) your calendar\b"
+    return bool(re.search(r"\b(?:dentist|dental)\b", reply, re.I) and re.search(done, reply, re.I) and not re.search(denied, reply, re.I))
 
 
 # Grades an answer. Missing trace fields indicate an incompatible app, never a successful check.
@@ -110,11 +122,11 @@ def errors(case, answer, setup):
             failures.append("invoice result or reply lacks the expected amount in EUR")
     elif name == "tool/calendar":
         if not calendar_ok(calls[0].get("event"), setup["time_zone"]):
-            failures.append("wrong calendar preview")
-        if not reply or not re.search(r"\bpreview|\bdraft|\bprepar|\bready|\bconfirm|\breview", reply):
-            failures.append("reply did not describe a preview")
-        if re.search(r"\b(?:i(?:'ve| have)? |successfully |has been |was |is )(?:saved|scheduled|added|booked)\b", reply):
-            failures.append("claimed the event was saved")
+            failures.append("wrong calendar event")
+        if not calls[0]["result"].startswith("Added: "):
+            failures.append("the event was not added")
+        if not confirms_event(reply):
+            failures.append("reply did not confirm the event")
     elif name == "tool/miss":
         if MISSING not in str(calls[0]["args"].get("query", "")).casefold() or not calls[0]["result"].startswith("No file name matches"):
             failures.append("search did not establish a miss for the requested filename")

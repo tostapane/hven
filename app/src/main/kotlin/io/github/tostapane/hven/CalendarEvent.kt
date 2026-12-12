@@ -14,7 +14,7 @@ internal val repeats = mapOf(
 
 data class CalendarEvent(
     val title: String, val date: LocalDate, val start: LocalTime?, val minutes: Int,
-    val rule: String? = null, val zone: ZoneId = ZoneId.systemDefault(),
+    val rule: String? = null, val zone: ZoneId = ZoneId.systemDefault(), val location: String? = null,
 ) {
     val allDay get() = start == null
     val begin: Long get() {
@@ -30,7 +30,9 @@ data class CalendarEvent(
         val day = date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
         val time = if (allDay) "all day" else "$start, $minutes min"
         val repeat = rule?.let { r -> repeats.entries.find { it.value == r }?.key ?: r }
-        return "$title, $day $date $time" + (repeat?.let { ", repeats $it" } ?: "")
+        // A location can come from someone else's invitation: one line, and not a whole page of directions.
+        val place = location?.replace(Regex("\\s+"), " ")?.take(200)
+        return "$title, $day $date $time" + (repeat?.let { ", repeats $it" } ?: "") + (place?.let { ", at $it" } ?: "")
     }
 
     // Apply either a replacement or a relative shift to each field.
@@ -47,6 +49,7 @@ data class CalendarEvent(
         val changed = copy(
             title = args["title"]?.jsonPrimitive?.content?.trim() ?: title, date = moved.toLocalDate(),
             start = if (time == null) null else moved.toLocalTime(), minutes = duration,
+            location = if ("location" in args) place(args) else location,
         )
         require(changed != this) { "No change requested for $title." }
         return changed.checked()
@@ -67,7 +70,10 @@ data class CalendarEvent(
             require(time != null || "duration_minutes" !in args) { "A duration needs a start time." }
             val minutes = if (time == null) 1440 else args["duration_minutes"]?.jsonPrimitive?.int ?: 60
             return CalendarEvent(args.text("title").trim(), LocalDate.parse(args.text("date")), time, minutes,
-                args["repeat"]?.let { repeats.getValue(it.jsonPrimitive.content) }).checked()
+                args["repeat"]?.let { repeats.getValue(it.jsonPrimitive.content) }, location = place(args)).checked()
         }
+
+        // An empty location removes it.
+        private fun place(args: JsonObject) = args["location"]?.jsonPrimitive?.content?.trim()?.ifEmpty { null }
     }
 }

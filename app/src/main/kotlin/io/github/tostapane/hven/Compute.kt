@@ -24,7 +24,8 @@ object Compute {
             "calculate" -> args.text("expression").let { "$it = ${show(Expression(it).value(), 6)}" }
             "days_until" -> daysUntil(LocalDate.parse(args.text("date")), now.toLocalDate())
             "convert" -> convert(BigDecimal(args.text("value")), args.text("from_unit"), args.text("to_unit"))
-            else -> timeIn(args.text("place").trim(), args["at"]?.let { LocalTime.parse(it.jsonPrimitive.content) }, now)
+            else -> timeIn(args.text("place").trim(), args["at"]?.let { LocalTime.parse(it.jsonPrimitive.content) },
+                args["from"]?.jsonPrimitive?.content?.trim() ?: HERE, now)
         })
     } catch (e: DateTimeException) {
         ToolResult.Error("Invalid date or time.")
@@ -76,26 +77,38 @@ object Compute {
         return "$given $from = ${show(result, 2)} $to"
     }
 
-    // The time there now, or when the clock here shows `at` today. When the clocks change here, `at` may not exist
-    // (an error) or happen twice (both answers).
-    private fun timeIn(place: String, at: LocalTime?, now: ZonedDateTime): String {
-        val zone = zoneOf(place)
-        if (at == null) return "$place ($zone): ${there(now, zone)}."
-        val local = now.toLocalDate().atTime(at)
-        val offsets = now.zone.rules.getValidOffsets(local)
-        require(offsets.isNotEmpty()) { "$at doesn't exist here today: the clocks go forward." }
+    private const val HERE = "here"
+
+    private fun isHere(place: String) = place.lowercase() == HERE
+
+    private fun zone(place: String, now: ZonedDateTime) = if (isHere(place)) now.zone else zoneOf(place)
+
+    // The time in a place: now, or when the clocks in from (by default here) show at, on today's date there.
+    // When the clocks go back, a time can happen twice: both answers.
+    private fun timeIn(place: String, at: LocalTime?, from: String, now: ZonedDateTime): String {
+        val zone = zone(place, now)
+        if (at == null) {
+            require(isHere(from)) { "Give at, the time in $from." }
+            return "$place ($zone): ${there(now, zone, HERE)}."
+        }
+        val source = zone(from, now)
+        val local = now.withZoneSameInstant(source).toLocalDate().atTime(at)
+        val offsets = source.rules.getValidOffsets(local)
+        val where = if (isHere(from)) HERE else "in $from"
+        require(offsets.isNotEmpty()) { "$at doesn't exist $where today: the clocks go forward." }
+        val date = if (isHere(from)) "$at here today" else "$at in $from on ${day(local.toLocalDate())}"
         return offsets.mapIndexed { i, offset ->
             val time = if (offsets.size == 1) "" else if (i == 0) ", the first time" else ", the second time (the clocks go back)"
-            "$place ($zone): ${there(ZonedDateTime.ofLocal(local, now.zone, offset), zone)}, when it is $at here today$time."
+            "$place ($zone): ${there(ZonedDateTime.ofLocal(local, source, offset), zone, from)}, when it is $date$time."
         }.joinToString("\n")
     }
 
     // "Saturday 2026-12-12 17:30, 17 h ahead of here"
-    private fun there(here: ZonedDateTime, zone: ZoneId): String {
-        val there = here.withZoneSameInstant(zone)
-        val gap = Duration.ofSeconds((there.offset.totalSeconds - here.offset.totalSeconds).toLong())
+    private fun there(time: ZonedDateTime, zone: ZoneId, from: String): String {
+        val there = time.withZoneSameInstant(zone)
+        val gap = Duration.ofSeconds((there.offset.totalSeconds - time.offset.totalSeconds).toLong())
         val size = gap.abs().let { "${it.toHours()} h" + if (it.toMinutes() % 60 == 0L) "" else " ${it.toMinutes() % 60} min" }
-        val difference = if (gap.isZero) "same time as here" else size + if (gap.isNegative) " behind here" else " ahead of here"
+        val difference = if (gap.isZero) "same time as $from" else size + if (gap.isNegative) " behind $from" else " ahead of $from"
         return "${day(there.toLocalDate())} ${there.toLocalTime().truncatedTo(ChronoUnit.MINUTES)}, $difference"
     }
 }

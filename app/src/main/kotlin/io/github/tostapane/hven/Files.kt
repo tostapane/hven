@@ -1,5 +1,5 @@
 // The file tools: find_files searches the folders the user shared by file name, read_file reads
-// the start of a found text file, open_file hands a found file to another app. Folders are shared through Android's folder picker.
+// the start of a found text file, open_file and share_file hand a found file to another app. Folders are shared through Android's folder picker.
 // The file list is kept in memory: built in the background, walked again when a search finds nothing
 // and the list is over a minute old.
 package io.github.tostapane.hven
@@ -19,7 +19,7 @@ import kotlin.math.abs
 
 private const val MAX_RESULTS = 5
 private const val WALK_AGAIN_AFTER_MS = 60_000L // a search that finds nothing walks again if the list is older
-private const val READ_LIMIT = 2000 // characters, about 500 tokens: ~12 s of prompt reading on the M35
+internal const val READ_LIMIT = 2000 // characters, about 500 tokens: ~12 s of prompt reading on the M35
 private val TEXT_EXTENSIONS = setOf("txt", "md")
 
 // Call find() and read() from one thread only (the model thread).
@@ -102,13 +102,27 @@ class Files(private val context: Context) {
 
     // Lets the app that opens the file read this one file only. No type means the file is gone.
     fun open(id: String): PhoneIntent {
-        val entry = requireNotNull(id.toIntOrNull()?.let { found.getOrNull(it - 1) }) { "No file with id $id: search with find_files first." }
+        val entry = entry(id)
         val name = entry.name.original
         val type = runCatching { context.contentResolver.getType(entry.uri) }.getOrNull()
         requireNotNull(type) { "Couldn't find $name: it may have been moved or deleted." }
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(entry.uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        return PhoneIntent(intent, "Opening $name.")
+        return PhoneIntent(intent, "Opening $name.", details = "$name (${entry.folder})")
     }
+
+    // Any file can be shared, whatever its type. Opening it once tells whether it is still there.
+    fun share(id: String): PhoneIntent {
+        val entry = entry(id)
+        val name = entry.name.original
+        val resolver = context.contentResolver
+        val there = runCatching { checkNotNull(resolver.openFileDescriptor(entry.uri, "r")).close() }.isSuccess
+        require(there) { "Couldn't open $name: it may have been moved or deleted, or its folder is no longer shared with Hven." }
+        val type = runCatching { resolver.getType(entry.uri) }.getOrNull() ?: "application/octet-stream"
+        return shareFile(context, name, entry.folder, entry.uri, type)
+    }
+
+    private fun entry(id: String) =
+        requireNotNull(id.toIntOrNull()?.let { found.getOrNull(it - 1) }) { "No file with id $id: search with find_files first." }
 
     // The start of a found .txt or .md file, at most READ_LIMIT characters.
     fun read(id: String?): ToolResult.Finished {

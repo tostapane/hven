@@ -41,7 +41,7 @@ class AppTools(private val context: Context) {
     fun prepare(call: ToolCall, preview: Boolean): PhoneIntent = when (call.name) {
         "open_app" -> {
             val app = chooseApp(call.args.text("name"), if (preview) testApps else installedApps())
-            PhoneIntent(launcherIntent().setClassName(app.packageName, app.activity), "Opening ${app.name}.")
+            PhoneIntent(launcherIntent().setClassName(app.packageName, app.activity), "Opening ${app.name}.", details = app.name)
         }
         "navigate" -> {
             val place = text(call, "destination")

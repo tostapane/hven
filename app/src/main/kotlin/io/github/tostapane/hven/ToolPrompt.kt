@@ -45,13 +45,8 @@ fun ToolDialog(prompt: ToolPrompt) {
             confirmButton = {},
             dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
         )
-        is ToolResult.NeedsConfirmation -> AlertDialog(
-            onDismissRequest = cancel,
-            title = { Text("Confirm action") },
-            text = { Text(request.summary, Modifier.verticalScroll(rememberScrollState())) },
-            confirmButton = { TextButton(onClick = { prompt.answer.complete(true) }) { Text("Confirm") } },
-            dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
-        )
+        is ToolResult.NeedsConfirmation -> ConfirmDialog(request.summary, prompt, cancel)
+        is ToolResult.NeedsApproval -> ConfirmDialog(request.summary, prompt, cancel)
         is ToolResult.NeedsPermission -> {
             // Notification access has no Android prompt: explain it and go straight to its settings page.
             val notifications = Manifest.permission.BIND_NOTIFICATION_LISTENER_SERVICE in request.permissions
@@ -94,3 +89,12 @@ fun ToolDialog(prompt: ToolPrompt) {
         }
     }
 }
+
+@Composable
+private fun ConfirmDialog(summary: String, prompt: ToolPrompt, cancel: () -> Unit) = AlertDialog(
+    onDismissRequest = cancel,
+    title = { Text("Confirm action") },
+    text = { Text(summary, Modifier.verticalScroll(rememberScrollState())) },
+    confirmButton = { TextButton(onClick = { prompt.answer.complete(true) }) { Text("Confirm") } },
+    dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
+)

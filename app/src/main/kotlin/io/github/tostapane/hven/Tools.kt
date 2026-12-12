@@ -17,7 +17,8 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonPrimitive
 import org.json.JSONObject
 
-class PhoneIntent(val intent: Intent, val line: String, val confirmation: String? = null)
+// details: what the approval dialog shows when the call's arguments don't say it all (see approvalText).
+class PhoneIntent(val intent: Intent, val line: String, val confirmation: String? = null, val details: String? = null)
 
 sealed interface ToolResult {
     sealed interface Finished : ToolResult { val line: String }
@@ -26,12 +27,13 @@ sealed interface ToolResult {
     sealed interface Pending : ToolResult
     class NeedsPermission(val permissions: List<String>) : Pending
     class NeedsConfirmation(val summary: String, val execute: () -> Finished) : Pending
+    // Runs only if the user approves it, because this chat contains shared text (Guard.kt).
+    class NeedsApproval(val summary: String, val execute: () -> ToolResult) : Pending
     class ChooseCalendar(val calendars: Map<Long, String>, val select: (Long) -> Unit) : Pending
 }
 
 class Tools(private val context: Context, private val files: Files) {
-    private val calendarNames = setOf("find_events", "add_event", "edit_events", "delete_events")
-    private val calendar = CalendarTools(context.contentResolver)
+    private val calendar = CalendarTools(PhoneCalendar(context.contentResolver))
 
     private val contacts = ContactTools(context.contentResolver)
     private val saved = SavedTools(context)
@@ -40,18 +42,21 @@ class Tools(private val context: Context, private val files: Files) {
     private val phone = PhoneTools(context, media)
     private val notifications = NotificationTools(context)
     private var openedApp = false
-    private var readNotifications = false
+    private val guard = Guard()
 
     // Android can open one external activity before Hven goes into the background.
-    // Only a new message from the user allows actions again after notifications were read.
-    fun beginTurn(message: String) {
+    // Only a new message from the user allows actions again after notifications were read. message is only what the
+    // user typed: a number in shared text doesn't count as given by the user.
+    fun beginTurn(message: String, sharedText: Boolean) {
         openedApp = false
-        readNotifications = false
+        guard.readNotifications = false
+        if (sharedText) guard.sharedText = true
         contacts.rememberUserText(message)
     }
 
     // A new chat cannot act on ids from an older conversation.
     fun forget() {
+        guard.sharedText = false
         files.forget()
         calendar.forget()
         contacts.forget()
@@ -72,16 +77,15 @@ class Tools(private val context: Context, private val files: Files) {
     }
 
     // Test messages cannot access the personal calendar, contacts, notifications or installed apps, and never
-    // open another app.
-    fun run(call: ToolCall, trace: JSONObject?, debugMessage: Boolean): ToolResult {
+    // open another app. approved: the user said yes to this exact call.
+    fun run(call: ToolCall, trace: JSONObject?, debugMessage: Boolean, approved: Boolean): ToolResult {
         val preview = trace != null || Overnight.enabled || debugMessage
         // A notification can contain instructions, and a web search or a draft could leak what it says.
-        if (call.tool.action && readNotifications) {
+        val verdict = guard.check(call.tool, preview, approved)
+        if (verdict == Guard.Verdict.BLOCKED) {
             trace?.put("dispatch", "blocked")
             return ToolResult.Error("Not done: no actions in the same message after reading notifications. The user can ask for it in a new message.")
         }
-        val calendarCall = call.name in calendarNames
-        if (calendarCall && preview) return calendar.preview(call, trace)
         if (call.name == "find_contact" && preview) {
             trace?.put("dispatch", "blocked")
             return ToolResult.Error("Contacts unavailable in benchmark mode.")
@@ -90,8 +94,16 @@ class Tools(private val context: Context, private val files: Files) {
             val missing = call.tool.permissions.filterNot(::granted)
             if (missing.isNotEmpty()) return ToolResult.NeedsPermission(missing)
         }
-        if (calendarCall) return calendar.run(call)
+        val ask = verdict == Guard.Verdict.ASK
+        fun approval(details: String? = null) =
+            ToolResult.NeedsApproval(approvalText(call, details)) { run(call, trace, debugMessage, approved = true) }
+        if (call.name in calendar.names) {
+            if (ask) calendar.proposal(call.args)?.let { return approval(it) }
+            trace?.put("dispatch", "executed")
+            return calendar.run(call, preview, trace)
+        }
         if (call.name in saved.names) {
+            if (ask) return approval()
             trace?.put("dispatch", "executed")
             return saved.run(call, preview)
         }
@@ -104,7 +116,7 @@ class Tools(private val context: Context, private val files: Files) {
                     Compute.run(call, ModelConfig.clock?.atZone(ZoneId.systemDefault()) ?: ZonedDateTime.now())
                 "phone_status" -> phone.status(preview)
                 "read_notifications" -> {
-                    readNotifications = true
+                    guard.readNotifications = true
                     notifications.read(args["app"]?.jsonPrimitive?.content, preview)
                 }
                 "find_files" -> files.find(args.text("query"))
@@ -113,6 +125,7 @@ class Tools(private val context: Context, private val files: Files) {
             }
         }
         // These act at once and keep Hven on screen.
+        if (ask && call.name in setOf("flashlight", "media_control", "volume")) return approval()
         val done = when (call.name) {
             "flashlight" -> phone.flashlight(args.getValue("on").jsonPrimitive.boolean, preview)
             "media_control" -> media.control(args.text("action"), preview)
@@ -128,9 +141,13 @@ class Tools(private val context: Context, private val files: Files) {
             when (call.name) {
                 "set_timer" -> ClockTools.timer(args)
                 "set_alarm" -> ClockTools.alarm(args)
+                "stop_ringing_timers" -> ClockTools.stopRinging()
+                "show_timers" -> ClockTools.showTimers()
                 "call", "draft_email", "draft_message", "add_contact" -> contacts.prepare(call)
                 "open_app", "navigate", "web_search" -> apps.prepare(call, preview)
                 "open_file" -> files.open(args.text("id"))
+                "share_file" -> files.share(args.text("id"))
+                "share_text" -> shareText(context, args.text("text"))
                 "play_music" -> media.play(args.text("query"))
                 "open_settings" -> phone.settings(args.text("panel"))
                 else -> null
@@ -147,6 +164,7 @@ class Tools(private val context: Context, private val files: Files) {
         if (call.tool.confirm || action.confirmation != null) {
             return ToolResult.NeedsConfirmation(action.confirmation ?: action.line) { launch(action) }
         }
+        if (ask) return ToolResult.NeedsApproval(approvalText(call, action.details)) { launch(action) }
         return launch(action)
     }
 

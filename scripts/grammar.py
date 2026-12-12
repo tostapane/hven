@@ -21,7 +21,7 @@ SHAPES = {
 
 
 # String delimiters depend on the model. Qwen arrays use JSON even though scalar strings are bare.
-# Integers in arrays are ids, which keep growing.
+# Integers in arrays are ids, which keep growing. empty: the list or text may be empty.
 def value(model, schema, shape=None, item=False, empty=False):
     kind = schema["type"]
     if kind == "array":
@@ -30,7 +30,7 @@ def value(model, schema, shape=None, item=False, empty=False):
         return f'"[" ({elements})? "]"' if empty else f'"[" {elements} "]"'
     if kind != "string":
         return SHAPES["id" if item and kind == "integer" else shape or kind]
-    length = "{1," + str(schema.get("maxLength", 100)) + "}"
+    length = ("{0," if empty else "{1,") + str(schema.get("maxLength", 100)) + "}"
     content = SHAPES.get(shape or schema.get("format"))
     if "enum" in schema:
         content = "(" + " | ".join(map(json.dumps, schema["enum"])) + ")"
@@ -47,20 +47,27 @@ def value(model, schema, shape=None, item=False, empty=False):
 
 
 # Each possible first argument gets one alternative. Later arguments carry their own separators.
-def arguments(names, required, separator, require_one):
+# one_of: at least one of these must be there. An alternative that starts with another argument goes on until one is.
+def arguments(names, required, separator, one_of):
     alternatives = []
     for i, first in enumerate(names):
+        later = names[i + 1:]
         parts = [first]
-        for name in names[i + 1:]:
-            part = f"{separator}{name}"
-            parts.append(part if name in required else f"({part})?")
+        if one_of and first not in one_of:
+            if not one_of.intersection(later):
+                continue
+            parts.append(separator + arguments(later, required, separator, one_of))
+        else:
+            for name in later:
+                part = f"{separator}{name}"
+                parts.append(part if name in required else f"({part})?")
         alternatives.append(" ".join(parts))
         if first in required:
             break
     if not names:
         return ""
     group = "(" + " | ".join(alternatives) + ")"
-    return group if required or require_one else group + "?"
+    return group if required or one_of else group + "?"
 
 
 # Emit one function and one rule per parameter in the model's declaration order.
@@ -87,7 +94,7 @@ def build(model, tools):
                 body = json.dumps(key + (":" if model == "gemma4" else "=")) + " " + val
             rules.append(f"{ref} ::= {body}")
         suffix, sep = {"qwen35": (">\n", ""), "gemma4": ("{", '"," '), "lfm25": ("(", '", " ')}[model]
-        args = arguments(list(refs.values()), {refs[k] for k in params["required"]}, sep, options.get("requireOne"))
+        args = arguments(list(refs.values()), {refs[k] for k in params["required"]}, sep, {refs[k] for k in options.get("requireOne", [])})
         rules.append(f"{rule} ::= {json.dumps(name + suffix)} {args}".rstrip())
     if model == "gemma4":
         rules.append('q ::= <|"|>')

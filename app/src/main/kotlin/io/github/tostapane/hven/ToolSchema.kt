@@ -19,9 +19,9 @@ class Tool(source: JsonObject) {
     val permissions = options["permissions"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
     val confirm = options["confirm"]?.jsonPrimitive?.boolean ?: false
     private val allowEmpty = options["allowEmpty"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
-    val requireOne = options["requireOne"]?.jsonPrimitive?.boolean ?: false
+    val requireOne = options["requireOne"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty() // at least one of these
 
-    // True if an empty list means something for this argument.
+    // True if an empty list or text means something for this argument: it removes what was there.
     fun canBeEmpty(argument: String) = argument in allowEmpty
 
     companion object {
@@ -52,7 +52,7 @@ enum class CallFormat(pattern: String, val quote: String, separator: String) {
 
     private val call = Regex(pattern + "\\s*$", RegexOption.DOT_MATCHES_ALL)
     private val scalar = """(?:<\|"\|>[^<\n]*<\|"\|>|"[^"\n]*"|'[^'\n]*'|-?\d+(?:\.\d+)?|true|false)"""
-    private val argument = if (quote.isEmpty()) Regex("""<parameter=(\w+)>\n([^<\n]+)\n</parameter>\n""")
+    private val argument = if (quote.isEmpty()) Regex("""<parameter=(\w+)>\n([^<\n]*)\n</parameter>\n""")
         else Regex("""(\w+)$separator($scalar|\[(?:$scalar(?:, ?$scalar)*)?\])""")
     private val item = Regex(scalar)
 
@@ -95,11 +95,11 @@ enum class CallFormat(pattern: String, val quote: String, separator: String) {
                     }
                     JsonArray(elements)
                 }
-                else -> primitive(schema, raw, false) ?: return null
+                else -> primitive(schema, raw, false)?.takeIf { it.content.isNotEmpty() || tool.canBeEmpty(key) } ?: return null
             }
             pos = match.range.last + 1
         }
-        if (!args.keys.containsAll(tool.required) || tool.requireOne && args.isEmpty()) return null
+        if (!args.keys.containsAll(tool.required) || tool.requireOne.isNotEmpty() && tool.requireOne.none { it in args }) return null
         return ToolCall(tool, JsonObject(args))
     }
 

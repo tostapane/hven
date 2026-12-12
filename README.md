@@ -3,14 +3,17 @@
 Hven is a private Android assistant. It runs a small language model on your phone, without a cloud service,
 an account or Google services. The goal is to make everyday actions fast and reliable on ordinary phones.
 
-**Early development.** The app streams replies and can use 39 tools for timers, alarms, calendar events, contacts, communication, reminders, notes, lists, notifications, calculations, phone status, settings, music, volume, apps, maps, web searches and files. You still need to install a model manually.
+**Early development.** The app streams replies and can use 44 tools for timers, alarms, calendar events, contacts, communication, reminders, notes, lists, notifications, calculations, phone status, settings, music, volume, apps, maps, web searches, files and sharing. You still need to install a model manually.
 The models can pick the wrong action or values. Check the result in the app that opens.
 
 ## What works
 
-- The clock app handles timers and alarms. Alarms can repeat on chosen weekdays.
+- The clock app handles timers and alarms. Timers can have a label and alarms can repeat on chosen weekdays.
+  Hven can stop all ringing timers at once. To cancel a running timer or stop just one, it opens the clock's timers page.
+  Android doesn't let Hven see or cancel timers itself.
 - After you grant calendar access, Hven searches visible calendars and **saves new events directly**.
-  If several calendars are writable, you choose one for the chat. Events can be timed, all-day or recurring.
+  If several calendars are writable, you choose one for the chat. Events can be timed, all-day or recurring, with a location.
+  Hven can also find free time between them.
   Events in a synced calendar may sync through its provider.
 - Edits and deletions require confirmation. Check the preview, especially for a recurring event.
   Edits apply to the series. Deletions can target one occurrence or the whole series.
@@ -34,6 +37,11 @@ The models can pick the wrong action or values. Check the result in the app that
 - Use **Folders** to share folders through Android's picker. Hven keeps read-only access across restarts.
   Search returns up to five matches. Hven can read the first 2,000 characters of a `.txt` or `.md` file,
   and open any found file in the app that shows it.
+- Hven can share a found file or a text through Android's share menu. You pick the app and recipient. Hven can't see
+  whether it was sent.
+- You can share text and links from other apps into Hven, then say what to do with them. A link gives Hven only the
+  address, not the page. From then until **New chat**, Hven shows you every action and waits for your approval,
+  because text from others can contain hidden instructions.
 - Hven can make up to three tool calls per message. For example, it can search for an invoice, read it and
   answer a question about the total.
 - The app reads the system prompt and tools at startup. **New chat** restores a copy held in memory.

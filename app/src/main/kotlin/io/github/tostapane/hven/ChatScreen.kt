@@ -102,6 +102,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var folders by mutableStateOf(files.folders())
         private set
+    // Text another app shared, waiting for the user's next message. Only in memory.
+    var attachment by mutableStateOf<SharedText?>(null)
+        private set
+    // This chat contains shared text: every action asks first, until New chat (see Guard).
+    var asksFirst by mutableStateOf(false)
+        private set
 
     init {
         viewModelScope.launch(modelThread) {
@@ -171,12 +177,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     // Runs a regular message or one instrumented debug request on the same loaded engine.
     // The user's messages and test messages never share a chat: test replies are logged and could repeat personal data.
-    private fun send(text: String, request: BenchRequest?, restorePrefix: Boolean, debugMessage: Boolean = false) {
+    // testText is made-up shared text for a test. A real attachment never goes into a test message.
+    private fun send(
+        text: String, request: BenchRequest?, restorePrefix: Boolean, debugMessage: Boolean = false, testText: SharedText? = null,
+    ) {
         if (!ready || generating || text.isBlank()) return
         val test = request != null || debugMessage
-        if (test != testChat && messages.isNotEmpty()) newChat()
+        if (test != testChat && messages.isNotEmpty()) resetChat()
         testChat = test
-        messages += Message(fromUser = true, text = text)
+        val shared = if (test) testText else attachment.also { attachment = null }
+        if (shared != null) asksFirst = true
+        messages += Message(fromUser = true, text = if (shared == null) text else "$text\n\nShared text: ${shared.start()}")
         messages += Message(fromUser = false, text = "")
         generating = true
         stopped = false
@@ -190,7 +201,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             val restoreStart = System.nanoTime()
             val restored = !restorePrefix || restoreBenchmarkPrefix()
-            tools.beginTurn(text)
+            tools.beginTurn(text, sharedText = shared != null)
             val restoreMs = if (restorePrefix) secondsSince(restoreStart) * 1000 else null
             val preparationError = when {
                 !restored -> "restore_failed"
@@ -213,7 +224,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             var endTokens = 0L
             val counts = DoubleArray(4) // prompt tokens, prompt ms, answer tokens, answer ms, over every step
             val steps = JSONArray() // per step: model seconds and [tokens, ms] every 50 tokens; tool seconds
-            var turn = if (preparationError == null) benchmarkTurn(text, request) else null
+            var turn = if (preparationError == null) benchmarkTurn(shared?.attachedTo(text) ?: text, request) else null
             while (turn != null) {
                 val answer = StringBuilder()
                 val stepStart = System.nanoTime()
@@ -331,16 +342,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // Test messages from adb (see MainActivity): wait for the model to be free, then send.
-    internal fun sendWhenFree(text: String, newChat: Boolean, request: BenchRequest?) {
+    internal fun sendWhenFree(text: String, newChat: Boolean, request: BenchRequest?, testText: SharedText?) {
         viewModelScope.launch {
             while (!ready || generating) delay(200)
             if (request == null) {
-                if (newChat) newChat()
-                send(text, null, restorePrefix = false, debugMessage = true)
+                if (newChat) resetChat()
+                send(text, null, restorePrefix = false, debugMessage = true, testText = testText)
             } else {
                 val reset = newChat || request.fixed
-                if (reset) messages.clear()
-                send(text, request, restorePrefix = reset)
+                if (reset) {
+                    messages.clear()
+                    asksFirst = false
+                }
+                send(text, request, restorePrefix = reset, testText = testText)
             }
         }
     }
@@ -393,7 +407,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun runTool(
         call: ToolCall, trace: JSONObject?, denied: MutableSet<String>, debugMessage: Boolean,
     ): ToolResult.Finished {
-        fun dispatch() = tools.run(call, trace, debugMessage)
+        var approved = false
+        fun dispatch() = tools.run(call, trace, debugMessage, approved)
         var result = dispatch()
         if (result is ToolResult.NeedsPermission) {
             val missing = result.permissions
@@ -402,6 +417,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 denied.addAll(missing)
                 return ToolResult.Error("Permission denied.")
             }
+        }
+        // A refusal ends the turn, so the model can't ask again at once.
+        if (result is ToolResult.NeedsApproval) {
+            if (!ask(result) || stopped) {
+                receipt = model.format.receipt(call.name, "Cancelled.")
+                return ToolResult.Error("Cancelled.")
+            }
+            approved = true // also for the retry after choosing a calendar
+            result = result.execute()
         }
         if (result is ToolResult.ChooseCalendar) {
             if (!ask(result) || stopped) return ToolResult.Error("Calendar selection cancelled.")
@@ -420,6 +444,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
         return result as? ToolResult.Finished ?: ToolResult.Error("Access changed. Please retry.")
     }
+
+    // A new share replaces one that is still waiting. Null: the other app sent no text.
+    fun receive(text: SharedText?) {
+        if (Overnight.enabled) return
+        if (text == null) status = "Hven can only receive text and links." else attachment = text
+    }
+
+    fun removeAttachment() { attachment = null }
 
     fun addFolder(tree: Uri) {
         files.addFolder(tree)
@@ -540,9 +572,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (ready) LlamaEngine.stop(handle)
     }
 
+    // The user's New chat also discards shared text that was never sent.
     fun newChat() {
         if (!ready || generating) return
+        attachment = null
+        resetChat()
+    }
+
+    private fun resetChat() {
+        if (!ready || generating) return
         messages.clear()
+        asksFirst = false
         status = ""
         viewModelScope.launch(modelThread) {
             if (!warmUp()) status = "Couldn't read the system prompt."
@@ -638,12 +678,21 @@ fun ChatScreen(chat: ChatViewModel) {
                 items(chat.messages.asReversed()) { message -> MessageBubble(message) }
             }
 
+            if (chat.asksFirst) {
+                Text(
+                    "This chat contains shared text: Hven asks before every action. New chat turns this off.",
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            chat.attachment?.let { AttachmentCard(it, chat::removeAttachment) }
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("Message") },
+                    placeholder = { Text(if (chat.attachment == null) "Message" else "What should Hven do with it?") },
                 )
                 if (chat.generating) {
                     Button(onClick = chat::stop, modifier = Modifier.padding(start = 8.dp)) { Text("Stop") }
@@ -679,6 +728,30 @@ private fun FoldersDialog(folders: List<Uri>, onAdd: () -> Unit, onRemove: (Uri)
         confirmButton = { TextButton(onClick = onAdd) { Text("Add folder") } },
         dismissButton = { TextButton(onClick = onClose) { Text("Close") } },
     )
+}
+
+// The start of the shared text on one line, to recognize it.
+private fun SharedText.start() = text.replace(Regex("\\s+"), " ").let { if (it.length > 120) it.take(120) + "…" else it }
+
+// Shared text that will go with the next message.
+@Composable
+private fun AttachmentCard(shared: SharedText, onRemove: () -> Unit) {
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+    ) {
+        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                Text(
+                    if (shared.cut) "Shared text, only the first $READ_LIMIT characters" else "Shared text",
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Text(shared.start())
+            }
+            TextButton(onClick = onRemove) { Text("Remove") }
+        }
+    }
 }
 
 @Composable

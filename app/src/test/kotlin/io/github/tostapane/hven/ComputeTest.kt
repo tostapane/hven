@@ -68,6 +68,17 @@ class ComputeTest {
     }
 
     @Test
+    fun timesFromAnotherCity() {
+        assertEquals("here (Europe/Rome): Saturday 2026-12-12 21:00, 6 h ahead of New York, when it is 15:00 in New York on Saturday 2026-12-12.",
+            run("time_in(place='here', at='15:00', from='New York')"))
+        // Today in the source city, which can be another day than here.
+        assertTrue("Sunday 2026-12-13 01:00" in run("time_in(place='here', at='09:00', from='Tokyo')", now = "2026-12-12T23:00"))
+        assertError(run("time_in(place='here', at='02:30', from='New York')", now = "2026-03-08T12:00"), "doesn't exist in New York")
+        assertEquals(2, run("time_in(place='Tokyo', at='01:30', from='New York')", now = "2026-11-01T12:00").lines().size)
+        assertError(run("time_in(place='here', from='New York')"), "Give at")
+    }
+
+    @Test
     fun findsCities() {
         assertEquals("America/Los_Angeles", zoneOf("Portland, Oregon").id)
         assertEquals("America/St_Johns", zoneOf("St. John's").id)

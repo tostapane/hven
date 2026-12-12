@@ -17,7 +17,7 @@ class ModelFormatTest {
     @Test
     fun qwenToolLinesAreUnchanged() {
         val expected = listOf(
-            """{"type": "function", "function": {"name": "set_timer", "description": "Start a countdown timer for a duration.", "parameters": {"type": "object", "properties": {"hours": {"type": "integer"}, "minutes": {"type": "integer"}, "seconds": {"type": "integer"}}, "required": []}}}""",
+            """{"type": "function", "function": {"name": "set_timer", "description": "Start a countdown timer for a duration.", "parameters": {"type": "object", "properties": {"hours": {"type": "integer"}, "minutes": {"type": "integer"}, "seconds": {"type": "integer"}, "label": {"type": "string", "maxLength": 50, "description": "What it is for, if the user says it"}}, "required": []}}}""",
             """{"type": "function", "function": {"name": "set_alarm", "description": "Set an alarm that rings at a time of day.", "parameters": {"type": "object", "properties": {"hour": {"type": "integer", "description": "0-23"}, "minute": {"type": "integer", "description": "0-59"}, "days": {"type": "array", "items": {"type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]}, "description": "Repeat on these days. Omit to ring once"}}, "required": ["hour", "minute"]}}}""",
             """{"type": "function", "function": {"name": "find_files", "description": "Find files by name in the folders the user shared with Hven. Returns numbered matches with their folder.", "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "Words from the file name"}}, "required": ["query"]}}}""",
             """{"type": "function", "function": {"name": "read_file", "description": "Read the start of a .txt or .md file found by find_files.", "parameters": {"type": "object", "properties": {"id": {"type": "integer", "description": "The number find_files gave the file"}}, "required": ["id"]}}}""",
@@ -39,7 +39,7 @@ class ModelFormatTest {
             "It's in Documents/Taxes." +
             second.before + second.userText + second.after
         val rendered = "<bos><|turn>system\nSYSTEM" +
-            "<|tool>declaration:set_timer{description:<|\"|>Start a countdown timer for a duration.<|\"|>,parameters:{properties:{hours:{type:<|\"|>INTEGER<|\"|>},minutes:{type:<|\"|>INTEGER<|\"|>},seconds:{type:<|\"|>INTEGER<|\"|>}},type:<|\"|>OBJECT<|\"|>}}<tool|>" +
+            "<|tool>declaration:set_timer{description:<|\"|>Start a countdown timer for a duration.<|\"|>,parameters:{properties:{hours:{type:<|\"|>INTEGER<|\"|>},label:{description:<|\"|>What it is for, if the user says it<|\"|>,type:<|\"|>STRING<|\"|>},minutes:{type:<|\"|>INTEGER<|\"|>},seconds:{type:<|\"|>INTEGER<|\"|>}},type:<|\"|>OBJECT<|\"|>}}<tool|>" +
             "<|tool>declaration:set_alarm{description:<|\"|>Set an alarm that rings at a time of day.<|\"|>,parameters:{properties:{days:{description:<|\"|>Repeat on these days. Omit to ring once<|\"|>,items:{enum:[<|\"|>monday<|\"|>,<|\"|>tuesday<|\"|>,<|\"|>wednesday<|\"|>,<|\"|>thursday<|\"|>,<|\"|>friday<|\"|>,<|\"|>saturday<|\"|>,<|\"|>sunday<|\"|>],type:<|\"|>STRING<|\"|>},type:<|\"|>ARRAY<|\"|>},hour:{description:<|\"|>0-23<|\"|>,type:<|\"|>INTEGER<|\"|>},minute:{description:<|\"|>0-59<|\"|>,type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>hour<|\"|>,<|\"|>minute<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|>" +
             "<|tool>declaration:find_files{description:<|\"|>Find files by name in the folders the user shared with Hven. Returns numbered matches with their folder.<|\"|>,parameters:{properties:{query:{description:<|\"|>Words from the file name<|\"|>,type:<|\"|>STRING<|\"|>}},required:[<|\"|>query<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|>" +
             "<|tool>declaration:read_file{description:<|\"|>Read the start of a .txt or .md file found by find_files.<|\"|>,parameters:{properties:{id:{description:<|\"|>The number find_files gave the file<|\"|>,type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>id<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n" +
@@ -77,7 +77,7 @@ class ModelFormatTest {
             result.before + result.userText + result.after +
             "It's in Documents/Taxes." +
             second.before + second.userText + second.after
-        val rendered = "<|startoftext|><|im_start|>system\nSYSTEM\nList of tools: [{\"name\": \"set_timer\", \"description\": \"Start a countdown timer for a duration.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"hours\": {\"type\": \"integer\"}, \"minutes\": {\"type\": \"integer\"}, \"seconds\": {\"type\": \"integer\"}}, \"required\": []}}, {\"name\": \"set_alarm\", \"description\": \"Set an alarm that rings at a time of day.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"hour\": {\"type\": \"integer\", \"description\": \"0-23\"}, \"minute\": {\"type\": \"integer\", \"description\": \"0-59\"}, \"days\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"enum\": [\"monday\", \"tuesday\", \"wednesday\", \"thursday\", \"friday\", \"saturday\", \"sunday\"]}, \"description\": \"Repeat on these days. Omit to ring once\"}}, \"required\": [\"hour\", \"minute\"]}}, {\"name\": \"find_files\", \"description\": \"Find files by name in the folders the user shared with Hven. Returns numbered matches with their folder.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\", \"description\": \"Words from the file name\"}}, \"required\": [\"query\"]}}, {\"name\": \"read_file\", \"description\": \"Read the start of a .txt or .md file found by find_files.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"integer\", \"description\": \"The number find_files gave the file\"}}, \"required\": [\"id\"]}}]<|im_end|>\n" +
+        val rendered = "<|startoftext|><|im_start|>system\nSYSTEM\nList of tools: [{\"name\": \"set_timer\", \"description\": \"Start a countdown timer for a duration.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"hours\": {\"type\": \"integer\"}, \"minutes\": {\"type\": \"integer\"}, \"seconds\": {\"type\": \"integer\"}, \"label\": {\"type\": \"string\", \"maxLength\": 50, \"description\": \"What it is for, if the user says it\"}}, \"required\": []}}, {\"name\": \"set_alarm\", \"description\": \"Set an alarm that rings at a time of day.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"hour\": {\"type\": \"integer\", \"description\": \"0-23\"}, \"minute\": {\"type\": \"integer\", \"description\": \"0-59\"}, \"days\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"enum\": [\"monday\", \"tuesday\", \"wednesday\", \"thursday\", \"friday\", \"saturday\", \"sunday\"]}, \"description\": \"Repeat on these days. Omit to ring once\"}}, \"required\": [\"hour\", \"minute\"]}}, {\"name\": \"find_files\", \"description\": \"Find files by name in the folders the user shared with Hven. Returns numbered matches with their folder.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\", \"description\": \"Words from the file name\"}}, \"required\": [\"query\"]}}, {\"name\": \"read_file\", \"description\": \"Read the start of a .txt or .md file found by find_files.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"integer\", \"description\": \"The number find_files gave the file\"}}, \"required\": [\"id\"]}}]<|im_end|>\n" +
             "<|im_start|>user\nDATES\n\nfind my tax return<|im_end|>\n<|im_start|>assistant\n<|tool_call_start|>[find_files(query='tax return')]<|tool_call_end|><|im_end|>\n<|im_start|>tool\n1: Tax return 2025.txt (Documents/Taxes/)<|im_end|>\n<|im_start|>assistant\nIt's in Documents/Taxes.<|im_end|>\n<|im_start|>user\nDATES\n\nthanks<|im_end|>\n<|im_start|>assistant\n"
         val expected = rendered.replace("SYSTEM", ModelConfig.SYSTEM_PROMPT).replace("DATES", ModelConfig.dateList(now))
         assertEquals(expected, built)
@@ -132,6 +132,39 @@ class ModelFormatTest {
         )
         for ((format, text) in calls("edit_reminder", "id")) assertEquals(emptySet<Any>(), weekdays(format.parse(text, tools)!!.args))
         for ((format, text) in calls("add_reminder", "in_minutes")) assertEquals(null, format.parse(text, tools))
+    }
+
+    @Test
+    fun timerCalls() {
+        fun calls(name: String, qwen: String, lfm: String, gemma: String) = mapOf(
+            CallFormat.QWEN to "<tool_call>\n<function=$name>\n$qwen</function>\n</tool_call>",
+            CallFormat.LFM to "<|tool_call_start|>[$name($lfm)]<|tool_call_end|>",
+            CallFormat.GEMMA to "<|tool_call>call:$name{$gemma}<tool_call|>",
+        )
+        val labelled = calls("set_timer", "<parameter=minutes>\n10\n</parameter>\n<parameter=label>\npasta\n</parameter>\n",
+            "minutes=10, label='pasta'", "label:<|\"|>pasta<|\"|>,minutes:10")
+        for ((format, text) in labelled) {
+            assertEquals("pasta", format.parse(text, tools)!!.args.text("label"))
+            assertEquals("10", format.parse(text, tools)!!.args.text("minutes"))
+        }
+        // A label alone isn't a timer.
+        val labelOnly = calls("set_timer", "<parameter=label>\npasta\n</parameter>\n", "label='pasta'", "label:<|\"|>pasta<|\"|>")
+        for ((format, text) in labelOnly) assertEquals(null, format.parse(text, tools))
+        for (name in listOf("stop_ringing_timers", "show_timers")) for ((format, text) in calls(name, "", "", "")) {
+            assertEquals(name, format.parse(text, tools)!!.name)
+        }
+    }
+
+    // Only edit_events takes an empty text: it removes the location.
+    @Test
+    fun emptyLocationRemovesIt() {
+        val qwen = "<tool_call>\n<function=edit_events>\n<parameter=ids>\n[3]\n</parameter>\n<parameter=location>\n\n</parameter>\n</function>\n</tool_call>"
+        val calls = mapOf(CallFormat.QWEN to qwen, CallFormat.LFM to "<|tool_call_start|>[edit_events(ids=[3], location='')]<|tool_call_end|>",
+            CallFormat.GEMMA to "<|tool_call>call:edit_events{ids:[3],location:<|\"|><|\"|>}<tool_call|>")
+        for ((format, text) in calls) {
+            assertEquals("", format.parse(text, tools)!!.args.text("location"))
+            assertEquals(null, format.parse(text.replace("location", "title"), tools))
+        }
     }
 
     // phone_status has no parameters. Gemma's template then leaves the properties out.

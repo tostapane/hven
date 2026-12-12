@@ -35,16 +35,22 @@
         android:label="Hven"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
-        <!-- The screen opened from the launcher icon. singleTop: a test message from adb reaches
-             the running screen (onNewIntent) instead of opening a second one. -->
+        <!-- The screen opened from the launcher icon. singleTask: shared text and test messages from adb reach the
+             running screen (onNewIntent). A second screen in the sharing app's task would load the model twice. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Text and links shared from other apps. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
 

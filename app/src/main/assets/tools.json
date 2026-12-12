@@ -2,8 +2,21 @@
   {
     "name": "set_timer",
     "description": "Start a countdown timer for a duration.",
-    "parameters": {"type": "object", "properties": {"hours": {"type": "integer"}, "minutes": {"type": "integer"}, "seconds": {"type": "integer"}}, "required": []},
-    "hven": {"kind": "action", "requireOne": true}
+    "parameters": {"type": "object", "properties": {"hours": {"type": "integer"}, "minutes": {"type": "integer"}, "seconds": {"type": "integer"},
+      "label": {"type": "string", "maxLength": 50, "description": "What it is for, if the user says it"}}, "required": []},
+    "hven": {"kind": "action", "requireOne": ["hours", "minutes", "seconds"]}
+  },
+  {
+    "name": "stop_ringing_timers",
+    "description": "Stop every timer that is ringing now, all at once. Running timers, still counting down, go on. To stop only one ringing timer, use show_timers.",
+    "parameters": {"type": "object", "properties": {}, "required": []},
+    "hven": {"kind": "action"}
+  },
+  {
+    "name": "show_timers",
+    "description": "Open the timers page of the clock app. There the user can see all timers, cancel a running one or stop a single ringing one: Hven can't do that itself.",
+    "parameters": {"type": "object", "properties": {}, "required": []},
+    "hven": {"kind": "action"}
   },
   {
     "name": "set_alarm",
@@ -23,6 +36,18 @@
     "hven": {"kind": "read", "permissions": ["android.permission.READ_CALENDAR"]}
   },
   {
+    "name": "find_free_time",
+    "description": "Find free time between calendar events, from one date through another. Searches 09:00-18:00 unless after or before is given.",
+    "parameters": {"type": "object", "properties": {
+      "duration_minutes": {"type": "integer"},
+      "from_date": {"type": "string", "format": "date"},
+      "to_date": {"type": "string", "format": "date", "description": "Defaults to from_date"},
+      "after": {"type": "string", "format": "time", "description": "Earliest time of day"},
+      "before": {"type": "string", "format": "time", "description": "Latest time of day"}
+    }, "required": ["duration_minutes", "from_date"]},
+    "hven": {"kind": "read", "permissions": ["android.permission.READ_CALENDAR"]}
+  },
+  {
     "name": "add_event",
     "description": "Save a calendar event. Ask for missing times unless it is all day.",
     "parameters": {"type": "object", "properties": {
@@ -30,7 +55,8 @@
       "date": {"type": "string", "format": "date"},
       "start": {"type": "string", "format": "time", "description": "HH:MM, 24-hour. Omit for all day"},
       "duration_minutes": {"type": "integer", "description": "Default 60"},
-      "repeat": {"type": "string", "enum": ["daily", "weekdays", "weekly", "monthly", "yearly"]}
+      "repeat": {"type": "string", "enum": ["daily", "weekdays", "weekly", "monthly", "yearly"]},
+      "location": {"type": "string", "maxLength": 200}
     }, "required": ["title", "date"]},
     "hven": {"kind": "action", "permissions": ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]}
   },
@@ -44,9 +70,10 @@
       "start": {"type": "string", "format": "time"},
       "duration_minutes": {"type": "integer"},
       "shift_days": {"type": "integer", "description": "Negative for earlier"},
-      "shift_minutes": {"type": "integer", "description": "Negative for earlier"}
+      "shift_minutes": {"type": "integer", "description": "Negative for earlier"},
+      "location": {"type": "string", "maxLength": 200, "description": "Empty removes it"}
     }, "required": ["ids"]},
-    "hven": {"kind": "action", "confirm": true, "formats": {"shift_days": "signed", "shift_minutes": "signed"}, "permissions": ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]}
+    "hven": {"kind": "action", "confirm": true, "formats": {"shift_days": "signed", "shift_minutes": "signed"}, "allowEmpty": ["location"], "permissions": ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]}
   },
   {
     "name": "delete_events",
@@ -208,10 +235,11 @@
   },
   {
     "name": "time_in",
-    "description": "The time in another city, now or when it is a given time here.",
+    "description": "The time in a city, now or when it is a given time here or in another city.",
     "parameters": {"type": "object", "properties": {
-      "place": {"type": "string", "description": "Only the name of a major city, e.g. Tokyo"},
-      "at": {"type": "string", "format": "time", "description": "A time here, HH:MM, 24-hour. Default now"}
+      "place": {"type": "string", "description": "Only the name of a major city, e.g. Tokyo, or here"},
+      "at": {"type": "string", "format": "time", "description": "HH:MM, 24-hour. Default now"},
+      "from": {"type": "string", "description": "The city where it is that time. Default here"}
     }, "required": ["place"]},
     "hven": {"kind": "read"}
   },
@@ -260,7 +288,7 @@
       "direction": {"type": "string", "enum": ["up", "down"]},
       "percent": {"type": "integer", "description": "0-100"}
     }, "required": []},
-    "hven": {"kind": "action", "requireOne": true}
+    "hven": {"kind": "action", "requireOne": ["direction", "percent"]}
   },
   {
     "name": "play_music",
@@ -298,6 +326,20 @@
     "parameters": {"type": "object", "properties": {
       "id": {"type": "integer", "description": "The number find_files gave the file"}
     }, "required": ["id"]},
+    "hven": {"kind": "action"}
+  },
+  {
+    "name": "share_file",
+    "description": "Share a file of any type found by find_files. Opens the share menu, where the user picks the app and recipient.",
+    "parameters": {"type": "object", "properties": {
+      "id": {"type": "integer", "description": "The number find_files gave the file"}
+    }, "required": ["id"]},
+    "hven": {"kind": "action"}
+  },
+  {
+    "name": "share_text",
+    "description": "Share text, e.g. a note, list or link, when the user names no app or recipient. Opens the share menu.",
+    "parameters": {"type": "object", "properties": {"text": {"type": "string", "maxLength": 1000}}, "required": ["text"]},
     "hven": {"kind": "action"}
   }
 ]

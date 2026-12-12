@@ -1,4 +1,5 @@
-// Builds timer and alarm Intents after checking the requested duration or time.
+// Builds timer and alarm Intents after checking the requested duration or time. The clock app keeps the timers:
+// Android lets other apps start one, stop all the ringing ones and open the timers page, but not list or cancel them.
 package io.github.tostapane.hven
 
 import android.content.Intent
@@ -17,8 +18,19 @@ object ClockTools {
         val intent = Intent(AlarmClock.ACTION_SET_TIMER)
             .putExtra(AlarmClock.EXTRA_LENGTH, total)
             .putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-        return PhoneIntent(intent, "Timer: ${durationText(total)}")
+        val label = args["label"]?.jsonPrimitive?.content?.trim().orEmpty()
+        if (label.isNotEmpty()) intent.putExtra(AlarmClock.EXTRA_MESSAGE, label)
+        return PhoneIntent(intent, "Timer: ${durationText(total)}" + if (label.isEmpty()) "" else ", $label")
     }
+
+    // Without a timer's own address, which other apps can't get, the clock stops every ringing timer.
+    fun stopRinging() = PhoneIntent(Intent(AlarmClock.ACTION_DISMISS_TIMER),
+        "Asked the clock app to stop all ringing timers. Running timers go on. Hven can't see whether any was ringing.",
+        details = "All timers that are ringing now")
+
+    fun showTimers() = PhoneIntent(Intent(AlarmClock.ACTION_SHOW_TIMERS),
+        "Opening the timers in the clock app. Nothing was stopped or cancelled: the user does that there. Hven can't see the timers.",
+        details = "The clock app's timers page")
 
     // Null if hour or minute is out of range. Rings at the next time the clock shows hh:mm, or on the given weekdays.
     fun alarm(args: JsonObject): PhoneIntent? {

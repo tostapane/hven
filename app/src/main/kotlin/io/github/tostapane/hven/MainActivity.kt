@@ -1,4 +1,5 @@
-// The app's only screen. Debug builds also take test messages from adb (scripts/phone.py).
+// The app's only screen. Receives text shared by other apps. Debug builds also take test messages from adb
+// (scripts/phone.py).
 package io.github.tostapane.hven
 
 import android.content.Intent
@@ -19,7 +20,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Debug builds only: scripts/speed_test.py starts the app with a model, a fixed seed and clock, and maybe threads
         // and prefetching (--es model lfm --ei seed 42 --es clock 2026-12-02T10:00 --ei generation_threads 4).
-        if (isDebuggable()) {
+        if (isDebuggable() && !isShare(intent)) {
             Overnight.configure(this, intent)
             val testModel = ModelConfig.MODELS[intent.getStringExtra("model")]
             ModelConfig.current = testModel ?: ModelConfig.current
@@ -42,18 +43,28 @@ class MainActivity : ComponentActivity() {
                 ChatScreen(chat)
             }
         }
-        // After a rotation the old Intent comes back: don't send its message twice.
-        if (savedInstanceState == null) sendTestMessage(intent)
+        // After a rotation, or from the recent apps, the old Intent comes back: don't use it twice.
+        val old = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (!old) handle(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (isDebuggable()) Overnight.configure(this, intent)
-        sendTestMessage(intent)
+        if (isDebuggable() && !isShare(intent)) Overnight.configure(this, intent)
+        handle(intent)
+    }
+
+    private fun isShare(intent: Intent) = intent.action == Intent.ACTION_SEND
+
+    // Another app's share only fills the attachment. It can't send a message or set a debug option.
+    private fun handle(intent: Intent) {
+        if (!isShare(intent)) return sendTestMessage(intent)
+        chat.receive(sharedText(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()))
     }
 
     // Debug builds only, for scripts/phone.py:
     // adb shell am start -n io.github.tostapane.hven/.MainActivity --es send "find my tax return" --ez new_chat true
+    // --es shared "…" attaches made-up shared text.
     private fun sendTestMessage(intent: Intent) {
         if (!isDebuggable()) return
         intent.getStringExtra("bench_snapshot")?.let {
@@ -68,7 +79,7 @@ class MainActivity : ComponentActivity() {
             intent.getBooleanExtra("bench_raw", false),
             intent.getBooleanExtra("bench_overflow", false),
         ) else null
-        chat.sendWhenFree(text, intent.getBooleanExtra("new_chat", false), request)
+        chat.sendWhenFree(text, intent.getBooleanExtra("new_chat", false), request, sharedText(null, intent.getStringExtra("shared")))
     }
 
     private fun isDebuggable() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0

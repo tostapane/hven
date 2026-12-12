@@ -136,10 +136,11 @@ class ContactTools(private val resolver: ContentResolver) {
         val text = args.text("text")
         require(text.isNotBlank()) { "Give the message text." }
         val app = args["app"]?.jsonPrimitive?.content ?: "sms"
+        val details = draftDetails(app, number, number?.let(numbers::getValue).orEmpty(), text)
         if (app == "sms") {
             val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${number.orEmpty()}"))
                 .putExtra("sms_body", text).putExtra(Intent.EXTRA_TEXT, text)
-            return PhoneIntent(intent, "SMS draft ready. Review it and press Send.")
+            return PhoneIntent(intent, "SMS draft ready. Review it and press Send.", details = details)
         }
         val target = when (app) {
             "whatsapp" -> "com.whatsapp"
@@ -149,12 +150,18 @@ class ContactTools(private val resolver: ContentResolver) {
         }
         if (number == null || app == "signal") {
             val share = Intent(Intent.ACTION_SEND).setPackage(target).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-            return PhoneIntent(share, "Choose the recipient in $app, then review and press Send.")
+            return PhoneIntent(share, "Choose the recipient in $app, then review and press Send.", details = details)
         }
         require(number.startsWith('+')) { "Give the international number with its country code." }
         val digits = number.drop(1)
         val base = if (app == "whatsapp") "https://wa.me/$digits" else "tg://resolve?phone=$digits"
         val uri = Uri.parse(base).buildUpon().appendQueryParameter("text", text).build()
-        return PhoneIntent(Intent(Intent.ACTION_VIEW, uri).setPackage(target), "Draft requested in $app. Review it and press Send.")
+        return PhoneIntent(Intent(Intent.ACTION_VIEW, uri).setPackage(target), "Draft requested in $app. Review it and press Send.", details = details)
     }
+}
+
+// What the approval dialog shows. Signal can't be opened on a chat, so even with a number the user picks it there.
+internal fun draftDetails(app: String, number: String?, name: String, text: String): String {
+    val recipient = if (number == null || app == "signal") "you choose in the app" else "$name $number".trim()
+    return "App: $app\nTo: $recipient\nText: $text"
 }
