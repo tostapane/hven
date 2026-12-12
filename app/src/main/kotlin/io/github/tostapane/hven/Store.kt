@@ -1,5 +1,5 @@
-// Hven's own notes, reminders and list items: one SQLite table in the app's private storage.
-// Without a file name the table lives in memory, so tests never touch the user's data.
+// Hven's own SQLite database in the app's private storage: notes, reminders and list items in one table, memories in
+// another. Without a file name it lives in memory, so tests never touch the user's data.
 package io.github.tostapane.hven
 
 import android.content.ContentValues
@@ -17,16 +17,28 @@ data class Saved(
     val moment: Instant? = null,
 )
 
-class Store(context: Context, file: String? = "hven.db") : SQLiteOpenHelper(context, file, null, 2) {
+private const val UNCHANGED = "id = ? AND key = ? AND value = ? AND modified = ?"
+
+class Store(context: Context, file: String? = "hven.db") : SQLiteOpenHelper(context, file, null, 4), Memories {
     // AUTOINCREMENT: the id of a deleted row is never given to a new one.
-    override fun onCreate(db: SQLiteDatabase) = db.execSQL(
-        "CREATE TABLE saved(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, text TEXT NOT NULL, at TEXT, list TEXT, days TEXT, moment TEXT)"
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE saved(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, text TEXT NOT NULL, at TEXT, list TEXT, days TEXT, moment TEXT)")
+        createMemory(db)
+    }
+
+    // match_key: the key as memoryKey writes it, so one kind can't have the same key twice.
+    private fun createMemory(db: SQLiteDatabase) = db.execSQL(
+        "CREATE TABLE memory(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, key TEXT NOT NULL, match_key TEXT NOT NULL, " +
+            "value TEXT NOT NULL, modified INTEGER NOT NULL, link TEXT, UNIQUE(kind, match_key))"
     )
 
-    // Version 2 added repeating reminders and exact moments.
+    // Version 2 added repeating reminders and exact moments, version 3 memories, version 4 their link to a contact.
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
-        db.execSQL("ALTER TABLE saved ADD COLUMN days TEXT")
-        db.execSQL("ALTER TABLE saved ADD COLUMN moment TEXT")
+        if (old < 2) {
+            db.execSQL("ALTER TABLE saved ADD COLUMN days TEXT")
+            db.execSQL("ALTER TABLE saved ADD COLUMN moment TEXT")
+        }
+        if (old < 3) createMemory(db) else db.execSQL("ALTER TABLE memory ADD COLUMN link TEXT")
     }
 
     // Everything of one kind ("note", "reminder" or "list"), oldest first.
@@ -71,4 +83,40 @@ class Store(context: Context, file: String? = "hven.db") : SQLiteOpenHelper(cont
     fun delete(items: List<Saved>) {
         for (item in items) writableDatabase.delete("saved", "id = ?", arrayOf(item.id.toString()))
     }
+
+    override fun memories(): List<Memory> =
+        readableDatabase.rawQuery("SELECT id, kind, key, value, modified, link FROM memory ORDER BY id", null).use {
+            buildList {
+                while (it.moveToNext()) add(Memory(it.getLong(0), it.getString(1), it.getString(2), it.getString(3), it.getLong(4), it.getString(5)))
+            }
+        }
+
+    // Adds a memory if old is null and its key is free. Otherwise replaces old, if it is still as it was read.
+    override fun save(old: Memory?, new: Memory): Boolean {
+        val row = ContentValues().apply {
+            put("kind", new.kind)
+            put("key", new.key)
+            put("match_key", memoryKey(new.key))
+            put("value", new.value)
+            put("link", new.link)
+            put("modified", System.currentTimeMillis())
+        }
+        return if (old == null) writableDatabase.insertWithOnConflict("memory", null, row, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+            else writableDatabase.update("memory", row, UNCHANGED, unchanged(old)) == 1
+    }
+
+    // Deletes all of them, or none if one is no longer as it was read.
+    override fun forget(items: List<Memory>): Boolean {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val all = items.all { db.delete("memory", UNCHANGED, unchanged(it)) == 1 }
+            if (all) db.setTransactionSuccessful()
+            return all
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun unchanged(memory: Memory) = arrayOf(memory.id.toString(), memory.key, memory.value, memory.modified.toString())
 }

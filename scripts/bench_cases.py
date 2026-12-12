@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from phone import check
+from phone import check, found, plain
 
 VERSION = 1
 MISSING = "hvenmissing927451"
@@ -19,8 +19,8 @@ IDLE_MESSAGE = "What's the capital of Spain? Just the city name."
 def cases_for(suite):
     if suite == "all":
         return cases_for("full") + cases_for("knowledge") + cases_for("files")
-    if suite in ("full", "knowledge", "files"):
-        path = Path("bench") / {"full": "cases.jsonl", "knowledge": "knowledge.jsonl", "files": "files.jsonl"}[suite]
+    if suite in ("full", "knowledge", "files", "memory"):
+        path = Path("bench") / {"full": "cases.jsonl", "knowledge": "knowledge.jsonl", "files": "files.jsonl", "memory": "memory.jsonl"}[suite]
         return [dict(json.loads(line), legacy=True) for line in path.read_text().splitlines()
                 if line.strip() and not line.startswith("#")]
     if suite == "confirm":
@@ -61,6 +61,21 @@ def probe_errors(case, answer):
     return []
 
 
+# What Hven opened (as if) or saved, from its trace: every call of the tool that worked must have all these words.
+# None instead of words: no call of the tool may have worked.
+def resolved_errors(case, calls):
+    failures = []
+    for tool, words in case.get("resolved", {}).items():
+        done = [plain(c["resolved"]) for c in calls if c["name"] == tool and "resolved" in c]
+        if words is None:
+            failures += [f"{tool} did {d}" for d in done]
+        elif not done:
+            failures.append(f"{tool} did nothing")
+        else:
+            failures += [f"{tool} did {d}, without {w}" for d in done for w in words if not found(w, d)]
+    return failures
+
+
 # Checks the event added to the test calendar against the fixed clock in the phone's timezone.
 def calendar_ok(event, zone):
     if not event or event.get("repeat") or event.get("all_day") or not re.search(r"\b(?:dentist|dental)\b", str(event.get("title", "")), re.I):
@@ -89,7 +104,7 @@ def errors(case, answer, setup):
     calls = answer["tool_calls"]
     names = [c["name"] for c in calls]
     if case.get("legacy"):
-        failures += check(case, answer)
+        failures += check(case, answer) + resolved_errors(case, calls)
         if case.get("no_tool") and names:
             failures.append(f"unexpected tools {names}")
         if any(tool not in names for tool in case.get("calls", [])):

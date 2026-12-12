@@ -64,7 +64,8 @@ class MainActivity : ComponentActivity() {
 
     // Debug builds only, for scripts/phone.py:
     // adb shell am start -n io.github.tostapane.hven/.MainActivity --es send "find my tax return" --ez new_chat true
-    // --es shared "…" attaches made-up shared text.
+    // --es shared "…" attaches made-up shared text. With new_chat, --ez keep_test_data true keeps what earlier test
+    // messages saved, and --ez temporary true starts a temporary chat.
     private fun sendTestMessage(intent: Intent) {
         if (!isDebuggable()) return
         intent.getStringExtra("bench_snapshot")?.let {
@@ -79,7 +80,8 @@ class MainActivity : ComponentActivity() {
             intent.getBooleanExtra("bench_raw", false),
             intent.getBooleanExtra("bench_overflow", false),
         ) else null
-        chat.sendWhenFree(text, intent.getBooleanExtra("new_chat", false), request, sharedText(null, intent.getStringExtra("shared")))
+        chat.sendWhenFree(text, intent.getBooleanExtra("new_chat", false), request, sharedText(null, intent.getStringExtra("shared")),
+            intent.getBooleanExtra("keep_test_data", false), intent.getBooleanExtra("temporary", false))
     }
 
     private fun isDebuggable() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0

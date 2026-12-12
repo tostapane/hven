@@ -9,6 +9,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.SQLException
 import android.media.AudioManager
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -26,7 +27,10 @@ sealed interface ToolResult {
     class Error(override val line: String) : Finished
     sealed interface Pending : ToolResult
     class NeedsPermission(val permissions: List<String>) : Pending
-    class NeedsConfirmation(val summary: String, val execute: () -> Finished) : Pending
+    open class NeedsConfirmation(val summary: String, val execute: () -> Finished) : Pending
+    // Picking one of the options is the confirmation: select gets its index, then execute runs.
+    class NeedsChoice(summary: String, val options: List<String>, val select: (Int) -> Unit, execute: () -> Finished) :
+        NeedsConfirmation(summary, execute)
     // Runs only if the user approves it, because this chat contains shared text (Guard.kt).
     class NeedsApproval(val summary: String, val execute: () -> ToolResult) : Pending
     class ChooseCalendar(val calendars: Map<Long, String>, val select: (Long) -> Unit) : Pending
@@ -35,34 +39,52 @@ sealed interface ToolResult {
 class Tools(private val context: Context, private val files: Files) {
     private val calendar = CalendarTools(PhoneCalendar(context.contentResolver))
 
-    private val contacts = ContactTools(context.contentResolver)
+    private val contacts = ContactTools(PhoneContacts(context.contentResolver))
     private val saved = SavedTools(context)
+    private val memory = MemoryTools(contacts::search)
     private val apps = AppTools(context)
     private val media = MediaTools { context.getSystemService(AudioManager::class.java) }
     private val phone = PhoneTools(context, media)
     private val notifications = NotificationTools(context)
     private var openedApp = false
+    private var temporary = false
     private val guard = Guard()
 
     // Android can open one external activity before Hven goes into the background.
     // Only a new message from the user allows actions again after notifications were read. message is only what the
     // user typed: a number in shared text doesn't count as given by the user.
-    fun beginTurn(message: String, sharedText: Boolean) {
+    // temporary: this chat doesn't read or write memories.
+    fun beginTurn(message: String, sharedText: Boolean, temporary: Boolean) {
         openedApp = false
+        this.temporary = temporary
         guard.readNotifications = false
         if (sharedText) guard.sharedText = true
         contacts.rememberUserText(message)
     }
 
     // A new chat cannot act on ids from an older conversation.
-    fun forget() {
+    fun forget(keepTestData: Boolean = false) {
         guard.sharedText = false
         files.forget()
         calendar.forget()
         contacts.forget()
-        saved.forget()
+        saved.forget(keepTestData)
+        memory.forget()
         media.forget()
     }
+
+    private fun memories(preview: Boolean): Memories? = if (temporary) null else saved.store(preview)
+
+    // For the Memory screen. The user acts without the model here, so Guard doesn't apply.
+    fun savedMemories(): List<Memory> = saved.store(preview = false).memories()
+
+    fun editMemory(old: Memory, key: String, value: String): ToolResult {
+        val permission = Manifest.permission.READ_CONTACTS
+        if (old.kind == "person" && !granted(permission)) return ToolResult.NeedsPermission(listOf(permission))
+        return memory.edit(saved.store(preview = false), old, key, value)
+    }
+
+    fun forgetMemories(items: List<Memory>): ToolResult = memory.forget(saved.store(preview = false), items)
 
     // Before Android 13 notifications need no permission, but the user can still turn them off.
     // Access to other apps' notifications is a switch in Android's settings, not a normal permission.
@@ -76,7 +98,7 @@ class Tools(private val context: Context, private val files: Files) {
         }
     }
 
-    // Test messages cannot access the personal calendar, contacts, notifications or installed apps, and never
+    // Test messages cannot access the personal calendar, contacts, memories, notifications or installed apps, and never
     // open another app. approved: the user said yes to this exact call.
     fun run(call: ToolCall, trace: JSONObject?, debugMessage: Boolean, approved: Boolean): ToolResult {
         val preview = trace != null || Overnight.enabled || debugMessage
@@ -86,12 +108,10 @@ class Tools(private val context: Context, private val files: Files) {
             trace?.put("dispatch", "blocked")
             return ToolResult.Error("Not done: no actions in the same message after reading notifications. The user can ask for it in a new message.")
         }
-        if (call.name == "find_contact" && preview) {
-            trace?.put("dispatch", "blocked")
-            return ToolResult.Error("Contacts unavailable in benchmark mode.")
-        }
         if (!preview) {
-            val missing = call.tool.permissions.filterNot(::granted)
+            val linksContact = !temporary && call.name == "remember" && call.args.text("kind") == "person"
+            val needed = call.tool.permissions + if (linksContact) listOf(Manifest.permission.READ_CONTACTS) else emptyList()
+            val missing = needed.filterNot(::granted)
             if (missing.isNotEmpty()) return ToolResult.NeedsPermission(missing)
         }
         val ask = verdict == Guard.Verdict.ASK
@@ -107,11 +127,21 @@ class Tools(private val context: Context, private val files: Files) {
             trace?.put("dispatch", "executed")
             return saved.run(call, preview)
         }
+        if (call.name in memory.names) {
+            trace?.put("dispatch", "executed")
+            return memory.run(call, memories(preview), preview).also {
+                if (call.tool.action && it is ToolResult.Success) trace?.put("resolved", it.line)
+            }
+        }
         val args = call.args
         if (!call.tool.action) {
             trace?.put("dispatch", "executed")
             return when (call.name) {
-                "find_contact" -> contacts.find(args.text("name"))
+                "find_contact" -> try {
+                    contacts.find(args.text("name"), memory.find(memories(preview), "person", args.text("name")), preview)
+                } catch (e: SQLException) {
+                    storageError(e)
+                }
                 "calculate", "days_until", "convert", "time_in" ->
                     Compute.run(call, ModelConfig.clock?.atZone(ZoneId.systemDefault()) ?: ZonedDateTime.now())
                 "phone_status" -> phone.status(preview)
@@ -143,8 +173,10 @@ class Tools(private val context: Context, private val files: Files) {
                 "set_alarm" -> ClockTools.alarm(args)
                 "stop_ringing_timers" -> ClockTools.stopRinging()
                 "show_timers" -> ClockTools.showTimers()
-                "call", "draft_email", "draft_message", "add_contact" -> contacts.prepare(call)
-                "open_app", "navigate", "web_search" -> apps.prepare(call, preview)
+                "call", "draft_email", "add_contact" -> contacts.prepare(call)
+                "draft_message" -> contacts.prepare(call, memory.messagingApp(memories(preview)))
+                "navigate" -> apps.prepare(call, preview, memory.place(memories(preview), args.text("destination")))
+                "open_app", "web_search" -> apps.prepare(call, preview)
                 "open_file" -> files.open(args.text("id"))
                 "share_file" -> files.share(args.text("id"))
                 "share_text" -> shareText(context, args.text("text"))
@@ -152,12 +184,13 @@ class Tools(private val context: Context, private val files: Files) {
                 "open_settings" -> phone.settings(args.text("panel"))
                 else -> null
             }
-        } catch (e: IllegalArgumentException) {
-            return ToolResult.Error(e.message ?: "Invalid request.")
+        } catch (e: RuntimeException) {
+            return storageError(e)
         } ?: return ToolResult.Error("Couldn't do that: the request had missing or invalid values.")
-        // The model reads the same reply as in real use. The trace tells that nothing was opened.
+        // The model reads the same reply as in real use. The trace tells that nothing was opened,
+        // and what would have been: the real address, app and recipient.
         if (preview) {
-            trace?.put("dispatch", "blocked")
+            trace?.put("dispatch", "blocked")?.put("resolved", action.details ?: action.line)
             openedApp = true
             return ToolResult.Success(action.line)
         }

@@ -3,6 +3,7 @@ package io.github.tostapane.hven
 
 import android.app.Application
 import android.content.pm.ApplicationInfo
+import android.database.SQLException
 import android.net.Uri
 import android.os.Build
 import android.util.Log
@@ -22,6 +23,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -109,6 +112,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     var asksFirst by mutableStateOf(false)
         private set
 
+    // This chat doesn't read or write memories, until New chat.
+    var temporary by mutableStateOf(false)
+        private set
+    // What the Memory screen shows: null until read, and what went wrong with the last change.
+    var memories by mutableStateOf<List<Memory>?>(null)
+        private set
+    var memoryError by mutableStateOf("")
+        private set
+
     init {
         viewModelScope.launch(modelThread) {
             if (!Cpu.supported()) {
@@ -180,6 +192,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // testText is made-up shared text for a test. A real attachment never goes into a test message.
     private fun send(
         text: String, request: BenchRequest?, restorePrefix: Boolean, debugMessage: Boolean = false, testText: SharedText? = null,
+        keepTestData: Boolean = false,
     ) {
         if (!ready || generating || text.isBlank()) return
         val test = request != null || debugMessage
@@ -191,6 +204,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         messages += Message(fromUser = false, text = "")
         generating = true
         stopped = false
+        val temporaryChat = temporary
         viewModelScope.launch(modelThread) {
             val overnight = Overnight.enabled || request != null
             val fixed = request?.takeIf { it.fixed }
@@ -200,8 +214,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 messages[messages.lastIndex] = Message(fromUser = false, text = shown.toString())
             }
             val restoreStart = System.nanoTime()
-            val restored = !restorePrefix || restoreBenchmarkPrefix()
-            tools.beginTurn(text, sharedText = shared != null)
+            val restored = !restorePrefix || restoreBenchmarkPrefix(keepTestData)
+            tools.beginTurn(text, sharedText = shared != null, temporary = temporaryChat)
             val restoreMs = if (restorePrefix) secondsSince(restoreStart) * 1000 else null
             val preparationError = when {
                 !restored -> "restore_failed"
@@ -341,20 +355,24 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // Test messages from adb (see MainActivity): wait for the model to be free, then send.
-    internal fun sendWhenFree(text: String, newChat: Boolean, request: BenchRequest?, testText: SharedText?) {
+    // Test messages from adb (see MainActivity): wait for the model to be free, then send. Both flags need newChat:
+    // keepTestData goes on with what the test saved, temporaryChat starts a temporary chat.
+    internal fun sendWhenFree(
+        text: String, newChat: Boolean, request: BenchRequest?, testText: SharedText?, keepTestData: Boolean, temporaryChat: Boolean,
+    ) {
         viewModelScope.launch {
             while (!ready || generating) delay(200)
             if (request == null) {
-                if (newChat) resetChat()
+                if (newChat) resetChat(keepTestData, temporaryChat)
                 send(text, null, restorePrefix = false, debugMessage = true, testText = testText)
             } else {
                 val reset = newChat || request.fixed
                 if (reset) {
                     messages.clear()
                     asksFirst = false
+                    temporary = temporaryChat
                 }
-                send(text, request, restorePrefix = reset, testText = testText)
+                send(text, request, restorePrefix = reset, testText = testText, keepTestData = keepTestData)
             }
         }
     }
@@ -383,20 +401,23 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // A benchmark case reports a failed cache restore and leaves rebuilding the prefix to normal chat.
-    private fun restoreBenchmarkPrefix(): Boolean {
+    private fun restoreBenchmarkPrefix(keepTestData: Boolean): Boolean {
         isFirstTurn = true
         receipt = ""
-        tools.forget()
+        tools.forget(keepTestData)
         val copy = warm ?: return false
         return LlamaEngine.restoreState(handle, copy)
     }
 
     // Suspend the model loop until Android or the user answers. Stop also releases the wait.
     private suspend fun ask(request: ToolResult.Pending): Boolean = withContext(Dispatchers.Main) {
-        if (stopped) return@withContext false
+        if (stopped) false else show(request)
+    }
+
+    private suspend fun show(request: ToolResult.Pending): Boolean {
         val pending = ToolPrompt(request)
         prompt = pending
-        try {
+        return try {
             pending.answer.await()
         } finally {
             prompt = null
@@ -452,6 +473,29 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun removeAttachment() { attachment = null }
+
+    fun readMemories() = changeMemories(null)
+
+    fun editMemory(old: Memory, key: String, value: String) = changeMemories { tools.editMemory(old, key, value) }
+
+    fun forgetMemories(items: List<Memory>) = changeMemories { tools.forgetMemories(items) }
+
+    // A change from the Memory screen, with the dialogs the tools use. The model never hears of it.
+    private fun changeMemories(change: (() -> ToolResult)?) {
+        viewModelScope.launch {
+            suspend fun <T> io(block: () -> T) = withContext(Dispatchers.IO) { block() }
+            var result = change?.let { io(it) }
+            if (change != null && result is ToolResult.NeedsPermission && show(result)) result = io(change)
+            if (result is ToolResult.NeedsPermission) result = ToolResult.Error("Permission denied.")
+            if (result is ToolResult.NeedsConfirmation) result = if (show(result)) io(result.execute) else null
+            memoryError = (result as? ToolResult.Error)?.line.orEmpty()
+            try {
+                memories = io(tools::savedMemories)
+            } catch (e: SQLException) {
+                memoryError = "Couldn't use Hven's storage."
+            }
+        }
+    }
 
     fun addFolder(tree: Uri) {
         files.addFolder(tree)
@@ -579,16 +623,24 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         resetChat()
     }
 
-    private fun resetChat() {
+    // A new chat without memories.
+    fun temporaryChat() {
+        if (!ready || generating) return
+        attachment = null
+        resetChat(temporaryChat = true)
+    }
+
+    private fun resetChat(keepTestData: Boolean = false, temporaryChat: Boolean = false) {
         if (!ready || generating) return
         messages.clear()
         asksFirst = false
+        temporary = temporaryChat
         status = ""
         viewModelScope.launch(modelThread) {
             if (!warmUp()) status = "Couldn't read the system prompt."
             isFirstTurn = true
             receipt = ""
-            tools.forget()
+            tools.forget(keepTestData)
         }
     }
 
@@ -627,6 +679,8 @@ private fun memoryMb(field: String): Long =
 fun ChatScreen(chat: ChatViewModel) {
     var input by remember { mutableStateOf("") }
     var showFolders by remember { mutableStateOf(false) }
+    var showMemory by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) chat.addFolder(tree)
     }
@@ -639,6 +693,10 @@ fun ChatScreen(chat: ChatViewModel) {
             onRemove = chat::removeFolder,
             onClose = { showFolders = false },
         )
+    }
+
+    if (showMemory && !Overnight.enabled) {
+        MemoryDialog(chat.memories, chat.memoryError, chat::editMemory, chat::forgetMemories) { showMemory = false }
     }
 
     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
@@ -655,7 +713,17 @@ fun ChatScreen(chat: ChatViewModel) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(chat.status, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { showFolders = true }, enabled = !Overnight.enabled) { Text("Folders") }
+                Box {
+                    TextButton(onClick = { showMenu = true }, enabled = !Overnight.enabled) { Text("Menu") }
+                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                        val free = !chat.generating
+                        DropdownMenuItem(text = { Text("Folders") }, onClick = { showMenu = false; showFolders = true })
+                        DropdownMenuItem(text = { Text("Memory") }, enabled = free,
+                            onClick = { showMenu = false; chat.readMemories(); showMemory = true })
+                        DropdownMenuItem(text = { Text("Temporary chat") }, enabled = chat.ready && free,
+                            onClick = { showMenu = false; chat.temporaryChat() })
+                    }
+                }
                 TextButton(onClick = chat::newChat, enabled = chat.ready && !chat.generating) {
                     Text("New chat")
                 }
@@ -678,14 +746,8 @@ fun ChatScreen(chat: ChatViewModel) {
                 items(chat.messages.asReversed()) { message -> MessageBubble(message) }
             }
 
-            if (chat.asksFirst) {
-                Text(
-                    "This chat contains shared text: Hven asks before every action. New chat turns this off.",
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+            if (chat.temporary) ChatNotice("Temporary chat: Hven doesn't use or save memories here. New chat turns this off.")
+            if (chat.asksFirst) ChatNotice("This chat contains shared text: Hven asks before every action. New chat turns this off.")
             chat.attachment?.let { AttachmentCard(it, chat::removeAttachment) }
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
@@ -707,6 +769,15 @@ fun ChatScreen(chat: ChatViewModel) {
         }
     }
 }
+
+// What is different about this chat.
+@Composable
+private fun ChatNotice(text: String) = Text(
+    text,
+    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+    style = MaterialTheme.typography.bodySmall,
+    color = MaterialTheme.colorScheme.primary,
+)
 
 // The folders Hven may search, each with Remove; "Add folder" opens Android's folder picker.
 @Composable

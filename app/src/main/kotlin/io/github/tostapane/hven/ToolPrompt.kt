@@ -32,19 +32,14 @@ fun ToolDialog(prompt: ToolPrompt) {
     val activity = LocalActivity.current ?: return
     val cancel: () -> Unit = { prompt.answer.complete(false) }
     when (val request = prompt.request) {
-        is ToolResult.ChooseCalendar -> AlertDialog(
-            onDismissRequest = cancel,
-            title = { Text("Choose a calendar for this chat") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    for ((id, label) in request.calendars) {
-                        TextButton(onClick = { request.select(id); prompt.answer.complete(true) }) { Text(label) }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
-        )
+        is ToolResult.ChooseCalendar -> ChoiceDialog("Choose a calendar for this chat", null, request.calendars.values.toList(), cancel) {
+            request.select(request.calendars.keys.elementAt(it))
+            prompt.answer.complete(true)
+        }
+        is ToolResult.NeedsChoice -> ChoiceDialog("Choose the contact to save", request.summary, request.options, cancel) {
+            request.select(it)
+            prompt.answer.complete(true)
+        }
         is ToolResult.NeedsConfirmation -> ConfirmDialog(request.summary, prompt, cancel)
         is ToolResult.NeedsApproval -> ConfirmDialog(request.summary, prompt, cancel)
         is ToolResult.NeedsPermission -> {
@@ -89,6 +84,21 @@ fun ToolDialog(prompt: ToolPrompt) {
         }
     }
 }
+
+// One tap picks an option.
+@Composable
+private fun ChoiceDialog(title: String, summary: String?, options: List<String>, cancel: () -> Unit, pick: (Int) -> Unit) = AlertDialog(
+    onDismissRequest = cancel,
+    title = { Text(title) },
+    text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            if (summary != null) Text(summary)
+            options.forEachIndexed { index, option -> TextButton(onClick = { pick(index) }) { Text(option) } }
+        }
+    },
+    confirmButton = {},
+    dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
+)
 
 @Composable
 private fun ConfirmDialog(summary: String, prompt: ToolPrompt, cancel: () -> Unit) = AlertDialog(

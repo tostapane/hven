@@ -55,8 +55,8 @@ def save(path, data):
 def validate(plan):
     if not isinstance(plan, dict) or set(plan) - {"suite", "profiles", "seeds"}:
         raise ValueError("expected suite, seeds and profiles in the plan")
-    if plan.get("suite") not in ("tune", "confirm", "full", "knowledge", "files", "all"):
-        raise ValueError("suite must be tune, confirm, full, knowledge, files or all")
+    if plan.get("suite") not in ("tune", "confirm", "full", "knowledge", "files", "memory", "all"):
+        raise ValueError("suite must be tune, confirm, full, knowledge, files, memory or all")
     seeds = plan.get("seeds")
     if not isinstance(seeds, list) or not seeds or any(type(s) is not int or not 0 <= s < 2**31 for s in seeds):
         raise ValueError("seeds must be a list of whole numbers from 0, one per round")
@@ -115,7 +115,8 @@ def suite_hash(suite):
     files = [Path(__file__), Path("scripts/speed_test.py"), Path("scripts/bench_cases.py"), Path("scripts/phone.py"),
              Path("bench/long-text.txt")]
     files += [Path(f"bench/{name}.jsonl") for name, used in
-              (("cases", suite in ("full", "all")), ("knowledge", suite in ("knowledge", "all")), ("files", suite in ("files", "all")))
+              (("cases", suite in ("full", "all")), ("knowledge", suite in ("knowledge", "all")), ("files", suite in ("files", "all")),
+               ("memory", suite == "memory"))
               if used]
     digest = hashlib.sha256()
     for path in files:
@@ -249,6 +250,7 @@ def run_attempt(path, state, campaign, profile, record, timeout):
             if case.get("text"):
                 message += "\n\n" + Path(case["text"]).read_text()[:case["chars"]]
             fields = {"send": message, "new_chat": case.get("new_chat", True)}
+            fields.update({key: case[key] for key in ("shared", "keep_test_data", "temporary") if key in case})
             if "probe" in case:
                 p, n = case["probe"]
                 fields.update(bench_prompt=p, bench_output=n, bench_raw=p <= 64)

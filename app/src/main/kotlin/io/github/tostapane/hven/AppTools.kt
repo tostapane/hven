@@ -38,15 +38,17 @@ class AppTools(private val context: Context) {
         .map { App(it, "test." + it.lowercase().replace(" ", "")) }
 
     // Throws IllegalArgumentException with a message for the model when the request can't be prepared.
-    fun prepare(call: ToolCall, preview: Boolean): PhoneIntent = when (call.name) {
+    // place: the saved place the destination stands for.
+    fun prepare(call: ToolCall, preview: Boolean, place: Memory? = null): PhoneIntent = when (call.name) {
         "open_app" -> {
             val app = chooseApp(call.args.text("name"), if (preview) testApps else installedApps())
             PhoneIntent(launcherIntent().setClassName(app.packageName, app.activity), "Opening ${app.name}.", details = app.name)
         }
         "navigate" -> {
-            val place = text(call, "destination")
-            PhoneIntent(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place))),
-                "Opening the maps app on '$place'. The user starts the route there.")
+            val destination = place?.value ?: text(call, "destination")
+            PhoneIntent(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(destination))),
+                "Opening the maps app on '$destination'" + (place?.let { " (${it.key})" } ?: "") + ". The user starts the route there.",
+                details = place?.let { "Destination: ${it.value} (${it.key})" })
         }
         else -> {
             val query = text(call, "query")

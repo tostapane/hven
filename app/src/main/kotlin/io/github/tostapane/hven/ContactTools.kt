@@ -2,33 +2,23 @@
 // returned in this chat can become recipients. Messaging apps handle the final Send.
 package io.github.tostapane.hven
 
-import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
-import android.provider.ContactsContract.CommonDataKinds.Email
-import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.Contacts
-import android.provider.ContactsContract.Data
 import android.provider.ContactsContract.Intents.Insert
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+private const val MAX_SHOWN = 8
+
 private val phonePattern = Regex("""\+?[0-9]{3,15}""")
-private val emailPattern = Regex("""[\w.+%-]+@[\w.-]+\.[a-zA-Z]{2,}""")
+internal val emailPattern = Regex("""[\w.+%-]+@[\w.-]+\.[a-zA-Z]{2,}""")
 
 // Keep an international prefix, but reject extensions, service codes and arbitrary dial strings.
 internal fun phoneNumber(raw: String): String? =
     raw.replace(Regex("""[ ().-]"""), "").takeIf { phonePattern.matches(it) }
 
-private class Contact(val name: String) {
-    val numbers = linkedSetOf<String>()
-    val emails = linkedSetOf<String>()
-
-    // A short, unambiguous result, including contacts missing a phone number or email.
-    fun line() = "$name: phone ${numbers.joinToString().ifEmpty { "none" }}, email ${emails.joinToString().ifEmpty { "none" }}"
-}
-
-class ContactTools(private val resolver: ContentResolver) {
+class ContactTools(private val phone: ContactSource) {
     private val numbers = mutableMapOf<String, String>()
     private val emails = mutableSetOf<String>()
 
@@ -46,45 +36,47 @@ class ContactTools(private val resolver: ContentResolver) {
         emailPattern.findAll(text).forEach { emails.add(it.value.lowercase()) }
     }
 
-    // Group rows by contact id so two people with the same name stay distinct.
-    fun find(query: String): ToolResult.Finished {
+    private fun source(preview: Boolean) = if (preview) TestContacts else phone
+
+    // Contacts by name, or the one linked to a saved relationship such as mum. Tests see made-up contacts.
+    fun find(query: String, saved: Memory?, preview: Boolean): ToolResult.Finished = try {
+        if (saved != null) ToolResult.Success("${saved.key} is ${usable(linked(saved, preview))}")
+        else {
+            val matches = search(query, preview)
+            val more = if (matches.size > MAX_SHOWN) "\nMore matches. Ask for a more specific name." else ""
+            ToolResult.Success(matches.take(MAX_SHOWN).joinToString("\n", transform = ::usable).ifEmpty { "No contact matches '$query'." } + more)
+        }
+    } catch (e: IllegalArgumentException) {
+        ToolResult.Error(e.message ?: "Couldn't read contacts.")
+    }
+
+    // From now on in this chat the contact can be called and written to.
+    private fun usable(contact: Contact): String {
+        contact.numbers.forEach { numbers[it] = contact.name }
+        contact.emails.forEach { emails += it.lowercase() }
+        return contact.line()
+    }
+
+    // Contacts with every word in the name, the exact name first.
+    fun search(query: String, preview: Boolean): List<Contact> {
         val name = normalize(query)
-        if (name.isBlank()) return ToolResult.Error("Give a contact name.")
-        val words = name.split(' ')
-        val matches = mutableMapOf<Long, Contact>()
-        val columns = arrayOf(Data.CONTACT_ID, Data.DISPLAY_NAME_PRIMARY, Data.MIMETYPE, Data.DATA1, Phone.NORMALIZED_NUMBER)
-        val types = arrayOf(Phone.CONTENT_ITEM_TYPE, Email.CONTENT_ITEM_TYPE)
-        try {
-            val rows = resolver.query(Data.CONTENT_URI, columns, "${Data.MIMETYPE} IN (?,?)", types, null)
-                ?: return ToolResult.Error("Contacts unavailable.")
-            rows.use {
-                while (it.moveToNext()) {
-                    val display = it.getString(1)?.replace(Regex("[\\r\\n]+"), " ") ?: continue
-                    val key = normalize(display)
-                    if (!words.all { word -> word in key }) continue
-                    val value = it.getString(3) ?: continue
-                    val contact = matches.getOrPut(it.getLong(0)) { Contact(display) }
-                    if (it.getString(2) == Phone.CONTENT_ITEM_TYPE) {
-                        val phone = it.getString(4)?.let(::phoneNumber) ?: phoneNumber(value)
-                        if (phone != null) contact.numbers += phone
-                    } else if (emailPattern.matches(value)) contact.emails += value
-                }
-            }
-        } catch (e: RuntimeException) {
-            return ToolResult.Error("Couldn't read contacts.")
+        require(name.isNotEmpty()) { "Give a contact name." }
+        return source(preview).contacts { contact -> name.split(' ').all { it in normalize(contact) } }.sortedBy { normalize(it.name) != name }
+    }
+
+    // Never guesses from the saved name: that could be someone else with the same name.
+    private fun linked(saved: Memory, preview: Boolean): Contact {
+        val link = requireNotNull(saved.link) {
+            "'${saved.key}' is saved as ${saved.value}, not linked to a contact. Save it again with remember, so the user picks the contact, or ask for the number."
         }
-        val shown = matches.values.sortedBy { normalize(it.name) != name }.take(8)
-        if (shown.isEmpty()) return ToolResult.Success("No contact matches '$query'.")
-        for (person in shown) {
-            person.numbers.forEach { numbers[it] = person.name }
-            person.emails.forEach { emails += it.lowercase() }
+        return requireNotNull(source(preview).linked(link)) {
+            "The contact linked to '${saved.key}' (${saved.value}) is gone or has no number or email. Ask the user who it is now, then save it again with remember."
         }
-        val more = if (matches.size > shown.size) "\nMore matches. Ask for a more specific name." else ""
-        return ToolResult.Success(shown.joinToString("\n") { it.line() } + more)
     }
 
     // Prepare the action, leaving confirmation, benchmark capture and launch to Tools.
-    fun prepare(call: ToolCall): PhoneIntent {
+    // messagingApp: the user's saved preference, for a message that doesn't name an app.
+    fun prepare(call: ToolCall, messagingApp: String? = null): PhoneIntent {
         val args = call.args
         val number = args["number"]?.let {
             phoneNumber(it.jsonPrimitive.content) ?: throw IllegalArgumentException("Give a valid phone number.")
@@ -105,7 +97,7 @@ class ContactTools(private val resolver: ContentResolver) {
                 args["email"]?.let { intent.putExtra(Insert.EMAIL, address(it.jsonPrimitive.content)) }
                 PhoneIntent(intent, "Contact form ready for $name. Tap Save to add it.")
             }
-            "draft_message" -> message(args, number)
+            "draft_message" -> message(args, number, messagingApp ?: "sms")
             "draft_email" -> email(args)
             else -> throw IllegalArgumentException("Unknown contact action.")
         }
@@ -132,10 +124,10 @@ class ContactTools(private val resolver: ContentResolver) {
     }
 
     // Pin chat links to the requested app so a browser never receives private draft text.
-    private fun message(args: JsonObject, number: String?): PhoneIntent {
+    private fun message(args: JsonObject, number: String?, usual: String): PhoneIntent {
         val text = args.text("text")
         require(text.isNotBlank()) { "Give the message text." }
-        val app = args["app"]?.jsonPrimitive?.content ?: "sms"
+        val app = args["app"]?.jsonPrimitive?.content ?: usual
         val details = draftDetails(app, number, number?.let(numbers::getValue).orEmpty(), text)
         if (app == "sms") {
             val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${number.orEmpty()}"))

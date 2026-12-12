@@ -86,7 +86,7 @@
   },
   {
     "name": "find_contact",
-    "description": "Find phone numbers and emails by contact name. Ask which one if there are multiple matches.",
+    "description": "Find phone numbers and emails by contact name, or by a saved relationship such as mum. Ask which one if there are multiple matches.",
     "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
     "hven": {"kind": "read", "permissions": ["android.permission.READ_CONTACTS"]}
   },
@@ -110,7 +110,7 @@
     "parameters": {"type": "object", "properties": {
       "number": {"type": "string", "description": "Omit only when the user will pick the chat"},
       "text": {"type": "string", "maxLength": 500},
-      "app": {"type": "string", "enum": ["sms", "whatsapp", "telegram", "signal"], "description": "Default sms"}
+      "app": {"type": "string", "enum": ["sms", "whatsapp", "telegram", "signal"], "description": "Only if the user names one. Otherwise their usual app is used"}
     }, "required": ["text"]},
     "hven": {"kind": "action"}
   },
@@ -252,7 +252,7 @@
   {
     "name": "navigate",
     "description": "Open the maps app on a destination. The user starts the route.",
-    "parameters": {"type": "object", "properties": {"destination": {"type": "string"}}, "required": ["destination"]},
+    "parameters": {"type": "object", "properties": {"destination": {"type": "string", "description": "A place, an address or a saved place such as home"}}, "required": ["destination"]},
     "hven": {"kind": "action"}
   },
   {
@@ -307,6 +307,28 @@
     "description": "Read the phone's recent notifications; with an app, only that app's.",
     "parameters": {"type": "object", "properties": {"app": {"type": "string"}}, "required": []},
     "hven": {"kind": "read", "permissions": ["android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"]}
+  },
+  {
+    "name": "remember",
+    "description": "Keep something about the user for later chats, only when they ask you to remember it. The same kind and key replaces the old value. Not for tasks: use add_reminder.",
+    "parameters": {"type": "object", "properties": {
+      "kind": {"type": "string", "enum": ["person", "place", "preference", "fact"]},
+      "key": {"type": "string", "maxLength": 50, "description": "A short name for it, e.g. mum, home, shoe size. For the app draft_message should use, the key must be exactly: messaging app"},
+      "value": {"type": "string", "maxLength": 200, "description": "e.g. the person's name, the address, 42, whatsapp"}
+    }, "required": ["kind", "key", "value"]},
+    "hven": {"kind": "action", "confirm": true}
+  },
+  {
+    "name": "recall",
+    "description": "Look up what the user asked you to remember. Use it before saying you don't know something about them. Omit query to list everything. Returns ids.",
+    "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "e.g. shoe size"}}, "required": []},
+    "hven": {"kind": "read"}
+  },
+  {
+    "name": "forget_memory",
+    "description": "Delete memories by id after confirmation. Use recall first.",
+    "parameters": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "integer"}}}, "required": ["ids"]},
+    "hven": {"kind": "action", "confirm": true}
   },
   {
     "name": "find_files",

@@ -66,6 +66,14 @@ internal fun schedule(args: JsonObject, now: ZonedDateTime, item: Saved): Saved 
 // "To-do", "todo list" and "to do" are the same list.
 internal fun listKey(name: String) = normalize(name).removeSuffix("list").replace(" ", "")
 
+// What the model reads when a request is wrong or the storage fails. Anything else is a bug.
+internal fun storageError(e: RuntimeException) = ToolResult.Error(when (e) {
+    is DateTimeException -> "Invalid date or time."
+    is IllegalArgumentException -> e.message ?: "Invalid request."
+    is SQLException -> "Couldn't use Hven's storage."
+    else -> throw e
+})
+
 class SavedTools(private val context: Context) {
     val names = setOf("add_note", "find_notes", "edit_note", "delete_notes", "add_reminder", "find_reminders",
         "edit_reminder", "delete_reminders", "add_to_list", "remove_from_list", "show_list")
@@ -73,15 +81,19 @@ class SavedTools(private val context: Context) {
     private var scratch = Store(context, null)
     private val shown = mutableSetOf<Long>()
 
-    // A new chat can't use old ids, and a test starts with nothing saved.
-    fun forget() {
+    // A new chat can't use old ids, and a test starts with nothing saved. keepTestData: the test goes on in a new chat.
+    fun forget(keepTestData: Boolean) {
         shown.clear()
+        if (keepTestData) return
         scratch.close()
         scratch = Store(context, null)
     }
 
+    // The user's data, or the table tests use.
+    fun store(preview: Boolean) = if (preview) scratch else saved
+
     fun run(call: ToolCall, preview: Boolean): ToolResult {
-        val store = if (preview) scratch else saved
+        val store = store(preview)
         val args = call.args
         return try {
             when (call.name) {
@@ -100,17 +112,9 @@ class SavedTools(private val context: Context) {
                 else -> list(store, call)
             }
         } catch (e: RuntimeException) {
-            error(e)
+            storageError(e)
         }
     }
-
-    // What the model reads when a request is wrong or the storage fails. Anything else is a bug.
-    private fun error(e: RuntimeException) = ToolResult.Error(when (e) {
-        is DateTimeException -> "Invalid date or time."
-        is IllegalArgumentException -> e.message ?: "Invalid request."
-        is SQLException -> "Couldn't use Hven's storage."
-        else -> throw e
-    })
 
     private fun text(args: JsonObject, key: String = "text") = args.text(key).trim().also { require(it.isNotEmpty()) { "Give the text." } }
 
@@ -166,7 +170,7 @@ class SavedTools(private val context: Context) {
                 if (kind == "reminder" && !preview) Reminders.refresh(context, store)
                 ToolResult.Success("Changed: " + line(new) + if (kind == "reminder") lateWarning(preview) else "")
             } catch (e: RuntimeException) {
-                error(e)
+                storageError(e)
             }
         }
         val series = if (old.days.isEmpty()) "" else "\n\nThis changes every repeat."
@@ -200,7 +204,7 @@ class SavedTools(private val context: Context) {
                 if (kind == "reminder" && !preview) Reminders.refresh(context, store)
                 ToolResult.Success("Deleted ${items.size} $kind(s).")
             } catch (e: RuntimeException) {
-                error(e)
+                storageError(e)
             }
         }
         val series = if (items.all { it.days.isEmpty() }) "" else "\n\nRepeating reminders are deleted with every repeat."

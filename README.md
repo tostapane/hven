@@ -3,7 +3,7 @@
 Hven is a private Android assistant. It runs a small language model on your phone, without a cloud service,
 an account or Google services. The goal is to make everyday actions fast and reliable on ordinary phones.
 
-**Early development.** The app streams replies and can use 44 tools for timers, alarms, calendar events, contacts, communication, reminders, notes, lists, notifications, calculations, phone status, settings, music, volume, apps, maps, web searches, files and sharing. You still need to install a model manually.
+**Early development.** The app streams replies and can use 47 tools for timers, alarms, calendar events, contacts, communication, reminders, notes, lists, memories, notifications, calculations, phone status, settings, music, volume, apps, maps, web searches, files and sharing. You still need to install a model manually.
 The models can pick the wrong action or values. Check the result in the app that opens.
 
 ## What works
@@ -25,6 +25,10 @@ The models can pick the wrong action or values. Check the result in the app that
 - Reminders ring as a notification, also after a restart, and can repeat on chosen weekdays. Notes, reminders and lists stay in Hven's private
   storage and are visible only through the chat. Uninstalling Hven deletes them. Editing or deleting notes and
   reminders requires confirmation.
+- Hven remembers people, places, preferences and facts when you ask it to and confirm. They stay in its private storage
+  after New chat, and Hven looks them up only when needed. Forgetting them also needs your confirmation.
+  A saved person is linked to the contact you confirm, so "call mum" works, and so do "take me home" and a usual messaging app.
+  **Menu → Memory** lists everything, to edit or delete it yourself. A **Temporary chat** doesn't use or save memories.
 - Arithmetic, unit conversions, days until a date and the time in other cities are computed by code on the phone.
 - Hven can open an installed app, show a place in your maps app or open a web search in your browser. Searches use
   DuckDuckGo. Hven itself stays offline and can't see the results.
@@ -34,7 +38,7 @@ The models can pick the wrong action or values. Check the result in the app that
   It can't see whether the player reacted.
 - Hven can read your current notifications if you turn on notification access in Android's settings. It connects only
   when you ask, then disconnects, and doesn't store them. After reading them it takes no action until your next message.
-- Use **Folders** to share folders through Android's picker. Hven keeps read-only access across restarts.
+- Use **Menu → Folders** to share folders through Android's picker. Hven keeps read-only access across restarts.
   Search returns up to five matches. Hven can read the first 2,000 characters of a `.txt` or `.md` file,
   and open any found file in the app that shows it.
 - Hven can share a found file or a text through Android's share menu. You pick the app and recipient. Hven can't see
