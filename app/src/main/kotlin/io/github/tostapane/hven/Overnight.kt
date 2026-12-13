@@ -28,6 +28,11 @@ internal object Overnight {
         private set
     var missingFile = DEFAULT_MISSING
         private set
+    // Off: a plain black screen, to measure what the dashboard costs.
+    var dashboard = true
+        private set
+    @Volatile var progress: BenchProgress? = null
+        private set
 
     // Debug activities keep the quiet guard across process death until the runner explicitly clears it.
     fun configure(context: Context, intent: Intent) {
@@ -41,7 +46,15 @@ internal object Overnight {
         enabled = mode
         if (intent.hasExtra("bench_counters")) counters = intent.getBooleanExtra("bench_counters", true)
         intent.getStringExtra("bench_missing")?.let { missingFile = it }
+        if (intent.hasExtra("dashboard")) dashboard = intent.getBooleanExtra("dashboard", true)
+        intent.getStringExtra("bench_progress")?.let { progress = BenchProgress.parse(it, benchClock()) }
     }
+
+    // The dashboard's night colors. Remembered, because every profile starts the app again.
+    fun night(context: Context) = context.getSharedPreferences("overnight", Context.MODE_PRIVATE).getBoolean("night", false)
+
+    fun setNight(context: Context, on: Boolean) =
+        context.getSharedPreferences("overnight", Context.MODE_PRIVATE).edit().putBoolean("night", on).apply()
 
     // Raw bytes read from storage by this process, with null for inaccessible counters.
     fun storageBytes(): Long? = procValues("/proc/self/io", setOf("read_bytes"))["read_bytes"]

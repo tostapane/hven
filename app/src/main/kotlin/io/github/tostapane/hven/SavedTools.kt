@@ -182,7 +182,7 @@ class SavedTools(private val context: Context) {
             }
         }
         val series = if (old.days.isEmpty()) "" else "\n\nThis changes every repeat."
-        return if (preview) execute() else ToolResult.NeedsConfirmation("Change:\n${line(old)}\n\nTo:\n${line(new)}$series", execute)
+        return ToolResult.NeedsConfirmation("Change:\n${line(old)}\n\nTo:\n${line(new)}$series", execute)
     }
 
     private fun line(item: Saved) = "id ${item.id}: ${item.describe(ModelConfig.now().zone)}"
@@ -213,7 +213,7 @@ class SavedTools(private val context: Context) {
             }
         }
         val series = if (items.all { it.days.isEmpty() }) "" else "\n\nRepeating reminders are deleted with every repeat."
-        return if (preview) execute() else ToolResult.NeedsConfirmation("Delete:\n" + items.joinToString("\n", transform = ::line) + series, execute)
+        return ToolResult.NeedsConfirmation("Delete:\n" + items.joinToString("\n", transform = ::line) + series, execute)
     }
 
     // A list exists while it has items: adding to a new name starts one.

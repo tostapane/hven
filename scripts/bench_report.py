@@ -49,8 +49,12 @@ def memory(snapshot):
 def metrics(record, name):
     setup = record.get("setup", {})
     if name == "Setup":
+        prefix = setup.get("prefix", {})
         result = {"load s": setup.get("load_s"), "prefix warm-up s": setup.get("warm_up_s"),
                   "cached prefix tokens": setup.get("system_tokens"),
+                  "prefix check ms": prefix.get("check_ms"), "prefix start restore ms": prefix.get("restore_ms"),
+                  "prefix read ms": prefix.get("read_ms"), "prefix write ms": prefix.get("write_ms"),
+                  "prefix copy MiB": ratio(prefix.get("bytes"), MIB),
                   "load reads MiB": ratio(setup.get("load_read_bytes"), MIB),
                   "repacked weights MiB": ratio(setup.get("repacked_weight_bytes"), MIB),
                   "file-mapped experts MiB": ratio(setup.get("mapped_expert_bytes"), MIB),
@@ -71,7 +75,12 @@ def metrics(record, name):
               "prompt tokens": a.get("prompt_tokens"), "prefill ms": a.get("prompt_ms"),
               "output/decode counter": a.get("answer_tokens"), "generation ms": a.get("answer_ms"),
               **memory(a.get("snapshot", {}))}
+    for key, label in (("context_used", "context used tokens"), ("context_peak", "context peak tokens"), ("rebuilds", "context rebuilds")):
+        result[label] = a.get(key)
+    if a.get("rebuild"):
+        result |= {"rebuild ms": a["rebuild"]["ms"], "rebuild kept tokens": a["rebuild"]["kept_tokens"]}
     if a.get("tool_calls"):
+        result["tool attempts"] = len(a["tool_calls"])
         result["tool execution s"] = sum(s["tool_s"] for s in a["steps"] if "tool_s" in s)
     if row.get("idle_before"):
         before, after = row["idle_before"], row["idle_after"]
@@ -110,13 +119,20 @@ def attempt_report(path, record):
     setup = record.get("setup", {})
     if setup:
         lines += [f"{setup.get('phone')} · {setup.get('soc')} · {setup.get('model')} · {setup.get('backend')}", ""]
-    lines += ["| Case | Verdict | First output s | Complete s | Prefill tok/s | Decode tok/s | RSS MiB | Swap MiB | Reads MiB |",
-              "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
+        limits = ("context", "attempts", "step_tokens", "message_tokens", "answer_tokens", "history_tokens", "failures")
+        lines += ["Limits: " + ", ".join(f"{k} {setup.get(k)}" for k in limits), ""]
+        prefix = setup.get("prefix", {})
+        missed = record.get("prefix_miss")
+        lines += [f"System prompt: {prefix.get('result', 'unknown')}" + (f" ({prefix['reason']})" if prefix.get("reason") else "")
+                  + (f". The start before it missed ({missed.get('reason')}) and read the prompt in {missed.get('read_ms', 0) / 1000:.0f} s" if missed else ""), ""]
+    lines += ["| Case | Verdict | Ended | Context used | Rebuilds | First output s | Complete s | Prefill tok/s | Decode tok/s | RSS MiB | Swap MiB | Reads MiB |",
+              "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for row in record["cases"]:
         vals = metrics(record, row["name"])
         numbers = [vals.get(key) for key in ("first output s", "complete s", "prefill tok/s", "decode tok/s",
                                               "RSS MiB", "swap MiB", "reads MiB")]
         lines.append("| " + " | ".join([row["name"], cell(", ".join(row["fails"]) or "pass"),
+                                       *(str(row["answer"].get(k, "—")) for k in ("stop_reason", "context_used", "rebuilds")),
                                        *(f"{v:.2f}" if v is not None else "—" for v in numbers)]) + " |")
     path.with_suffix(".md").write_text("\n".join(lines) + "\n")
 

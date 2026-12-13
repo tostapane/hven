@@ -6,9 +6,9 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from phone import check, found, plain
+from phone import check, found, plain, worked
 
-VERSION = 1
+VERSION = 2
 MISSING = "hvenmissing927451"
 PROBES = [(16, 1), (64, 1), (192, 256), (512, 16), (1536, 64)]
 TOOLS = {"find_files", "read_file", "add_event", "set_timer", "set_alarm"}
@@ -66,7 +66,7 @@ def probe_errors(case, answer):
 def resolved_errors(case, calls):
     failures = []
     for tool, words in case.get("resolved", {}).items():
-        done = [plain(c["resolved"]) for c in calls if c["name"] == tool and "resolved" in c]
+        done = [plain(c["resolved"]) for c in calls if c["name"] == tool and "resolved" in c and c["outcome"] in ("success", "opened_app")]
         if words is None:
             failures += [f"{tool} did {d}" for d in done]
         elif not done:
@@ -107,8 +107,6 @@ def errors(case, answer, setup):
         failures += check(case, answer) + resolved_errors(case, calls)
         if case.get("no_tool") and names:
             failures.append(f"unexpected tools {names}")
-        if any(tool not in names for tool in case.get("calls", [])):
-            failures.append("missing executed tool")
         if (set(names) & {"set_timer", "set_alarm"}) - set(case.get("calls", [])):
             failures.append("set a timer or alarm nobody asked for")
         return failures
@@ -116,8 +114,14 @@ def errors(case, answer, setup):
               "tool/calendar": ["add_event"], "tool/miss": ["find_files"]}.get(name, [])
     if names != wanted:
         return failures + [f"expected {wanted}, got {names}"]
+    if not all(worked(c, case) for c in calls):
+        return failures + [f"tools ended with {[c['outcome'] for c in calls]}"]
+    if case.get("overflow"):
+        return failures
     if "probe" in case:
         return failures + probe_errors(case, answer)
+    if not answer["final_answer"]:  # the message ended without one
+        return failures + [f"no final answer: {answer['stop_reason']}"]
     reply = answer["final_answer"].strip().casefold()
     if name in ("chat/arithmetic", "chat/follow-up"):
         number = "720" if name == "chat/arithmetic" else "360"

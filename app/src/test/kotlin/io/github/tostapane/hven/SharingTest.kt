@@ -37,17 +37,15 @@ class SharingTest {
     @Test
     fun actionsAskAfterSharedText() {
         val guard = Guard()
-        fun check(name: String, preview: Boolean = false, approved: Boolean = false) = guard.check(tool(name), preview, approved)
+        fun check(name: String, approved: Boolean = false) = guard.check(tool(name), approved)
         assertEquals(RUN, check("web_search"))
         guard.sharedText = true
         for (action in tools.filter { it.action }) assertEquals(action.name, if (action.confirm) RUN else ASK, check(action.name))
         for (read in tools.filter { !it.action }) assertEquals(read.name, RUN, check(read.name))
         assertEquals(RUN, check("web_search", approved = true))
-        assertEquals(RUN, check("web_search", preview = true))
         // No approval lifts the block after reading notifications.
         guard.readNotifications = true
         for (action in tools.filter { it.action }) assertEquals(BLOCKED, check(action.name, approved = true))
-        assertEquals(BLOCKED, check("share_text", preview = true))
     }
 
     @Test

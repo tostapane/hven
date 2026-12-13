@@ -8,7 +8,7 @@ The models can pick the wrong action or values. Check the result in the app that
 
 ## What works
 
-- The clock app handles timers and alarms. Timers can have a label and alarms can repeat on chosen weekdays.
+- The clock app handles timers and alarms. Hven asks it to set them without leaving the chat, but can't check that it did. Timers can have a label and alarms can repeat on chosen weekdays.
   Hven can stop all ringing timers at once. To cancel a running timer or stop just one, it opens the clock's timers page.
   Android doesn't let Hven see or cancel timers itself.
 - After you grant calendar access, Hven searches visible calendars and **saves new events directly**.
@@ -46,10 +46,11 @@ The models can pick the wrong action or values. Check the result in the app that
 - You can share text and links from other apps into Hven, then say what to do with them. A link gives Hven only the
   address, not the page. From then until **New chat**, Hven shows you every action and waits for your approval,
   because text from others can contain hidden instructions.
-- Hven can make up to three tool calls per message. For example, it can search for an invoice, read it and
-  answer a question about the total.
+- Hven can make up to ten tool calls per message. For example, it can search for an invoice, read it and
+  answer a question about the total. It goes on after you confirm an action, and stops if you say no or when another app opens.
 - The app reads the system prompt and tools at startup. **New chat** restores a copy held in memory.
-  The current context limit is 8,192 tokens, including the prompt, tool results and replies.
+  The context limit is 16,384 tokens, including the prompt, tool results and replies. In a long chat Hven forgets the
+  oldest messages, says so, and goes on. They stay on screen.
 
 ## Build and run
 

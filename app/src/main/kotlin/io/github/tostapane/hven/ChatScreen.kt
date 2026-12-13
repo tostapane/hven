@@ -51,8 +51,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.ByteBuffer
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.Locale
 import java.util.concurrent.Executors
 
 data class Message(val fromUser: Boolean, val text: String)
@@ -68,23 +70,24 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var loadSeconds = 0.0
     @Volatile private var warmUpSeconds = 0.0
     // The model's memory right after the system turn, and the text it was made from: New chat restores it.
-    private var warm: ByteArray? = null
-    private var warmText = ""
+    private var prefix: ByteBuffer? = null
+    private val prefixRecord = JSONObject() // for the benchmark: where the copy came from, its size and the times
     private var systemTokens = 0
-    @Volatile private var firstWordSeconds = 0.0
+    @Volatile private var current: ModelRun? = null // the current or last message
     @Volatile private var stopped = false
-    private var isFirstTurn = true
     private var testChat = false
+    private var scriptedYes: Boolean? = null // what a test answers to every dialog. Null: the user answers
     private val files = Files(app)
     private val tools = Tools(app, files)
     private val catalog = app.assets.open("tools.json").bufferedReader().use { Tool.load(it.readText()) }
     private val systemTurn by lazy { model.systemTurn(catalog) }
-    private var receipt = ""
     var prompt by mutableStateOf<ToolPrompt?>(null)
         private set
     // Picked before this is created (MainActivity); a model switch means a new app start.
     private val model = ModelConfig.current
     private val repackNonExperts = ModelConfig.repackNonExperts && model.fileName == Lfm25.Q4_FILE_NAME
+    private val limits = model.limits.let { deviceLimits[Build.MODEL]?.invoke(it) ?: it }.let(ModelConfig.overrideLimits)
+    private val agent = Agent(model, catalog, limits)
     private val modelFile = File(app.getExternalFilesDir(null), model.fileName)
     // Debug builds only: every finished test message goes to test-answers.jsonl, the setup to test-setup.json,
     // for scripts/phone.py and scripts/speed_test.py.
@@ -92,9 +95,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         app.getExternalFilesDir(null) else null
     private val testLog = testDir?.let { File(it, "test-answers.jsonl") }
     private var benchmarkPassage: String? = null
+    // For the dashboard: reading and generating tokens/s of the last model steps, and this process's last measured RAM.
+    @Volatile private var readSpeeds = emptyList<Float>()
+    @Volatile private var writeSpeeds = emptyList<Float>()
+    @Volatile private var rssBytes: Long? = null
+    @Volatile private var loadFailed = false
 
     // Compose redraws whatever reads these when they change.
     val messages = mutableStateListOf<Message>()
+    // The answer being written. StringBuffer: the model's thread adds to it while the screen's thread may read it.
+    @Volatile private var answer = StringBuffer()
+    // Only for benchmarks: the chat is open over the dashboard, so it shows every piece at once.
+    var chatOpen by mutableStateOf(false)
+        private set
     var status by mutableStateOf("Loading model…")
         private set
     var ready by mutableStateOf(false)
@@ -113,6 +126,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     var asksFirst by mutableStateOf(false)
         private set
 
+    // Older messages no longer fit in the model's context. They stay on screen.
+    var forgotOlder by mutableStateOf(false)
+        private set
     // This chat doesn't read or write memories, until New chat.
     var temporary by mutableStateOf(false)
         private set
@@ -129,11 +145,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             val overnight = Overnight.enabled
+            fun failed(reason: String, load: JSONObject? = null) {
+                status = reason
+                loadFailed = true
+                writeSetup((load ?: setup()).put("overnight", overnight).put("error", reason))
+            }
+            limits.invalid()?.let { return@launch failed(it) }
             val beforeLoad = if (overnight) Overnight.snapshot(modelFile) else null
             val start = System.nanoTime()
             handle = LlamaEngine.load(
                 modelFile.path,
-                ModelConfig.CONTEXT_SIZE,
+                limits.context,
                 Cpu.threads(ModelConfig.promptThreads),
                 Cpu.threads(ModelConfig.generationThreads),
                 if (ModelConfig.pin) Cpu.cores else IntArray(0),
@@ -157,15 +179,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val afterLoadReads = if (overnight && Overnight.counters) Overnight.storageBytes() else null
             if (!overnight) files.refresh()
             if (handle == 0L) {
-                status = "Can't load the model from ${modelFile.path}"
-                if (overnight) writeSetup(setup().put("overnight", true).put("error", status)
-                    .put("before_load", beforeLoad).nullable("load_read_bytes", counterDelta(beforeLoad?.storageBytes(), afterLoadReads)))
-                return@launch
+                return@launch failed("Can't load the model from ${modelFile.path} with ${limits.context} tokens of context",
+                    setup().nullable("before_load", beforeLoad).nullable("load_read_bytes", counterDelta(beforeLoad?.storageBytes(), afterLoadReads)))
             }
             status = "Getting ready…"
-            ready = warmUp()
-            status = if (ready) "" else "Couldn't read the system prompt."
-            val afterWarmup = if (overnight) Overnight.snapshot(modelFile, handle, scan = true) else null
+            if (!warmUp()) return@launch failed("Couldn't read the system prompt: it may not fit in ${limits.context} tokens.")
+            val loaded = LlamaEngine.configuration(handle)
+            limits.unfit(loaded[0], loaded[8], systemTokens)?.let { return@launch failed(it) }
+            ready = true
+            status = ""
+            val afterWarmup = if (overnight) Overnight.snapshot(modelFile, handle, scan = true).also(::keepRss) else null
             testDir?.let { dir ->
                 val record = setup()
                 if (overnight) {
@@ -179,21 +202,33 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             while (true) {
                 if (!Overnight.enabled) stats = statsLine()
+                else if (!chatOpen) publish()
                 delay(1000)
             }
         }
     }
 
-    // Runs one user message: the model may call up to MAX_TOOL_CALLS tools, each result going straight
-    // back to it, until it answers in plain text. The bubble shows the calls, their results and the answer.
+    // Puts the answer so far in its bubble. One thread at a time, so an older text never replaces a newer one.
+    @Synchronized private fun publish() {
+        if (generating) messages[messages.lastIndex] = Message(fromUser = false, text = answer.toString())
+    }
+
+    internal fun openChat(open: Boolean) {
+        chatOpen = open
+        publish()
+    }
+
+    // Runs one user message: the model may call tools, each result going straight back to it, until it answers in
+    // plain text (Agent.kt). The bubble shows the calls, their results and the answer.
     fun send(text: String) = send(text, request = null, restorePrefix = false)
 
     // Runs a regular message or one instrumented debug request on the same loaded engine.
     // The user's messages and test messages never share a chat: test replies are logged and could repeat personal data.
     // testText is made-up shared text for a test. A real attachment never goes into a test message.
+    // refuse: the test says no to every dialog of this message.
     private fun send(
         text: String, request: BenchRequest?, restorePrefix: Boolean, debugMessage: Boolean = false, testText: SharedText? = null,
-        keepTestData: Boolean = false,
+        keepTestData: Boolean = false, refuse: Boolean = false,
     ) {
         if (!ready || generating || text.isBlank()) return
         val test = request != null || debugMessage
@@ -203,178 +238,163 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (shared != null) asksFirst = true
         messages += Message(fromUser = true, text = if (shared == null) text else "$text\n\nShared text: ${shared.start()}")
         messages += Message(fromUser = false, text = "")
+        answer = StringBuffer()
         generating = true
         stopped = false
         val temporaryChat = temporary
         val now = ModelConfig.now()
         viewModelScope.launch(modelThread) {
+            scriptedYes = if (test || Overnight.enabled) !refuse else null
             val overnight = Overnight.enabled || request != null
-            val fixed = request?.takeIf { it.fixed }
-            val shown = StringBuilder()
-            fun show(piece: String) {
-                shown.append(piece)
-                messages[messages.lastIndex] = Message(fromUser = false, text = shown.toString())
-            }
             val restoreStart = System.nanoTime()
             val restored = !restorePrefix || restoreBenchmarkPrefix(keepTestData)
-            tools.beginTurn(text, sharedText = shared != null, temporary = temporaryChat, now)
             val restoreMs = if (restorePrefix) secondsSince(restoreStart) * 1000 else null
-            val preparationError = when {
-                !restored -> "restore_failed"
-                fixed != null && (fixed.promptTokens <= 0 || fixed.outputTokens <= 0 || fixed.overflow) -> "invalid_probe"
-                fixed != null && benchmarkPassage == null -> "missing_passage"
-                else -> null
+            fun show(piece: String) {
+                answer.append(piece)
+                if (!Overnight.enabled || chatOpen) publish() // a hidden chat is updated once a second
             }
-            val readAtStart = if ((!overnight || Overnight.counters) && fixed == null) Overnight.storageBytes() else null
+            tools.beginTurn(text, sharedText = shared != null, temporary = temporaryChat, now)
+            val readAtStart = if ((!overnight || Overnight.counters) && request?.fixed != true) Overnight.storageBytes() else null
             val start = System.nanoTime()
-            firstWordSeconds = 0.0
-            var calls = 0
-            val denied = mutableSetOf<String>()
-            var result = LlamaEngine.ERROR
-            var finalAnswer: String? = null
-            val outputs = JSONArray()
-            val results = JSONArray()
-            val toolCalls = JSONArray()
-            var processedPrompt = 0L
-            var outputTokens = 0L
-            var endTokens = 0L
-            val counts = DoubleArray(4) // prompt tokens, prompt ms, answer tokens, answer ms, over every step
-            val steps = JSONArray() // per step: model seconds and [tokens, ms] every 50 tokens; tool seconds
-            var turn = if (preparationError == null) benchmarkTurn(shared?.attachedTo(text) ?: text, request, now.toLocalDateTime()) else null
-            while (turn != null) {
-                val answer = StringBuilder()
-                val stepStart = System.nanoTime()
-                val curve = JSONArray()
-                isFirstTurn = false
-                result = LlamaEngine.generate(
-                    handle,
-                    turn.before.toByteArray(),
-                    turn.userText.toByteArray(),
-                    turn.after.toByteArray(),
-                    fixed?.promptTokens ?: 0,
-                    fixed?.outputTokens ?: 0,
-                    ModelConfig.maxReplyTokens,
-                    fixed != null && Overnight.counters,
-                ) { bytes ->
-                    // What the user waits for: from tapping Send to the first piece of the answer.
-                    if (firstWordSeconds == 0.0) firstWordSeconds = secondsSince(start)
-                    val piece = bytes.decodeToString()
-                    answer.append(piece)
-                    show(piece)
-                    if (testLog != null && !overnight) {
-                        val (_, _, tokens, ms) = LlamaEngine.stats(handle)
-                        if (tokens >= 50.0 * (curve.length() + 1)) curve.put(JSONArray().put(tokens.toInt()).put(ms.toInt()))
+            val run = ModelRun(handle, systemTokens, prefix, traced = overnight, stepDone = ::keepSpeeds)
+            current = run
+            val report: Report
+            val traces = mutableListOf<JSONObject>() // one per call that ran
+            if (!restored) {
+                report = Report().apply { stop = "restore_failed" }
+            } else if (request?.fixed == true) {
+                report = probe(run, request, now.toLocalDateTime(), ::show)
+            } else {
+                val message = if (request?.overflow == true) " apple".repeat(limits.context + 1) else shared?.attachedTo(text) ?: text
+                report = agent.run(run, message, now, { stopped }, ::show) { call ->
+                    val trace = if (overnight) JSONObject().put("dispatch", "skipped").also(traces::add) else null
+                    val toolStart = System.nanoTime()
+                    runTool(call, trace, debugMessage).also {
+                        run.steps.put(JSONObject().put("tool", call.name).put("tool_s", secondsSince(toolStart)))
                     }
                 }
-                val step = JSONObject().put("model_s", secondsSince(stepStart)).put("curve", curve)
-                if (overnight) {
-                    val trace = LlamaEngine.tokenTrace(handle)
-                    processedPrompt += trace[0]
-                    outputTokens += trace[1]
-                    endTokens += trace[2]
-                    step.put("processed_prompt_tokens", trace[0]).put("output_tokens", trace[1]).put("end_tokens", trace[2])
-                }
-                steps.put(step)
-                LlamaEngine.stats(handle).forEachIndexed { i, value -> counts[i] += value }
-                val reply = answer.toString()
-                outputs.put(reply)
-                if (fixed != null) break
-                val call = model.format.parse(reply, catalog)
-                if (call == null) {
-                    if (result == LlamaEngine.DONE && !stopped) finalAnswer = reply.substringAfterLast("</think>").trim()
-                    break
-                }
-                val tool = if (overnight) JSONObject().put("name", call.name).put("args", JSONObject(call.args.toString()))
-                    .put("dispatch", "skipped").also { toolCalls.put(it) } else null
-                // Only a finished reply can call a tool: a cut one may lack part of what the user asked.
-                if (result != LlamaEngine.DONE || stopped) break
-                if (calls == MAX_TOOL_CALLS) {
-                    show("\n\nNot run: more than $MAX_TOOL_CALLS tool calls for one message.")
-                    break
-                }
-                calls++
-                val toolStart = System.nanoTime()
-                val line = runTool(call, tool, denied, debugMessage).line
-                steps.put(JSONObject().put("tool", call.name).put("tool_s", secondsSince(toolStart)))
-                results.put(line)
-                tool?.put("result", line)
-                show("\n\n$line\n\n")
-                if (stopped || receipt.isNotEmpty()) break
-                turn = model.toolResponse(call.name, line, isLast = calls == MAX_TOOL_CALLS)
+                if ((report.rebuild?.droppedExchanges ?: 0) > 0 || report.stop == "error") forgotOlder = true
             }
             val seconds = secondsSince(start)
-            val readAtEnd = if (readAtStart != null) Overnight.storageBytes() else null
-            val resultName = preparationError ?: when {
-                stopped -> "stopped"
-                result == LlamaEngine.DONE -> "done"
-                result == LlamaEngine.CONTEXT_FULL -> "context_full"
-                result == LlamaEngine.TOKEN_LIMIT -> "token_limit"
-                else -> "error"
+            val unfinished = when (report.stop) {
+                "context_full" -> "This doesn't fit in what the model can read at once."
+                "step_tokens", "message_tokens" -> "The reply was too long, so Hven stopped it."
+                "tool_limit" -> "Too many steps for one message."
+                "error", "restore_failed" -> "Something went wrong while generating."
+                "stopped" -> ""
+                else -> null
             }
-            status = when (resultName) {
-                "context_full" -> "The chat is full: start a new one."
-                "token_limit" -> "The reply was too long, so Hven stopped it."
-                "done", "stopped" -> ""
-                else -> "Something went wrong while generating."
-            }
+            status = unfinished.orEmpty()
+            if (unfinished != null && report.done.isNotEmpty()) show("\n\nDone before stopping:\n" + report.done.joinToString("\n") { "- $it" })
             if (!overnight) Log.i("hven", statsLine())
             // Chats the user types are never saved: they can contain personal data.
             testLog?.takeIf { test }?.let { log ->
-                val record = JSONObject()
-                    .put("message", text)
-                    .put("outputs", outputs)
-                    .put("results", results)
-                    .put("seconds", seconds)
-                    .put("first_word", firstWordSeconds)
-                    .put("result", resultName)
-                    .put("steps", steps)
-                    .put("prompt_tokens", counts[0])
-                    .put("prompt_ms", counts[1])
-                    .put("answer_tokens", if (overnight) outputTokens else counts[2])
-                    .put("answer_ms", counts[3])
-                val readBytes = counterDelta(readAtStart, readAtEnd)
-                if (overnight) {
-                    val probe = fixed?.metrics(handle, preparationError == null)
-                    val nativeReadBytes = probe?.let { probeReads(it) }
-                    val snapshot = Overnight.snapshot(modelFile, handle, scan = fixed?.outputTokens == 256)
-                    record.put("kind", "answer").nullable("bench_id", request?.id)
-                        .nullable("final_answer", finalAnswer).put("tool_calls", toolCalls)
-                        .put("prefix_tokens", systemTokens).nullable("restore_ms", restoreMs)
-                        .put("processed_prompt_tokens", processedPrompt).put("end_tokens", endTokens)
-                        .put("snapshot", snapshot)
-                        .nullable("storage_read_bytes", if (fixed == null) readBytes else nativeReadBytes)
-                        .nullable("storage_read_mb", (if (fixed == null) readBytes else nativeReadBytes)?.div(1_048_576.0))
-                        .nullable("rss_mb", snapshot.optLong("rss_bytes", -1).takeIf { it >= 0 }?.div(1_048_576.0))
-                        .nullable("swap_mb", snapshot.optLong("swap_bytes", -1).takeIf { it >= 0 }?.div(1_048_576.0))
-                    if (probe != null) record.put("probe", probe)
-                } else {
-                    record.put("rss_mb", memoryMb("VmRSS")).put("swap_mb", memoryMb("VmSwap"))
-                        .nullable("storage_read_mb", readBytes?.div(1_048_576.0))
-                }
+                val readBytes = counterDelta(readAtStart, if (readAtStart != null) Overnight.storageBytes() else null)
+                val record = answerRecord(text, run, report, traces, seconds)
+                if (overnight) addOvernightAnswer(record, run, request, restoreMs, readBytes)
+                else record.put("rss_mb", memoryMb("VmRSS")).put("swap_mb", memoryMb("VmSwap"))
+                    .nullable("storage_read_mb", readBytes?.div(1_048_576.0))
                 log.appendText(record.toString() + "\n")
             }
+            Overnight.progress?.finished = true
+            publish()
             generating = false
         }
     }
 
+    // A fixed-length speed test: one step outside the agent loop.
+    private fun probe(run: ModelRun, request: BenchRequest, now: LocalDateTime, show: (String) -> Unit) = Report().apply {
+        val passage = benchmarkPassage
+        stop = when {
+            request.promptTokens <= 0 || request.outputTokens <= 0 || request.overflow -> "invalid_probe"
+            passage == null -> "missing_passage"
+            else -> {
+                val turn = if (request.raw) ModelConfig.Turn("", passage, "")
+                    else model.turn("Continue this passage.\n\n$passage", isFirstTurn = true, now)
+                if (run.write(turn, 0, request, show).result == LlamaEngine.DONE) "answered" else "error"
+            }
+        }
+    }
+
+    // What every test message logs: the answer, the tools and how the agent loop went.
+    private fun answerRecord(message: String, run: ModelRun, report: Report, traces: List<JSONObject>, seconds: Double): JSONObject {
+        val ran = traces.iterator()
+        val calls = report.attempts.map {
+            val result = it.result
+            (if (it.ran && ran.hasNext()) ran.next() else JSONObject().put("dispatch", "skipped"))
+                .put("name", it.call.name).put("args", JSONObject(it.call.args.toString())).put("result", result.line)
+                .put("action", it.call.tool.action)
+                .put("outcome", when (result) {
+                    is ToolResult.Success -> "success"
+                    is ToolResult.Error -> if (it.ran) "error" else "repeated"
+                    is ToolResult.Final -> result.stop
+                })
+        }
+        return JSONObject()
+            .put("message", message)
+            .put("outputs", run.outputs)
+            .put("results", JSONArray(report.attempts.map { it.result.line }))
+            .put("tool_calls", JSONArray(calls))
+            .put("seconds", seconds)
+            .put("first_word", run.firstWordSeconds)
+            .put("result", when (report.stop) {
+                "answered", "refused", "opened_app" -> "done"
+                "step_tokens", "message_tokens" -> "token_limit"
+                else -> report.stop
+            })
+            .put("stop_reason", report.stop)
+            .nullable("tools_closed_by", report.closedBy)
+            .put("steps", run.steps)
+            .put("prompt_tokens", run.counts[0])
+            .put("prompt_ms", run.counts[1])
+            .put("answer_tokens", if (Overnight.enabled) run.outputTokens else run.counts[2])
+            .put("answer_ms", run.counts[3])
+            .put("context_used", run.used())
+            .put("context_peak", maxOf(report.contextPeak, run.used()))
+            .put("rebuilds", if (report.rebuild == null) 0 else 1)
+            .nullable("rebuild", report.rebuild?.let {
+                JSONObject().put("kept_tokens", it.keptTokens).put("kept_exchanges", it.keptExchanges)
+                    .put("dropped_exchanges", it.droppedExchanges).put("task_tokens", it.taskTokens).put("ms", it.ms)
+            })
+            .nullable("final_answer", report.answer)
+    }
+
+    private fun addOvernightAnswer(record: JSONObject, run: ModelRun, request: BenchRequest?, restoreMs: Double?, readBytes: Long?) {
+        val fixed = request?.takeIf { it.fixed }
+        val probe = fixed?.metrics(handle, record.getString("stop_reason") == "answered")
+        val read = if (probe == null) readBytes else probeReads(probe)
+        val snapshot = Overnight.snapshot(modelFile, handle, scan = fixed?.outputTokens == 256).also(::keepRss)
+        record.put("kind", "answer").nullable("bench_id", request?.id)
+            .put("prefix_tokens", systemTokens).nullable("restore_ms", restoreMs)
+            .put("processed_prompt_tokens", run.processedPrompt).put("end_tokens", run.endTokens)
+            .put("snapshot", snapshot)
+            .nullable("storage_read_bytes", read)
+            .nullable("storage_read_mb", read?.div(1_048_576.0))
+            .nullable("rss_mb", snapshot.optLong("rss_bytes", -1).takeIf { it >= 0 }?.div(1_048_576.0))
+            .nullable("swap_mb", snapshot.optLong("swap_bytes", -1).takeIf { it >= 0 }?.div(1_048_576.0))
+        if (probe != null) record.put("probe", probe)
+    }
+
     // Test messages from adb (see MainActivity): wait for the model to be free, then send. Both flags need newChat:
-    // keepTestData goes on with what the test saved, temporaryChat starts a temporary chat.
+    // keepTestData goes on with what the test saved, temporaryChat starts a temporary chat. refuse answers no to every dialog.
     internal fun sendWhenFree(
         text: String, newChat: Boolean, request: BenchRequest?, testText: SharedText?, keepTestData: Boolean, temporaryChat: Boolean,
+        refuse: Boolean,
     ) {
         viewModelScope.launch {
             while (!ready || generating) delay(200)
             if (request == null) {
                 if (newChat) resetChat(keepTestData, temporaryChat)
-                send(text, null, restorePrefix = false, debugMessage = true, testText = testText)
+                send(text, null, restorePrefix = false, debugMessage = true, testText = testText, refuse = refuse)
             } else {
                 val reset = newChat || request.fixed
                 if (reset) {
                     messages.clear()
                     asksFirst = false
+                    forgotOlder = false
                     temporary = temporaryChat
                 }
-                send(text, request, restorePrefix = reset, testText = testText, keepTestData = keepTestData)
+                send(text, request, restorePrefix = reset, testText = testText, keepTestData = keepTestData, refuse = refuse)
             }
         }
     }
@@ -391,30 +411,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // Uses the model's normal formatting for chat probes and bypasses it for raw reading probes.
-    private fun benchmarkTurn(text: String, request: BenchRequest?, now: LocalDateTime): ModelConfig.Turn = when {
-        request?.raw == true -> ModelConfig.Turn("", checkNotNull(benchmarkPassage), "")
-        request?.fixed == true -> model.turn("Continue this passage.\n\n${checkNotNull(benchmarkPassage)}", isFirstTurn, now)
-        request?.overflow == true -> model.turn(" apple".repeat(ModelConfig.CONTEXT_SIZE + 1), isFirstTurn, now)
-        else -> {
-            val turn = model.turn(text, isFirstTurn, now)
-            ModelConfig.Turn(receipt + turn.before, turn.userText, turn.after).also { receipt = "" }
-        }
-    }
-
     // A benchmark case reports a failed cache restore and leaves rebuilding the prefix to normal chat.
     private fun restoreBenchmarkPrefix(keepTestData: Boolean): Boolean {
-        isFirstTurn = true
-        receipt = ""
+        agent.forget()
         tools.forget(keepTestData)
-        val copy = warm ?: return false
-        return LlamaEngine.restoreState(handle, copy)
+        return restorePrefix()
     }
 
-    // Suspend the model loop until Android or the user answers. Stop also releases the wait.
-    private suspend fun ask(request: ToolResult.Pending): Boolean = withContext(Dispatchers.Main) {
-        if (stopped) false else show(request)
-    }
+    // Suspend the model loop until Android or the user answers. Stop also releases the wait. A test answers from its script.
+    private suspend fun ask(request: ToolResult.Pending): Boolean =
+        scriptedYes ?: withContext(Dispatchers.Main) { if (stopped) false else show(request) }
 
     private suspend fun show(request: ToolResult.Pending): Boolean {
         val pending = ToolPrompt(request)
@@ -426,46 +432,42 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // Retry a permission once. A confirmation ends this turn and only its outcome enters the next one.
-    private suspend fun runTool(
-        call: ToolCall, trace: JSONObject?, denied: MutableSet<String>, debugMessage: Boolean,
-    ): ToolResult.Finished {
+    // Runs one call with the dialogs it needs, all part of the same attempt. Any no ends the message.
+    private suspend fun runTool(call: ToolCall, trace: JSONObject?, debugMessage: Boolean): ToolResult.Finished {
+        fun no(line: String) = ToolResult.Final(line, "refused").also { trace?.put("dispatch", "refused") }
         var approved = false
         fun dispatch() = tools.run(call, trace, debugMessage, approved)
         var result = dispatch()
         if (result is ToolResult.NeedsPermission) {
-            val missing = result.permissions
-            if (missing.none { it in denied } && ask(result) && !stopped) result = dispatch()
-            if (result is ToolResult.NeedsPermission) {
-                denied.addAll(missing)
-                return ToolResult.Error("Permission denied.")
-            }
+            if (ask(result) && !stopped) result = dispatch()
+            if (result is ToolResult.NeedsPermission) return no("Permission denied.")
         }
-        // A refusal ends the turn, so the model can't ask again at once.
         if (result is ToolResult.NeedsApproval) {
-            if (!ask(result) || stopped) {
-                receipt = model.format.receipt(call.name, "Cancelled.")
-                return ToolResult.Error("Cancelled.")
-            }
+            if (!ask(result) || stopped) return no("Cancelled.")
             approved = true // also for the retry after choosing a calendar
             result = result.execute()
         }
         if (result is ToolResult.ChooseCalendar) {
-            if (!ask(result) || stopped) return ToolResult.Error("Calendar selection cancelled.")
+            if (!ask(result) || stopped) return no("Calendar selection cancelled.")
             result = dispatch()
         }
         if (result is ToolResult.NeedsConfirmation) {
-            val approved = ask(result) && !stopped && !Overnight.enabled
-            val outcome = if (approved) result.execute() else ToolResult.Error("Cancelled.")
-            val status = when {
-                !approved -> "Cancelled."
-                outcome is ToolResult.Success -> "Done."
-                else -> "Failed."
-            }
-            receipt = model.format.receipt(call.name, status)
-            return outcome
+            if (!ask(result) || stopped) return no("Cancelled.")
+            result = result.execute()
         }
+        if (result is ToolResult.Sent) {
+            val kept = scriptedYes != null || keptScreen()
+            result = if (kept) ToolResult.Success(result.line) else ToolResult.Final(result.line, "opened_app")
+        }
+        if (result is ToolResult.Success && trace?.has("resolved") == false) trace.put("resolved", result.line)
         return result as? ToolResult.Finished ?: ToolResult.Error("Access changed. Please retry.")
+    }
+
+    // After a silent request: whether the other app left Hven on screen, or showed something of its own.
+    private suspend fun keptScreen(): Boolean {
+        delay(SETTLE_MS)
+        repeat(10) { if (!MainActivity.onScreen) delay(SETTLE_MS) }
+        return MainActivity.onScreen
     }
 
     // A new share replaces one that is still waiting. Null: the other app sent no text.
@@ -514,14 +516,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         .put("time_ms", System.currentTimeMillis())
         .put("model", modelFile.name)
         .put("model_mb", modelFile.length() / 1_048_576)
-        .put("context", ModelConfig.CONTEXT_SIZE)
+        .also { limits.byName().forEach { (name, value) -> it.put(name, value) } }
         .put("prompt_threads", ModelConfig.promptThreads)
         .put("generation_threads", ModelConfig.generationThreads)
         .put("prefetch_threads", ModelConfig.prefetchThreads)
         .put("warm_mb", ModelConfig.warmMb)
         .put("prompt_chunk", ModelConfig.promptChunk)
         .put("random_access", ModelConfig.randomAccess)
-        .put("max_reply_tokens", ModelConfig.maxReplyTokens)
         .put("pin", ModelConfig.pin)
         .put("banned_tokens", JSONArray(model.bannedTokens))
         .put("temperature", model.temperature.toDouble())
@@ -538,7 +539,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         .put("folders", JSONArray(files.folders().map(::folderName)))
         .put("load_s", loadSeconds)
         .put("warm_up_s", warmUpSeconds)
-        .put("copy_kb", (warm?.size ?: 0) / 1024)
+        .put("prefix_cache", ModelConfig.prefixCache)
+        .put("prefix", prefixRecord)
         .put("ready", ready)
 
     // Records the settings reported by the loaded engine and the exact fixture the run can see.
@@ -547,6 +549,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val packing = LlamaEngine.repackStats(handle)
         record.put("overnight", true)
             .put("bench_counters", Overnight.counters)
+            .put("dashboard", Overnight.dashboard)
+            .put("dashboard_night", Overnight.night(getApplication()))
             .put("model_key", ModelConfig.MODELS.entries.first { it.value === model }.key)
             .put("model_description", LlamaEngine.modelDescription(handle))
             .put("time_zone", ZoneId.systemDefault().id)
@@ -557,7 +561,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 .put("prompt_threads", loaded[1]).put("generation_threads", loaded[2])
                 .put("batch", loaded[3]).put("prompt_chunk", loaded[4])
                 .put("prefetch_threads", loaded[5]).put("warm_mb", loaded[6])
-                .put("random_access_ranges", loaded[7]))
+                .put("random_access_ranges", loaded[7]).put("trained_context", loaded[8]))
             .put("repacked_weight_bytes", packing[0])
             .put("expert_weight_bytes", packing[1])
             .put("mapped_expert_bytes", packing[2])
@@ -577,24 +581,48 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         check(staging.renameTo(File(dir, "test-setup.json")))
     }
 
-    // Puts the system turn (prompt + tools) in the model's memory, on the model thread: restores the saved
-    // copy, or reads the text and saves a copy. A copy made from other text (the prompt changed) is made again.
+    // Puts the system turn (prompt + tools) in the model's memory at app start, on the model thread: from the saved copy,
+    // or by reading it. Then it's restored too, so every chat starts from exactly the same numbers.
     private fun warmUp(): Boolean {
         val start = System.nanoTime()
-        val copy = warm
-        val restored = copy != null && warmText == systemTurn && LlamaEngine.restoreState(handle, copy)
-        if (!restored) {
+        fun ms(since: Long) = secondsSince(since) * 1000
+        LlamaEngine.reset(handle)
+        systemTokens = LlamaEngine.count(handle, systemTurn.toByteArray(), ByteArray(0), ByteArray(0))
+        val packing = if (model.repack) "repacked" else if (repackNonExperts) "partly-repacked" else "plain"
+        val cache = if (!ModelConfig.prefixCache) null else PrefixCache(getApplication<Application>().cacheDir, "${model.fileName}.$packing", mapOf(
+            "model" to "${modelFile.length()} bytes, ${modelFile.lastModified()}",
+            "prompt" to sha256(systemTurn),
+            "engine" to LlamaEngine.stateFormat(),
+        ))
+        prefix = cache?.load()
+        prefixRecord.put("check_ms", ms(start))
+        var restoring = System.nanoTime()
+        val hit = prefix != null && restorePrefix()
+        if (!hit) {
+            if (prefix != null) cache?.delete()
+            prefixRecord.nullable("reason", if (prefix != null) "refused by the engine" else cache?.miss)
             LlamaEngine.reset(handle)
-            systemTokens = LlamaEngine.prefill(handle, systemTurn.toByteArray())
+            val reading = System.nanoTime()
+            systemTokens = LlamaEngine.prefill(handle, systemTurn.toByteArray(), ByteArray(0), ByteArray(0))
             if (systemTokens < 0) return false
-            warm = LlamaEngine.saveState(handle)
-            warmText = systemTurn
+            prefixRecord.put("read_ms", ms(reading))
+            val writing = System.nanoTime()
+            val state = ByteBuffer.allocateDirect(LlamaEngine.stateSize(handle).toInt())
+            if (!LlamaEngine.saveState(handle, state)) return false
+            val saved = cache?.save(state)
+            if (cache != null) prefixRecord.put("write_ms", ms(writing)).put("saved", saved != null)
+            prefix = saved ?: state // can't be written: it stays in RAM
+            restoring = System.nanoTime()
+            if (!restorePrefix()) return false
         }
+        prefixRecord.put("result", if (cache == null) "bypass" else if (hit) "hit" else "miss")
+            .put("restore_ms", ms(restoring)).put("bytes", prefix?.capacity()).put("engine", LlamaEngine.stateFormat())
         warmUpSeconds = secondsSince(start)
-        Log.i("hven", "warm-up %.2f s, %s, copy %d KB".format(
-            warmUpSeconds, if (restored) "restored" else "read", (warm?.size ?: 0) / 1024))
+        Log.i("hven", "system prompt ready in %.2f s: %s".format(warmUpSeconds, prefixRecord))
         return true
     }
+
+    private fun restorePrefix() = restorePrefix(handle, prefix, systemTokens)
 
     // The numbers of the current (or last) answer. Safe to call from any thread.
     private fun statsLine(): String {
@@ -604,10 +632,86 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         return "load %.1f s · warm-up %.1f s · first word %.1f s\nprompt %.0f tok, %.0f tok/s · answer %.0f tok, %.1f tok/s · %s".format(
             loadSeconds,
             warmUpSeconds,
-            firstWordSeconds,
+            current?.firstWordSeconds ?: 0.0,
             promptTokens, perSecond(promptTokens, promptMs),
             generatedTokens, perSecond(generatedTokens, generateMs),
             ram,
+        )
+    }
+
+    private fun keepRss(snapshot: JSONObject) {
+        rssBytes = snapshot.optLong("rss_bytes", -1).takeIf { it >= 0 }
+    }
+
+    private fun keepSpeeds(stats: DoubleArray) {
+        readSpeeds = readSpeeds.adding(stats[0], stats[1])
+        writeSpeeds = writeSpeeds.adding(stats[2], stats[3])
+    }
+
+    // What the benchmark dashboard shows now. Only reads counters that are safe while the model works.
+    internal fun dashboard(): DashboardState {
+        val run = current
+        val progress = Overnight.progress
+        val writing = run?.phase == ModelRun.Phase.WRITING
+        val (readTokens, readMs, writtenTokens, writeMs) = if (writing) LlamaEngine.stats(handle) else DoubleArray(4)
+        val (name, quantization) = modelName(model.fileName)
+        val firstToken = run?.firstWordSeconds?.takeIf { it > 0 }
+        return DashboardState(
+            activity = when {
+                loadFailed -> "Failed"
+                !ready -> "Loading"
+                !generating -> "Waiting"
+                run?.phase == ModelRun.Phase.READING || writing && writtenTokens == 0.0 -> "Reading"
+                writing -> "Generating"
+                else -> "Running tool"
+            },
+            model = name,
+            details = "$quantization  ·  Thinking ${if (thinks()) "on" else "off"}  ·  ${contextText(limits.context)} context",
+            done = progress?.done ?: 0,
+            cases = progress?.cases ?: 0,
+            running = generating,
+            elapsed = progress?.elapsed(benchClock()).orEmpty(),
+            place = progress?.run { "$suiteText  ·  Profile $profile/$profiles" }.orEmpty(),
+            round = progress?.run { "Round $round/$rounds" }.orEmpty(),
+            reading = readSpeeds.adding(readTokens, readMs),
+            generating = writeSpeeds.adding(writtenTokens, writeMs),
+            caseLabel = progress?.takeIf { it.case > 0 }?.run { "Case $case  /  $name" } ?: "No case yet",
+            caseTitle = messages.lastOrNull { it.fromUser }?.text?.lineSequence()?.first() ?: "Getting the model ready",
+            contextUsed = run?.run { contextUsed + (readTokens + writtenTokens).toInt() } ?: systemTokens,
+            systemTokens = systemTokens,
+            contextSize = limits.context,
+            sampling = "Temp ${model.temperature}  ·  Top P ${model.topP}  ·  Top K ${model.topK}",
+            seed = "Seed ${ModelConfig.seed}",
+            timing = "First token ${firstToken?.let { "%.1f s".format(Locale.US, it) } ?: "–"}  ·  " +
+                "RSS ${rssBytes?.let { "%.1f GiB".format(Locale.US, it / 1_073_741_824.0) } ?: "–"}",
+            battery = "Battery ${progress?.batteryC?.let { "%.0f°C".format(Locale.US, it) } ?: "–"}",
+        )
+    }
+
+    private fun thinks() = (model as? Lfm25)?.thinking == true
+
+    // The settings sheet of the dashboard.
+    internal fun runSettings(): List<SettingsGroup> {
+        val progress = Overnight.progress
+        val (name, quantization) = modelName(model.fileName)
+        fun threads(count: Int) = Cpu.threads(count).toString()
+        return listOf(
+            SettingsGroup(progress?.run { "Profile $profile of $profiles · Round $round of $rounds" } ?: "Model", listOf(
+                "Model" to name,
+                "Quantization" to quantization,
+                "Thinking" to if (thinks()) "Allowed" else "Off",
+                "Seed" to "${ModelConfig.seed}",
+                "Temperature / Top P / Top K" to "${model.temperature} / ${model.topP} / ${model.topK}",
+                "Repeat / Presence" to "${model.repeatPenalty} / ${model.presencePenalty}",
+                "Read / Write threads" to "${threads(ModelConfig.promptThreads)} / ${threads(ModelConfig.generationThreads)}",
+            )),
+            SettingsGroup("Effective limits", listOf(
+                "Context" to "%,d".format(Locale.US, limits.context),
+                "History / Final reserve" to "%,d / %,d".format(Locale.US, limits.historyTokens, limits.answerTokens),
+                "Per step / Message" to "%,d / %,d".format(Locale.US, limits.stepTokens, limits.messageTokens),
+                "Calls / Failed attempts in a row" to "${limits.attempts} / ${limits.failures}",
+            )),
+            SettingsGroup("Run", listOf("Suite" to (progress?.suiteText ?: "–"), "Phone" to Build.MODEL)),
         )
     }
 
@@ -636,12 +740,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (!ready || generating) return
         messages.clear()
         asksFirst = false
+        forgotOlder = false
         temporary = temporaryChat
         status = ""
         viewModelScope.launch(modelThread) {
-            if (!warmUp()) status = "Couldn't read the system prompt."
-            isFirstTurn = true
-            receipt = ""
+            if (!restorePrefix() && !warmUp()) status = "Couldn't read the system prompt."
+            agent.forget()
             tools.forget(keepTestData)
         }
     }
@@ -657,11 +761,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-private const val MAX_TOOL_CALLS = 3
-
-private fun secondsSince(startNanos: Long) = (System.nanoTime() - startNanos) / 1e9
+private const val SETTLE_MS = 500L // Android hides Hven well within this when another app opens
 
 private fun perSecond(count: Double, ms: Double) = if (ms > 0) count / ms * 1000 else 0.0
+
+// The last speeds with one more, if it was measured.
+private fun List<Float>.adding(tokens: Double, ms: Double) =
+    if (tokens > 0 && ms > 0) (this + perSecond(tokens, ms).toFloat()).takeLast(SPARK_STEPS) else this
 
 // Totals the two native phases only when both were measured.
 private fun probeReads(probe: JSONObject): Long? {
@@ -677,8 +783,9 @@ private fun memoryMb(field: String): Long =
         .first { it.startsWith("$field:") }
         .split(Regex("\\s+"))[1].toLong() / 1024
 
+// onDashboard: during a benchmark the chat can only be read, and this goes back to the dashboard.
 @Composable
-fun ChatScreen(chat: ChatViewModel) {
+fun ChatScreen(chat: ChatViewModel, onDashboard: (() -> Unit)? = null) {
     var input by remember { mutableStateOf("") }
     var showFolders by remember { mutableStateOf(false) }
     var showMemory by remember { mutableStateOf(false) }
@@ -715,7 +822,7 @@ fun ChatScreen(chat: ChatViewModel) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(chat.status, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
-                Box {
+                if (onDashboard != null) TextButton(onClick = onDashboard) { Text("Dashboard") } else Box {
                     TextButton(onClick = { showMenu = true }, enabled = !Overnight.enabled) { Text("Menu") }
                     DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                         val free = !chat.generating
@@ -726,7 +833,7 @@ fun ChatScreen(chat: ChatViewModel) {
                             onClick = { showMenu = false; chat.temporaryChat() })
                     }
                 }
-                TextButton(onClick = chat::newChat, enabled = chat.ready && !chat.generating) {
+                if (onDashboard == null) TextButton(onClick = chat::newChat, enabled = chat.ready && !chat.generating) {
                     Text("New chat")
                 }
             }
@@ -750,8 +857,9 @@ fun ChatScreen(chat: ChatViewModel) {
 
             if (chat.temporary) ChatNotice("Temporary chat: Hven doesn't use or save memories here. New chat turns this off.")
             if (chat.asksFirst) ChatNotice("This chat contains shared text: Hven asks before every action. New chat turns this off.")
+            if (chat.forgotOlder) ChatNotice("Hven no longer remembers the oldest messages of this chat.")
             chat.attachment?.let { AttachmentCard(it, chat::removeAttachment) }
-            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onDashboard == null) Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },

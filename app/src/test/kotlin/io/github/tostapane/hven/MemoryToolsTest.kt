@@ -26,7 +26,8 @@ class MemoryToolsTest {
     private fun run(text: String, preview: Boolean = false) =
         memory.run(CallFormat.LFM.parse("<|tool_call_start|>[$text]<|tool_call_end|>", tools)!!, store, preview)
 
-    private fun line(result: ToolResult) = (result as ToolResult.Finished).line
+    // Says yes to a dialog.
+    private fun line(result: ToolResult) = ((if (result is ToolResult.NeedsConfirmation) result.execute() else result) as ToolResult.Finished).line
 
     private fun ask(text: String) = run(text) as ToolResult.NeedsConfirmation
 
@@ -38,7 +39,7 @@ class MemoryToolsTest {
         val save = remember("fact", "dog's name", "Luna")
         assertEquals("Remember:\nfact, dog's name: Luna", save.summary)
         assertTrue(store.rows.isEmpty())
-        assertEquals("Remembered: fact, dog's name: Luna", save.execute().line)
+        assertEquals("Remembered: fact, dog's name: Luna", line(save))
         assertEquals("Already remembered: fact, dog's name: Luna", line(run("remember(kind='fact', key='My dogs name', value='Luna')")))
 
         val update = remember("fact", "Dogs name", "Bella")
@@ -110,7 +111,7 @@ class MemoryToolsTest {
         val choice = remember("person", "mum", "Maria Rossi") as ToolResult.NeedsChoice
         assertEquals(listOf("Maria Rossi: phone +391, email none", "Maria Rossi: phone +392, email none"), choice.options)
         choice.select(1)
-        assertEquals("Changed: person, mum: Maria Rossi", choice.execute().line)
+        assertEquals("Changed: person, mum: Maria Rossi", line(choice))
         assertEquals("link +392", store.rows.single().link)
     }
 
@@ -156,7 +157,7 @@ class MemoryToolsTest {
         assertEquals("Saved places are off in this temporary chat. Ask the user for the address.", runCatching { memory.place(null, "home") }.exceptionOrNull()!!.message)
     }
 
-    // As in a test on the phone: made-up contacts, no dialog. Saved as mum, Maria wins over the contact called Mom.
+    // As in a test on the phone: made-up contacts, and a script that says yes. Saved as mum, Maria wins over the contact called Mom.
     @Test
     fun findsASavedRelative() {
         val finder = ContactTools(TestContacts)
@@ -174,11 +175,5 @@ class MemoryToolsTest {
         save("Nobody")
         assertTrue("not linked to a contact" in find("mum"))
         assertEquals(2, find("giulia").lines().size)
-    }
-
-    // Tests have nobody to ask.
-    @Test
-    fun testsSaveAtOnce() {
-        assertEquals("Remembered: fact, shoe size: 42", line(run("remember(kind='fact', key='shoe size', value='42')", preview = true)))
     }
 }

@@ -1,5 +1,7 @@
 package io.github.tostapane.hven
 
+import java.nio.ByteBuffer
+
 // Receives generated text from C++, a few bytes at a time (always whole UTF-8 characters).
 fun interface PieceListener {
     fun onPiece(bytes: ByteArray)
@@ -61,20 +63,31 @@ object LlamaEngine {
         listener: PieceListener,
     ): Int
 
-    // Reads text into the model's memory without generating (the system turn). Tokens read, -1 on error.
-    external fun prefill(handle: Long, text: ByteArray): Int
+    // Tokens in the model's memory.
+    external fun used(handle: Long): Int
 
-    // A copy of the model's memory, restored by restoreState(); null on error.
-    external fun saveState(handle: Long): ByteArray?
+    // Tokens a turn takes, as generate() and prefill() count them. -1 on error.
+    external fun count(handle: Long, before: ByteArray, userText: ByteArray, after: ByteArray): Int
+
+    // Reads a turn into the model's memory without generating. Tokens read, -1 on error.
+    external fun prefill(handle: Long, before: ByteArray, userText: ByteArray, after: ByteArray): Int
+
+    // Copies the model's memory into a direct buffer of stateSize() bytes. False on error.
+    external fun stateSize(handle: Long): Long
+    external fun saveState(handle: Long, state: ByteBuffer): Boolean
 
     // Replaces the model's memory with a saved copy. False on error.
-    external fun restoreState(handle: Long, state: ByteArray): Boolean
+    external fun restoreState(handle: Long, state: ByteBuffer): Boolean
+
+    // The llama.cpp commit and how it lays out the model's memory: a saved copy only fits the same.
+    external fun stateFormat(): String
 
     // Timings of the current or last generate(), safe to call from any thread while it runs:
     // [prompt tokens, prompt ms, generated tokens, generation ms].
     external fun stats(handle: Long): DoubleArray
 
-    // Actual context, prompt/generation threads, batch, prompt chunk, prefetch threads, warm MiB and advised ranges.
+    // Actual context, prompt/generation threads, batch, prompt chunk, prefetch threads, warm MiB,
+    // advised ranges and the longest context the model was trained for.
     external fun configuration(handle: Long): IntArray
 
     // Repacked weight bytes, total expert weight bytes, and file-mapped expert bytes.

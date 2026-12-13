@@ -56,8 +56,15 @@ def found(word, text):
                      (r"(?!\d)" if word[-1:].isdigit() else ""), text) is not None
 
 
-# What failed in an answer: tools called or not (Qwen's <function=NAME>, Gemma's call:NAME{, LFM's
-# <|tool_call_start|>[NAME(), words in the calls ("call_has"), in the tool results ("result_has": the dates and times
+# Whether a recorded call did its job: an action worked, or opened its app (as if). A read only had to run: "can't read this
+# file" is a result too. A refused action counts if the case refuses on purpose. Skipped calls never count.
+def worked(call, case):
+    good = ["success", "opened_app"] + ["refused"] * bool(case.get("refuse")) + ["error"] * (not call["action"])
+    return call["outcome"] in good
+
+
+# What failed in an answer: tools that had to work and didn't, tools the model wrote a call for and mustn't (Qwen's
+# <function=NAME>, Gemma's call:NAME{, LFM's <|tool_call_start|>[NAME(), words in the calls ("call_has"), in the tool results ("result_has": the dates and times
 # Hven resolved) and in the reply, an empty or too short reply.
 # "has" entries may list alternatives: "412.50|412,50". "not_only": the reply mustn't be just that word.
 def check(case, answer):
@@ -67,10 +74,15 @@ def check(case, answer):
     calls = plain(" ".join(out[re.search(CALL, out).start():] for out in answer["outputs"] if re.search(CALL, out)))
     # The reply without a thinking model's reasoning (<think>...</think>).
     reply = plain(answer["outputs"][-1].split("</think>")[-1]).strip() if answer["outputs"] else ""
-    fails = [f"didn't call {t}" for t in case.get("calls", []) if t not in called]
+    # After a refusal or opening another app the model doesn't speak: the user reads the tool's result.
+    if answer.get("stop_reason") in ("refused", "opened_app", "unknown_outcome"):
+        reply = plain(answer["results"][-1])
+    done = [c for c in answer["tool_calls"] if worked(c, case)]
+    fails = [f"{t} didn't run" if t in called else f"didn't call {t}"
+             for t in case.get("calls", []) if t not in [c["name"] for c in done]]
     fails += [f"called {t}" for t in case.get("no_calls", []) if t in called]
     fails += [f"the calls lack {w}" for w in case.get("call_has", []) if not found(w, calls)]
-    fails += [f"the results lack {w}" for w in case.get("result_has", []) if not found(w, plain(" ".join(answer.get("results", []))))]
+    fails += [f"the results lack {w}" for w in case.get("result_has", []) if not found(w, plain(" ".join(c["result"] for c in done)))]
     fails += [f"reply lacks {w}" for w in case.get("has", []) if not any(found(a, reply) for a in w.split("|"))]
     fails += [f"reply has {w}" for w in case.get("lacks", []) if found(w, reply)]
     if case.get("not_only") and re.sub(r"\W", "", reply) == re.sub(r"\W", "", case["not_only"].lower()):

@@ -85,14 +85,18 @@ def outside_setup():
     }
 
 
+START_TIMEOUT_S = 900  # without a saved copy, LFM Q2 reads the system prompt for over 5 minutes on the M35
+
+
 # Starts Hven fresh with the model, a seed and the benchmark clock; returns the setup it writes once it's ready.
 def restart_app(model, extras="", seed=SEED):
     adb("shell", f"am force-stop {APP}; rm -f {SETUP}")
     adb("logcat", "-c")
     adb("shell", f"am start -n {APP}/.MainActivity --es model {model} --ei seed {seed} --es clock {CLOCK}{extras}")
-    end = time.time() + 300
+    end = time.time() + START_TIMEOUT_S
     while time.time() < end:
         time.sleep(3)
+        running = adb("shell", f"pidof {APP} || true").strip()
         text = adb("shell", f"cat {SETUP} 2>/dev/null || true").strip()
         if text:
             try:
@@ -102,7 +106,9 @@ def restart_app(model, extras="", seed=SEED):
             if not setup["ready"]:
                 raise RuntimeError(f"Hven startup failed: {setup.get('error', 'could not load the model or system prompt')}")
             return setup
-    raise RuntimeError("Hven wasn't ready after 5 minutes")
+        if not running:
+            raise RuntimeError("Hven died while loading: probably out of memory")
+    raise RuntimeError(f"Hven wasn't ready after {START_TIMEOUT_S // 60} minutes")
 
 
 # Reads the temperatures every 5 seconds in the background, for the curve in the results.
@@ -274,13 +280,15 @@ def main(cases="bench/speed.jsonl"):
     parser.add_argument("--warm-mb", type=int, help="MB of experts read back after each answer (app default: 0)")
     parser.add_argument("--pause", type=int, default=0, help="seconds to wait before each message, like a person typing")
     parser.add_argument("--prompt-chunk", type=int, help="prompt tokens computed together (app default: 512)")
-    parser.add_argument("--max-reply-tokens", type=int, help="longest model step in tokens, 0 = no limit (app default: 1536)")
+    parser.add_argument("--limit", action="append", default=[], metavar="NAME=VALUE",
+                        help="a limit of the agent loop (Limits.kt), e.g. context=8192 or history_tokens=1024; repeatable")
     parser.add_argument("--random-access", action="store_true", help="tell Android the model file is read in random order")
+    parser.add_argument("--no-prefix-cache", action="store_true", help="read the system prompt instead of using the saved copy")
     parser.add_argument("--no-pin", action="store_true", help="let Android place the model's threads (app default: pinned)")
     parser.add_argument("--runs", type=int, default=1, help="how many times to run every case")
     parser.add_argument("--label", default="", help="a note for this run, e.g. 'M3' or '4 threads'")
     parser.add_argument("--only", default="", help="run only cases whose name starts with one of these, comma-separated (e.g. speed,tool/find_files)")
-    parser.add_argument("--timeout", type=int, default=600, help="seconds to wait for one answer")
+    parser.add_argument("--timeout", type=int, default=600, help="seconds to wait for one answer (starting Hven has its own limit)")
     parser.add_argument("--compare", type=int, nargs="*", help="compare two runs (default: the last two)")
     args = parser.parse_args()
     if args.compare is not None:
@@ -293,9 +301,10 @@ def main(cases="bench/speed.jsonl"):
                      [("prompt_threads", args.prompt_threads), ("generation_threads", args.generation_threads),
                       ("prompt_chunk", args.prompt_chunk), ("warm_mb", args.warm_mb)] if value is not None)
     extras += f" --ei prefetch_threads {args.prefetch_threads}" if args.prefetch_threads is not None else ""
-    extras += f" --ei max_reply_tokens {args.max_reply_tokens}" if args.max_reply_tokens is not None else ""
+    extras += "".join(" --ei {} {}".format(*limit.split("=")) for limit in args.limit)
     extras += " --ez random_access true" if args.random_access else ""
     extras += " --ez pin false" if args.no_pin else ""
+    extras += " --ez prefix_cache false" if args.no_prefix_cache else ""
     for i in range(args.runs):
         print(f"== Run {i + 1} of {args.runs}", flush=True)
         try:

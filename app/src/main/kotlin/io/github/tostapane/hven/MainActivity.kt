@@ -13,6 +13,22 @@ import androidx.compose.material3.MaterialTheme
 import java.time.LocalDateTime
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        // Whether the user sees Hven and no other app is in front of it.
+        @Volatile var onScreen = false
+            private set
+    }
+
+    override fun onResume() {
+        super.onResume()
+        onScreen = true
+    }
+
+    override fun onPause() {
+        super.onPause()
+        onScreen = false
+    }
+
     // Created once and kept across screen rotations (see ChatViewModel).
     private val chat: ChatViewModel by viewModels()
 
@@ -31,8 +47,10 @@ class MainActivity : ComponentActivity() {
             ModelConfig.prefetchThreads = intent.getIntExtra("prefetch_threads", ModelConfig.prefetchThreads)
             ModelConfig.warmMb = intent.getIntExtra("warm_mb", ModelConfig.warmMb)
             ModelConfig.promptChunk = intent.getIntExtra("prompt_chunk", ModelConfig.promptChunk)
-            ModelConfig.maxReplyTokens = intent.getIntExtra("max_reply_tokens", ModelConfig.maxReplyTokens)
+            val start = intent
+            ModelConfig.overrideLimits = { it.override(start::getIntExtra) }
             ModelConfig.randomAccess = intent.getBooleanExtra("random_access", ModelConfig.randomAccess)
+            ModelConfig.prefixCache = intent.getBooleanExtra("prefix_cache", true)
             ModelConfig.pin = intent.getBooleanExtra("pin", ModelConfig.pin)
             ModelConfig.repackNonExperts = intent.getBooleanExtra("repack_non_experts", false)
         }
@@ -40,7 +58,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme {
-                ChatScreen(chat)
+                if (Overnight.enabled) BenchmarkScreen(chat) else ChatScreen(chat)
             }
         }
         // After a rotation, or from the recent apps, the old Intent comes back: don't use it twice.
@@ -65,7 +83,7 @@ class MainActivity : ComponentActivity() {
     // Debug builds only, for scripts/phone.py:
     // adb shell am start -n io.github.tostapane.hven/.MainActivity --es send "find my tax return" --ez new_chat true
     // --es shared "…" attaches made-up shared text. With new_chat, --ez keep_test_data true keeps what earlier test
-    // messages saved, and --ez temporary true starts a temporary chat.
+    // messages saved, and --ez temporary true starts a temporary chat. --ez refuse true says no to every dialog.
     private fun sendTestMessage(intent: Intent) {
         if (!isDebuggable()) return
         intent.getStringExtra("bench_snapshot")?.let {
@@ -81,7 +99,8 @@ class MainActivity : ComponentActivity() {
             intent.getBooleanExtra("bench_overflow", false),
         ) else null
         chat.sendWhenFree(text, intent.getBooleanExtra("new_chat", false), request, sharedText(null, intent.getStringExtra("shared")),
-            intent.getBooleanExtra("keep_test_data", false), intent.getBooleanExtra("temporary", false))
+            intent.getBooleanExtra("keep_test_data", false), intent.getBooleanExtra("temporary", false),
+            intent.getBooleanExtra("refuse", false))
     }
 
     private fun isDebuggable() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0

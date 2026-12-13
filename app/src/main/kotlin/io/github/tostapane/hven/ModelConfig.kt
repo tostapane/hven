@@ -17,6 +17,7 @@ interface ModelConfig {
     // Copy the weights into a layout faster on this CPU, in the app's own memory. Off when the file is bigger
     // than the RAM we can use: the weights then stay in the file and Android reads them in as needed.
     val repack: Boolean get() = true
+    val limits: Limits get() = Limits()
     val grammarFile: String // in assets/
     val toolCallStart: String // the token that starts a call and switches the grammar on
     val bannedTokens: List<String> get() = emptyList() // tokens the model may never write
@@ -38,7 +39,6 @@ interface ModelConfig {
     class Turn(val before: String, val userText: String, val after: String)
 
     companion object {
-        const val CONTEXT_SIZE = 8192 // Tokens of conversation the model can hold: our choice (memory), not a model limit.
         // Threads, each pinned to one of the fastest cores (Cpu.kt); 0 = "max", every core but the slowest group (4 on
         // the M35). Reading the prompt is compute-bound and uses "max"; generating is limited by memory speed: on the
         // M35, 2 threads match 4 (7.3 tok/s) and run much cooler.
@@ -58,10 +58,11 @@ interface ModelConfig {
         var promptChunk = 512
         var randomAccess = false
 
-        // The longest one model step can be, thinking included, so a confused model can't write until the chat is full;
-        // 0 = no limit. The longest good one in past benchmarks had 1,213 tokens.
-        // Debug builds take it from adb (--ei max_reply_tokens 2048).
-        var maxReplyTokens = 1536
+        // A benchmark run's own limits, from adb.
+        var overrideLimits: (Limits) -> Limits = { it }
+
+        // Off: read the system prompt at every start, and neither use nor write the saved copy (PrefixCache.kt).
+        var prefixCache = true
 
         // -1: random. Debug builds take a fixed one from adb (scripts/speed_test.py), so runs are comparable.
         var seed = -1
@@ -78,9 +79,10 @@ interface ModelConfig {
         // Kept short: the model reads it at the start of every chat. Small models act out every
         // sentence, so it states who Hven is once and otherwise only asks for behavior.
         const val SYSTEM_PROMPT =
-            "You are Hven, a private assistant that runs offline on the user's phone. Answer directly and briefly.\n$TIME_FORMATS"
+            "You are Hven, a private assistant that runs offline on the user's phone. Answer directly and briefly. " +
+                "When a request has several parts, open other apps last.\n$TIME_FORMATS"
 
-        // Added to the 3rd tool result of a message: there's no 4th call.
+        // Added to the result after which no more tools can run (Limits).
         const val LAST_CALL = "That was the last tool call for this message: answer the user now."
 
         // The models Hven can run, by the name debug builds take from adb (--es model gemma).

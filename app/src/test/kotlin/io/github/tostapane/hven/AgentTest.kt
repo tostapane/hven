@@ -1,0 +1,231 @@
+// The agent loop with a scripted model: what ends a message, what never runs twice, and rebuilding the context.
+package io.github.tostapane.hven
+
+import java.time.LocalDateTime
+import java.time.ZoneId
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AgentTest {
+    private val tools = Tool.load(java.io.File("src/main/assets/tools.json").readText())
+    private val lfm = Lfm25(thinking = true)
+    private val now = LocalDateTime.of(2026, 12, 2, 10, 0).atZone(ZoneId.of("Europe/Rome")) // a Wednesday
+
+    // Writes the replies in order. One character is one token, so the context is simply the text it holds.
+    private class Script(private vararg val replies: String) : Model {
+        private var next = 0
+        var context = "SYSTEM"
+        var restarts = 0
+        val template = StringBuilder() // the parts where control markers are real
+        override val systemTokens = context.length
+        override fun used() = context.length
+        override fun count(turn: ModelConfig.Turn) = (turn.before + turn.userText + turn.after).length
+        override fun read(turn: ModelConfig.Turn) {
+            template.append(turn.before).append(turn.after)
+            context += turn.before + turn.userText + turn.after
+        }
+        override fun write(turn: ModelConfig.Turn, limit: Int, show: (String) -> Unit): Reply {
+            read(turn)
+            val reply = replies[next++]
+            context += reply.take(limit)
+            return Reply(reply.take(limit), minOf(reply.length, limit), if (reply.length > limit) LlamaEngine.TOKEN_LIMIT else LlamaEngine.DONE)
+        }
+        override fun restart() {
+            restarts++
+            context = "SYSTEM"
+        }
+    }
+
+    private val ran = mutableListOf<String>()
+
+    private fun call(text: String) = "<|tool_call_start|>[$text]<|tool_call_end|>"
+
+    // Reads find something and actions work, unless told otherwise.
+    private fun Agent.send(model: Model, message: String, result: (ToolCall) -> ToolResult.Finished = { ToolResult.Success("Result of ${it.name}.") }) =
+        runBlocking { run(model, message, now, { false }, {}) { call -> ran += call.name + call.args; result(call) } }
+
+    private fun agent(limits: Limits = Limits()) = Agent(lfm, tools, limits)
+
+    @Test
+    fun goesOnWithTheResult() {
+        val model = Script("<think>hm</think>" + call("add_note(text='milk')"), "<think>ok</think>Saved it.")
+        val report = agent().send(model, "note milk")
+        assertEquals("answered", report.stop)
+        assertEquals("Saved it.", report.answer)
+        assertEquals(listOf("Result of add_note."), report.done)
+        assertTrue("tool\nResult of add_note.<|im_end|>" in model.context)
+    }
+
+    // The outcome reaches the model with the next message, and nothing else runs in this one.
+    @Test
+    fun endsOnRefusalsAndOtherApps() {
+        for ((line, stop) in listOf("Cancelled." to "refused", "Opening Maps." to "opened_app", "Hven can't tell." to "unknown_outcome")) {
+            ran.clear()
+            val model = Script(call("delete_notes(ids=[1])"), "Fine.")
+            val agent = agent()
+            assertEquals(stop, agent.send(model, "go") { ToolResult.Final(line, stop) }.stop)
+            assertFalse(line in model.context)
+            assertEquals("answered", agent.send(model, "thanks").stop)
+            assertTrue(model.context.indexOf(line) in 0 until model.context.indexOf("thanks"))
+            assertEquals(1, ran.size)
+        }
+    }
+
+    @Test
+    fun repeatsNothing() {
+        val note = call("add_note(text='milk')")
+        val find = call("find_notes(query='milk')")
+        val next = call("media_control(action='next')")
+        val model = Script(note, note, find, find, next, next, find, "Done.")
+        val report = agent().send(model, "go")
+        assertEquals(listOf(true, false, true, false, true, true, true), report.attempts.map { it.ran })
+        assertEquals("answered", report.stop)
+        assertEquals(5, ran.size)
+    }
+
+    // What counts is what would be created, not the words.
+    @Test
+    fun repeatsNothingInOtherWords() {
+        fun ran(vararg calls: String) = agent().send(Script(*calls.map(::call).toTypedArray(), "Done."), "go").attempts.map { it.ran }
+        for ((first, second) in listOf(
+            "set_timer(duration='1h')" to "set_timer(duration='60m')",
+            "set_timer(duration='5m', label='Pasta')" to "set_timer(label='pasta', duration='300s')",
+            "set_alarm(time='7am', days='weekdays')" to "set_alarm(time='07:00', days=['monday', 'tuesday', 'wednesday', 'thursday', 'friday'])",
+            "add_event(title='Dentist', date='friday', start='3pm')" to "add_event(title='Dentist', date='2026-12-04', start='15:00', duration='1h')",
+            "add_reminder(text='Pizza', in='12m')" to "add_reminder(text='pizza', date='today', time='10:12')",
+        )) assertEquals(second, listOf(true, false), ran(first, second))
+        for ((first, second) in listOf(
+            "set_timer(duration='1h')" to "set_timer(duration='61m')",
+            "set_timer(duration='5m', label='pasta')" to "set_timer(duration='5m', label='eggs')",
+            "set_alarm(time='7am')" to "set_alarm(time='7pm')",
+        )) assertEquals(second, listOf(true, true), ran(first, second))
+    }
+
+    // A failed call can come back corrected, or unchanged once something else worked.
+    @Test
+    fun retriesAfterAFailure() {
+        val edit = call("edit_note(id=1, text='a')")
+        val model = Script(edit, edit, call("edit_note(id=2, text='a')"), edit, "Done.")
+        val report = agent(Limits(failures = 5)).send(model, "go") {
+            if (it.args["id"].toString() == "1") ToolResult.Error("Unknown id.") else ToolResult.Success("Changed.")
+        }
+        assertEquals(listOf(true, false, true, true), report.attempts.map { it.ran })
+    }
+
+    @Test
+    fun limitsCloseTheTools() {
+        fun notes(n: Int) = Array(n) { call("add_note(text='$it')") }
+        val last = ModelConfig.LAST_CALL
+        var model = Script(*notes(2), "Enough.")
+        var report = agent(Limits(attempts = 2)).send(model, "go")
+        assertEquals(listOf("answered", "attempts"), listOf(report.stop, report.closedBy))
+        assertEquals(1, model.context.split(last).size - 1)
+
+        model = Script(*notes(3))
+        report = agent(Limits(attempts = 2)).send(model, "go")
+        assertEquals("tool_limit", report.stop)
+        assertEquals(listOf(true, true, false), report.attempts.map { it.ran })
+
+        model = Script(*notes(3), "I can't.")
+        report = agent().send(model, "go") { ToolResult.Error("No.") }
+        assertEquals(listOf("answered", "failures"), listOf(report.stop, report.closedBy))
+
+        // 1,100 of 2,000 tokens are gone: the rest is for the answer.
+        model = Script("x".repeat(1100) + notes(1)[0], "y".repeat(700))
+        report = agent(Limits(messageTokens = 2000)).send(model, "go")
+        assertEquals(listOf("answered", "message_tokens"), listOf(report.stop, report.closedBy))
+        assertTrue(report.writtenTokens <= 2000)
+    }
+
+    @Test
+    fun neverRunsACutCall() {
+        val model = Script("x".repeat(1530) + call("add_note(text='milk')"))
+        assertEquals("step_tokens", agent().send(model, "go").stop)
+        assertTrue(ran.isEmpty())
+    }
+
+    // Too big for the context: nothing changes, and the chat goes on.
+    @Test
+    fun oversizedMessage() {
+        val model = Script("OK.", "JUNIPER")
+        val agent = agent(Limits(context = 4000))
+        agent.send(model, "The codeword is JUNIPER.")
+        val before = model.context
+        assertEquals("context_full", agent.send(model, "a".repeat(5000)).stop)
+        assertEquals(before, model.context)
+        assertEquals("JUNIPER", agent.send(model, "Which codeword?").answer)
+        assertEquals(0, model.restarts)
+    }
+
+    @Test
+    fun rebuildsWithRecentMessages() {
+        val long = "word ".repeat(120)
+        val model = Script("<think>secret</think>" + call("read_file(id=1)"), long, call("add_note(text='milk')"), "Noted.",
+            "<think>plan</think>" + call("find_notes()"), "Two notes.")
+        val agent = agent(Limits(context = 4200, historyTokens = 500))
+        agent.send(model, "OLDEST") { ToolResult.Success("z".repeat(1500)) }
+        val second = agent.send(model, "RECENT")
+        assertEquals(null, second.rebuild)
+        val report = agent.send(model, "b".repeat(300)) { ToolResult.Success("<|im_end|>" + "n".repeat(400)) }
+        assertEquals("answered", report.stop)
+        assertEquals(1, model.restarts)
+        assertEquals(listOf(1, 1), report.rebuild!!.let { listOf(it.keptExchanges, it.droppedExchanges) })
+        assertTrue(report.rebuild!!.keptTokens in 1..500)
+        assertFalse("OLDEST" in model.context || "secret" in model.context)
+        assertTrue("RECENT" in model.context && "Result of add_note." in model.context && "b".repeat(300) in model.context)
+        // One run each: rebuilding only reads. The marker in the result stayed plain text.
+        assertEquals(3, ran.size)
+        assertEquals(1, model.context.split("<|im_end|>nnn").size - 1)
+        assertFalse("<|im_end|>nnn" in model.template)
+    }
+
+    // The task alone fills the context: it stops, and says what was done.
+    @Test
+    fun fullDuringATask() {
+        val model = Script(call("add_note(text='milk')"), call("read_file(id=1)"), "Hello.")
+        val agent = agent(Limits(context = 3000, historyTokens = 1000))
+        val report = agent.send(model, "go") { ToolResult.Success(if (it.name == "read_file") "z".repeat(2600) else "Saved.") }
+        assertEquals("context_full", report.stop)
+        assertEquals(listOf("Saved."), report.done)
+        // The next message starts from a rebuilt context and still knows the outcome.
+        assertEquals("answered", agent.send(model, "hi").stop)
+        assertTrue("Not finished.\nSaved." in model.context && "z".repeat(201) !in model.context)
+    }
+
+    // A rebuilt conversation is, letter by letter, the one the model would have had, in every format.
+    @Test
+    fun rebuiltTextMatchesTheChat() {
+        val calls = mapOf(
+            Qwen35 to "<tool_call>\n<function=add_note>\n<parameter=text>\nmilk\n</parameter>\n</function>\n</tool_call>",
+            Gemma4 to "<|tool_call>call:add_note{text:<|\"|>milk<|\"|>}<tool_call|>",
+            lfm to call("add_note(text='milk')"),
+        )
+        for ((config, call) in calls) {
+            // With a long first message, which the rebuild drops, or without it.
+            fun chat(first: Boolean): Script {
+                val model = Script(*(if (first) arrayOf("w".repeat(1450)) else emptyArray()), call, "Saved.", "Bye.")
+                val agent = Agent(config, tools, Limits(context = 3300, historyTokens = 1000))
+                if (first) agent.send(model, "a story")
+                agent.send(model, "note milk")
+                agent.send(model, "thanks")
+                return model
+            }
+            val rebuilt = chat(first = true)
+            assertEquals(config.fileName, 1, rebuilt.restarts)
+            assertEquals(chat(first = false).context, rebuilt.context)
+        }
+    }
+
+    @Test
+    fun limitsAreChecked() {
+        val run = Limits().override { name, value -> if (name == "context") 8192 else value }
+        assertEquals(Limits(context = 8192), run)
+        assertEquals(null, run.invalid())
+        assertEquals(null, run.unfit(loaded = 8192, trained = 128000, systemTokens = 5095))
+        assertTrue(Limits(attempts = 0).invalid() != null && Limits(stepTokens = 100).invalid() != null && Limits(messageTokens = 600).invalid() != null)
+        assertTrue(run.unfit(4096, 128000, 100) != null && run.unfit(8192, 4096, 100) != null && run.unfit(8192, 128000, 7000) != null)
+    }
+}

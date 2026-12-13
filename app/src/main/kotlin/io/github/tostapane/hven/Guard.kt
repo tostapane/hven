@@ -12,12 +12,11 @@ internal class Guard {
     var readNotifications = false
     var sharedText = false
 
-    // The block comes first: no approval can lift it. Tools with their own confirmation don't ask twice, and tests
-    // only simulate actions, so they don't ask at all.
-    fun check(tool: Tool, preview: Boolean, approved: Boolean) = when {
+    // The block comes first: no approval can lift it. Tools with their own confirmation don't ask twice.
+    fun check(tool: Tool, approved: Boolean) = when {
         !tool.action -> Verdict.RUN
         readNotifications -> Verdict.BLOCKED
-        sharedText && !preview && !approved && !tool.confirm -> Verdict.ASK
+        sharedText && !approved && !tool.confirm -> Verdict.ASK
         else -> Verdict.RUN
     }
 }

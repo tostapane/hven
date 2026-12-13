@@ -8,6 +8,11 @@ set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16")
 # ggml's own thread pool instead of OpenMP: one less runtime library to ship.
 set(GGML_OPENMP OFF)
 add_subdirectory(../../../../third_party/llama.cpp llama.cpp)
+# Configure again when the submodule moves: saved prompts (PrefixCache.kt) depend on the commit compiled into ggml.
+set(LLAMA_HEAD ${CMAKE_CURRENT_SOURCE_DIR}/../../../../.git/modules/third_party/llama.cpp/HEAD)
+if(EXISTS ${LLAMA_HEAD})
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${LLAMA_HEAD})
+endif()
 
 # Builds libhven.so, which Gradle packages into the APK.
 add_library(hven SHARED hven.cpp)

@@ -18,6 +18,8 @@ class Tool(source: JsonObject) {
     }
     val permissions = options["permissions"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
     val confirm = options["confirm"]?.jsonPrimitive?.boolean ?: false
+    // The same call twice in one message makes sense: "skip two songs".
+    val repeatable = options["repeatable"]?.jsonPrimitive?.boolean ?: false
     private val allowEmpty = options["allowEmpty"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
     val requireOne = options["requireOne"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty() // at least one of these
 
@@ -55,13 +57,6 @@ enum class CallFormat(pattern: String, val quote: String, separator: String) {
     private val argument = if (quote.isEmpty()) Regex("""<parameter=(\w+)>\n([^<\n]*)\n</parameter>\n""")
         else Regex("""(\w+)$separator($scalar|\[(?:$scalar(?:, ?$scalar)*)?\])""")
     private val item = Regex(scalar)
-
-    // Only trusted status strings go here. The next user turn supplies the closing marker.
-    fun receipt(tool: String, status: String) = when (this) {
-        QWEN -> "<|im_end|>\n<|im_start|>user\n<tool_response>\n$status\n</tool_response>"
-        LFM -> "<|im_end|>\n<|im_start|>tool\n$status"
-        GEMMA -> "<|tool_response>response:$tool{value:$quote$status$quote}<tool_response|>"
-    }
 
     // Incomplete, unknown or malformed calls must never reach an action.
     fun parse(answer: String, tools: List<Tool>): ToolCall? {

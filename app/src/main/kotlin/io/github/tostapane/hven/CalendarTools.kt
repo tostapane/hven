@@ -2,6 +2,7 @@
 // Only events seen in this chat can be changed. A batch gets one preview and one confirmation.
 package io.github.tostapane.hven
 
+import android.content.OperationApplicationException
 import java.text.Normalizer
 import java.time.*
 import java.time.temporal.ChronoUnit
@@ -33,7 +34,7 @@ class CalendarTools(private val phone: CalendarSource) {
         return "id ${index + 1}: ${found.event.describe()}"
     }
 
-    // Tests use the made-up calendar and never reach the phone's. They apply changes without a dialog.
+    // Tests use the made-up calendar and never reach the phone's.
     // now: the reference time of the turn.
     fun run(call: ToolCall, preview: Boolean, trace: JSONObject?, now: ZonedDateTime): ToolResult = try {
         val source = if (preview) test else phone
@@ -41,7 +42,7 @@ class CalendarTools(private val phone: CalendarSource) {
             "find_events" -> find(source, call.args, trace, now)
             "find_free_time" -> freeTime(source, call.args, trace, now)
             "add_event" -> add(source, CalendarEvent.create(call.args, now), trace)
-            else -> change(source, call, preview, now.toLocalDate())
+            else -> change(source, call, now.toLocalDate())
         }
     } catch (e: DateTimeException) {
         ToolResult.Error("Invalid calendar date or time.")
@@ -115,7 +116,13 @@ class CalendarTools(private val phone: CalendarSource) {
         if (calendars.isEmpty()) return ToolResult.Error("No visible writable calendar. Enable one in your calendar app.")
         val calendar = destination?.takeIf { it in calendars } ?: calendars.keys.singleOrNull()
             ?: return ToolResult.ChooseCalendar(calendars) { destination = it }
-        val id = source.add(calendar, event) ?: return ToolResult.Error("Could not save the event.")
+        val id = try {
+            source.add(calendar, event)
+        } catch (e: SecurityException) {
+            return ToolResult.Error("Cannot access the calendar.")
+        } catch (e: RuntimeException) {
+            null
+        } ?: return unknown() // Android also gives null when the calendar app crashed, maybe after saving
         // Read it back, so a later edit finds exactly the same event. It is saved even if that fails.
         val added = runCatching { source.occurrences(event.date, event.date).find { it.id == id } }.getOrNull()
             ?: Found(id, calendars.getValue(calendar), event, begin, true, begin, event.end)
@@ -123,7 +130,7 @@ class CalendarTools(private val phone: CalendarSource) {
     }
 
     // Build the exact changes shown to the user. Reject a mixed or ambiguous batch before writing.
-    private fun change(source: CalendarSource, call: ToolCall, preview: Boolean, today: LocalDate): ToolResult {
+    private fun change(source: CalendarSource, call: ToolCall, today: LocalDate): ToolResult {
         val args = call.args
         val selected = args.getValue("ids").jsonArray.map {
             seen.getOrNull(it.jsonPrimitive.int - 1) ?: return ToolResult.Error("Unknown event id. Use find_events first.")
@@ -157,24 +164,33 @@ class CalendarTools(private val phone: CalendarSource) {
             }
         }
         val execute: () -> ToolResult.Finished = {
-            try {
-                if (selected.groupBy { it.event.date }.any { (day, rows) -> !source.occurrences(day, day).containsAll(rows) }) {
-                    ToolResult.Error("The calendar changed. Search again before making changes.")
-                } else {
-                    source.apply(changes)
-                    for (index in seen.indices) if (seen[index]?.id in ids) seen[index] = null
-                    ToolResult.Success(changes.joinToString("\n") {
-                        when {
-                            it.to != null -> "Updated: ${it.to.describe()}"
-                            it.day != null -> "Deleted only on ${dayText(it.day)}: ${it.found.event.title}"
-                            else -> "Deleted: ${it.found.event.describe()}"
-                        }
-                    })
-                }
-            } catch (e: Exception) {
-                ToolResult.Error("Could not apply the calendar changes.")
+            val fresh = runCatching { selected.groupBy { it.event.date }.all { (day, rows) -> source.occurrences(day, day).containsAll(rows) } }
+            when {
+                fresh.isFailure -> ToolResult.Error("Cannot access the calendar.")
+                !fresh.getOrThrow() -> ToolResult.Error("The calendar changed. Search again before making changes.")
+                else -> apply(source, changes).also { if (it is ToolResult.Success) for (i in seen.indices) if (seen[i]?.id in ids) seen[i] = null }
             }
         }
-        return if (preview) execute() else ToolResult.NeedsConfirmation(lines.joinToString("\n\n"), execute)
+        return ToolResult.NeedsConfirmation(lines.joinToString("\n\n"), execute)
     }
+
+    // All or nothing: when Android refuses the batch, nothing changed.
+    private fun apply(source: CalendarSource, changes: List<CalendarChange>) = try {
+        source.apply(changes)
+        ToolResult.Success(changes.joinToString("\n") {
+            when {
+                it.to != null -> "Updated: ${it.to.describe()}"
+                it.day != null -> "Deleted only on ${dayText(it.day)}: ${it.found.event.title}"
+                else -> "Deleted: ${it.found.event.describe()}"
+            }
+        })
+    } catch (e: OperationApplicationException) {
+        ToolResult.Error("Could not apply the calendar changes.")
+    } catch (e: SecurityException) {
+        ToolResult.Error("Cannot access the calendar.")
+    } catch (e: Exception) {
+        unknown()
+    }
+
+    private fun unknown() = ToolResult.Final("Hven can't tell whether this was saved: check the calendar.", "unknown_outcome")
 }

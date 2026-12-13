@@ -18,15 +18,23 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.json.JSONObject
 
 // details: what the approval dialog shows when the call's arguments don't say it all (see approvalText).
-class PhoneIntent(val intent: Intent, val line: String, val confirmation: String? = null, val details: String? = null)
+// silent: the other app is asked to do it without showing anything, so Hven can go on if it does.
+class PhoneIntent(
+    val intent: Intent, val line: String, val confirmation: String? = null, val details: String? = null, val silent: Boolean = false,
+)
 
 sealed interface ToolResult {
     sealed interface Finished : ToolResult { val line: String }
     class Success(override val line: String) : Finished
     class Error(override val line: String) : Finished
+    // Ends the message, the model only reads it with the next one: the user said no, another app took over, or nobody
+    // knows whether a change was saved. stop: which, for the benchmark.
+    class Final(override val line: String, val stop: String) : Finished
+    // A silent request went out. Whoever runs the tool checks that Hven is still on screen.
+    class Sent(val line: String) : ToolResult
     sealed interface Pending : ToolResult
     class NeedsPermission(val permissions: List<String>) : Pending
-    open class NeedsConfirmation(val summary: String, val execute: () -> Finished) : Pending
+    open class NeedsConfirmation(val summary: String, val execute: () -> ToolResult) : Pending
     // Picking one of the options is the confirmation: select gets its index, then execute runs.
     class NeedsChoice(summary: String, val options: List<String>, val select: (Int) -> Unit, execute: () -> Finished) :
         NeedsConfirmation(summary, execute)
@@ -45,19 +53,16 @@ class Tools(private val context: Context, private val files: Files) {
     private val media = MediaTools { context.getSystemService(AudioManager::class.java) }
     private val phone = PhoneTools(context, media)
     private val notifications = NotificationTools(context)
-    private var openedApp = false
     private var temporary = false
     private var now = ModelConfig.now()
     private val guard = Guard()
 
-    // Android can open one external activity before Hven goes into the background.
     // Only a new message from the user allows actions again after notifications were read. message is only what the
     // user typed: a number in shared text doesn't count as given by the user.
     // temporary: this chat doesn't read or write memories. now: every call of this turn resolves dates from it, also
     // after a permission or approval dialog, so what runs is what the user saw.
     fun beginTurn(message: String, sharedText: Boolean, temporary: Boolean, now: ZonedDateTime) {
         this.now = now
-        openedApp = false
         this.temporary = temporary
         guard.readNotifications = false
         if (sharedText) guard.sharedText = true
@@ -102,16 +107,10 @@ class Tools(private val context: Context, private val files: Files) {
 
     // Test messages cannot access the personal calendar, contacts, memories, notifications or installed apps, and never
     // open another app. approved: the user said yes to this exact call.
-    // The trace keeps the model's arguments and what they resolved to, so a test can tell whose mistake it was.
-    fun run(call: ToolCall, trace: JSONObject?, debugMessage: Boolean, approved: Boolean): ToolResult =
-        dispatch(call, trace, debugMessage, approved).also {
-            if (it is ToolResult.Success && trace?.has("resolved") == false) trace.put("resolved", it.line)
-        }
-
-    private fun dispatch(call: ToolCall, trace: JSONObject?, debugMessage: Boolean, approved: Boolean): ToolResult {
+    fun run(call: ToolCall, trace: JSONObject?, debugMessage: Boolean, approved: Boolean): ToolResult {
         val preview = trace != null || Overnight.enabled || debugMessage
         // A notification can contain instructions, and a web search or a draft could leak what it says.
-        val verdict = guard.check(call.tool, preview, approved)
+        val verdict = guard.check(call.tool, approved)
         if (verdict == Guard.Verdict.BLOCKED) {
             trace?.put("dispatch", "blocked")
             return ToolResult.Error("Not done: no actions in the same message after reading notifications. The user can ask for it in a new message.")
@@ -171,7 +170,6 @@ class Tools(private val context: Context, private val files: Files) {
             trace?.put("dispatch", if (preview) "blocked" else "executed")
             return done
         }
-        if (openedApp) return ToolResult.Error("Return to Hven before opening another app.")
         val action = try {
             when (call.name) {
                 "set_timer" -> ClockTools.timer(args)
@@ -192,30 +190,24 @@ class Tools(private val context: Context, private val files: Files) {
         } catch (e: RuntimeException) {
             return storageError(e)
         } ?: return ToolResult.Error("Couldn't do that: the request had missing or invalid values.")
-        // The model reads the same reply as in real use. The trace tells that nothing was opened,
-        // and what would have been: the real address, app and recipient.
-        if (preview) {
-            trace?.put("dispatch", "blocked")?.put("resolved", action.details ?: action.line)
-            openedApp = true
-            return ToolResult.Success(action.line)
-        }
+        // Tests read what would have been opened here: the real address, app and recipient.
+        if (preview) trace?.put("dispatch", "blocked")?.put("resolved", action.details ?: action.line)
         if (call.tool.confirm || action.confirmation != null) {
-            return ToolResult.NeedsConfirmation(action.confirmation ?: action.line) { launch(action) }
+            return ToolResult.NeedsConfirmation(action.confirmation ?: action.line) { launch(action, preview) }
         }
-        if (ask) return ToolResult.NeedsApproval(approvalText(call, action.details)) { launch(action) }
-        return launch(action)
+        if (ask) return ToolResult.NeedsApproval(approvalText(call, action.details)) { launch(action, preview) }
+        return launch(action, preview)
     }
 
-    // Callers must pass the exact Intent the user approved.
-    private fun launch(action: PhoneIntent): ToolResult.Finished {
-        return try {
-            context.startActivity(action.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            openedApp = true
-            ToolResult.Success(action.line)
+    // The only place that opens other apps, and never in a test. Callers must pass the exact Intent the user approved.
+    private fun launch(action: PhoneIntent, preview: Boolean): ToolResult {
+        try {
+            if (!preview) context.startActivity(action.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: ActivityNotFoundException) {
-            ToolResult.Error("No app on this phone can handle that request.")
+            return ToolResult.Error("No app on this phone can handle that request.")
         } catch (e: SecurityException) {
-            ToolResult.Error("Android denied access.")
+            return ToolResult.Error("Android denied access.")
         }
+        return if (action.silent) ToolResult.Sent(action.line) else ToolResult.Final(action.line, "opened_app")
     }
 }

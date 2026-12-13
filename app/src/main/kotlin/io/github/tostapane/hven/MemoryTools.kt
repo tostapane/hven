@@ -62,13 +62,13 @@ class MemoryTools(private val people: (String, Boolean) -> List<Contact>) {
     // A new chat can't use old ids. The memories stay.
     fun forget() = shown.clear()
 
-    // Tests use a table in memory and apply changes without a dialog.
+    // Tests use a table in memory.
     fun run(call: ToolCall, store: Memories?, preview: Boolean): ToolResult = try {
         when {
             store == null -> ToolResult.Error("Memories are off in this temporary chat. New chat turns them on.")
             call.name == "remember" -> remember(store, call.args, preview)
             call.name == "recall" -> recall(store, call.args["query"]?.jsonPrimitive?.content)
-            else -> forget(store, call.args, preview)
+            else -> forget(store, call.args)
         }
     } catch (e: RuntimeException) {
         storageError(e)
@@ -111,8 +111,8 @@ class MemoryTools(private val people: (String, Boolean) -> List<Contact>) {
     private fun oneLine(text: String, limit: Int) = text.replace(Regex("\\s+"), " ").trim()
         .also { require(it.length <= limit) { "That text is longer than $limit characters." } }
 
-    // A person is linked to the contact the dialog shows. If several match, tapping one of them saves it. Tests have
-    // no dialog: the model has to ask, so guessing never works.
+    // A person is linked to the contact the dialog shows. If several match, tapping one of them saves it. Tests can't
+    // tap: the model has to ask, so guessing never works.
     private fun save(store: Memories, old: Memory?, wanted: Memory, preview: Boolean): ToolResult {
         require(memoryKey(wanted.key).isNotEmpty() && wanted.value.isNotBlank()) { "Give a key and a value." }
         val new = wanted.copy(value = value(wanted), link = null)
@@ -125,10 +125,10 @@ class MemoryTools(private val people: (String, Boolean) -> List<Contact>) {
         var picked = 0
         val execute = attempt({ store.save(old, choices[picked]) }) { (if (old == null) "Remembered: " else "Changed: ") + choices[picked].line }
         val before = if (old == null) "Remember:\n" else "Change:\n${old.line}\n\nTo:\n"
-        return when {
-            preview -> execute()
-            contacts.size > 1 -> ToolResult.NeedsChoice("$before${new.kind}, ${new.key}", contacts.map { it.line() }, { picked = it }, execute)
-            else -> ToolResult.NeedsConfirmation(before + choices[0].line + contacts.joinToString("") { "\n\nContact:\n${it.line()}" }, execute)
+        return if (contacts.size > 1) {
+            ToolResult.NeedsChoice("$before${new.kind}, ${new.key}", contacts.map { it.line() }, { picked = it }, execute)
+        } else {
+            ToolResult.NeedsConfirmation(before + choices[0].line + contacts.joinToString("") { "\n\nContact:\n${it.line()}" }, execute)
         }
     }
 
@@ -151,11 +151,11 @@ class MemoryTools(private val people: (String, Boolean) -> List<Contact>) {
         return ToolResult.Success(first.joinToString("\n") { "id ${it.id}: ${it.line}" } + more + several)
     }
 
-    private fun forget(store: Memories, args: JsonObject, preview: Boolean): ToolResult {
+    private fun forget(store: Memories, args: JsonObject): ToolResult {
         val ids = args.getValue("ids").jsonArray.map { it.jsonPrimitive.long }.toSet()
         val items = store.memories().filter { it.id in ids && it.id in shown }
         require(items.size == ids.size) { "Unknown memory id. Use recall first." }
-        return forget(store, items).let { if (preview) it.execute() else it }
+        return forget(store, items)
     }
 
     // One dialog for all of them, also for the Memory screen.

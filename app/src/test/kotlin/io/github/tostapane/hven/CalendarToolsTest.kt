@@ -33,8 +33,11 @@ class CalendarToolsTest {
     @After
     fun end() { ModelConfig.clock = null }
 
-    private fun run(call: String) =
-        (calendar.run(CallFormat.LFM.parse("<|tool_call_start|>[$call]<|tool_call_end|>", tools)!!, true, null, ModelConfig.now()) as ToolResult.Finished).line
+    // Says yes to every dialog.
+    private fun run(call: String): String {
+        val result = calendar.run(CallFormat.LFM.parse("<|tool_call_start|>[$call]<|tool_call_end|>", tools)!!, true, null, ModelConfig.now())
+        return ((if (result is ToolResult.NeedsConfirmation) result.execute() else result) as ToolResult.Finished).line
+    }
 
     @Test
     fun findsASlotAndFillsIt() {

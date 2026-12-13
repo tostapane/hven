@@ -193,6 +193,16 @@ static bool tokenize(const llama_vocab *vocab, const std::string &text, bool add
     return llama_tokenize(vocab, text.data(), text.size(), out.data() + old_size, n, add_start, parse_special) >= 0;
 }
 
+// A turn's tokens. Control markers count in our template (before and after), not in user_text.
+static bool tokenize_turn(JNIEnv *env, const Engine *engine, jbyteArray before, jbyteArray user_text, jbyteArray after,
+                          std::vector<llama_token> &out) {
+    const llama_vocab *vocab = llama_model_get_vocab(engine->model);
+    bool first = llama_memory_seq_pos_max(llama_get_memory(engine->ctx), 0) == -1;
+    return tokenize(vocab, bytes_from_java(env, before), first, true, out) &&
+           tokenize(vocab, bytes_from_java(env, user_text), false, false, out) &&
+           tokenize(vocab, bytes_from_java(env, after), false, true, out);
+}
+
 // Puts tokens into the batch at positions pos_0, pos_0 + 1, ...; we only need the
 // model's prediction (logits) after the last one.
 static void fill_batch(llama_batch_ext *batch, const llama_token *tokens, int n_tokens, llama_pos pos_0) {
@@ -548,17 +558,30 @@ Java_io_github_tostapane_hven_LlamaEngine_load(JNIEnv *env, jobject /* this */, 
     pin_threads(engine);
     return reinterpret_cast<jlong>(engine);
 }
-// Reads text into the model's memory without generating (control markers count), in batches of at most
-// n_batch tokens. Used for the system turn, before the user's first message. Returns the number of
-// tokens read, or -1 on error.
+// Tokens in the model's memory.
 extern "C" JNIEXPORT jint JNICALL
-Java_io_github_tostapane_hven_LlamaEngine_prefill(JNIEnv *env, jobject /* this */, jlong handle, jbyteArray text) {
-    auto *engine = reinterpret_cast<Engine *>(handle);
-    const llama_vocab *vocab = llama_model_get_vocab(engine->model);
-    llama_memory_t memory = llama_get_memory(engine->ctx);
-    bool first = llama_memory_seq_pos_max(memory, 0) == -1;
+Java_io_github_tostapane_hven_LlamaEngine_used(JNIEnv * /* env */, jobject /* this */, jlong handle) {
+    return llama_memory_seq_pos_max(llama_get_memory(reinterpret_cast<Engine *>(handle)->ctx), 0) + 1;
+}
+
+// Tokens a turn would take, or -1 on error.
+extern "C" JNIEXPORT jint JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_count(JNIEnv *env, jobject /* this */, jlong handle, jbyteArray before,
+                                                jbyteArray user_text, jbyteArray after) {
     std::vector<llama_token> tokens;
-    if (!tokenize(vocab, bytes_from_java(env, text), first, true, tokens)) return -1;
+    bool ok = tokenize_turn(env, reinterpret_cast<Engine *>(handle), before, user_text, after, tokens);
+    return ok ? static_cast<jint>(tokens.size()) : -1;
+}
+
+// Reads a turn into the model's memory without generating, in batches of at most n_batch tokens: the system turn, and
+// the conversation when the context is rebuilt. Returns the number of tokens read, or -1 on error.
+extern "C" JNIEXPORT jint JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_prefill(JNIEnv *env, jobject /* this */, jlong handle, jbyteArray before,
+                                                  jbyteArray user_text, jbyteArray after) {
+    auto *engine = reinterpret_cast<Engine *>(handle);
+    llama_memory_t memory = llama_get_memory(engine->ctx);
+    std::vector<llama_token> tokens;
+    if (!tokenize_turn(env, engine, before, user_text, after, tokens)) return -1;
     int n_batch = llama_n_batch(engine->ctx);
     for (size_t i = 0; i < tokens.size(); i += n_batch) {
         int n = std::min<int>(n_batch, tokens.size() - i);
@@ -571,25 +594,36 @@ Java_io_github_tostapane_hven_LlamaEngine_prefill(JNIEnv *env, jobject /* this *
     return tokens.size();
 }
 
-// A copy of the model's memory (the conversation so far), or null on error.
-extern "C" JNIEXPORT jbyteArray JNICALL
-Java_io_github_tostapane_hven_LlamaEngine_saveState(JNIEnv *env, jobject /* this */, jlong handle) {
-    auto *engine = reinterpret_cast<Engine *>(handle);
-    std::vector<uint8_t> state(llama_state_seq_get_size(engine->ctx, 0));
-    if (state.empty() || llama_state_seq_get_data(engine->ctx, state.data(), state.size(), 0) == 0) return nullptr;
-    jbyteArray array = env->NewByteArray(state.size());
-    env->SetByteArrayRegion(array, 0, state.size(), reinterpret_cast<const jbyte *>(state.data()));
-    return array;
+// Bytes saveState() needs now.
+extern "C" JNIEXPORT jlong JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_stateSize(JNIEnv * /* env */, jobject /* this */, jlong handle) {
+    return llama_state_seq_get_size(reinterpret_cast<Engine *>(handle)->ctx, 0);
 }
 
-// Replaces the model's memory with a copy from saveState(). Returns false on error.
+// Copies the model's memory (the conversation so far) into a direct buffer. Returns false on error.
 extern "C" JNIEXPORT jboolean JNICALL
-Java_io_github_tostapane_hven_LlamaEngine_restoreState(JNIEnv *env, jobject /* this */, jlong handle,
-                                                        jbyteArray state) {
+Java_io_github_tostapane_hven_LlamaEngine_saveState(JNIEnv *env, jobject /* this */, jlong handle, jobject buffer) {
+    auto *data = static_cast<uint8_t *>(env->GetDirectBufferAddress(buffer));
+    return data && llama_state_seq_get_data(reinterpret_cast<Engine *>(handle)->ctx, data, env->GetDirectBufferCapacity(buffer), 0) > 0;
+}
+
+// Replaces the model's memory with a copy from saveState(), read straight from a direct buffer. Returns false on error.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_restoreState(JNIEnv *env, jobject /* this */, jlong handle, jobject buffer) {
     auto *engine = reinterpret_cast<Engine *>(handle);
-    std::string bytes = bytes_from_java(env, state);
     llama_memory_clear(llama_get_memory(engine->ctx), true);
-    return llama_state_seq_set_data(engine->ctx, reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size(), 0) > 0;
+    auto *data = static_cast<const uint8_t *>(env->GetDirectBufferAddress(buffer));
+    return data && llama_state_seq_set_data(engine->ctx, data, env->GetDirectBufferCapacity(buffer), 0) > 0;
+}
+
+// What a saved copy depends on besides the model and the text: the llama.cpp commit and how load() lays out the memory.
+extern "C" JNIEXPORT jstring JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_stateFormat(JNIEnv *env, jobject /* this */) {
+    llama_context_params params = llama_context_default_params();
+    char text[128];
+    snprintf(text, sizeof text, "llama.cpp %s, keys %s, values %s, flash attention %s, full sliding window %d", ggml_commit(),
+             ggml_type_name(params.type_k), ggml_type_name(params.type_v), llama_flash_attn_type_name(params.flash_attn_type), params.swa_full);
+    return env->NewStringUTF(text);
 }
 
 // Feeds before + user_text + after, then generates until the end of the answer or stop().
@@ -719,7 +753,8 @@ Java_io_github_tostapane_hven_LlamaEngine_generate(JNIEnv *env, jobject /* this 
     return limited ? 3 : 0;
 }
 
-// Actual sizes/threads of the loaded engine, plus the number of GGUF ranges advised for random access.
+// Actual sizes/threads of the loaded engine, the number of GGUF ranges advised for random access, and the longest
+// context the model was trained for.
 extern "C" JNIEXPORT jintArray JNICALL
 Java_io_github_tostapane_hven_LlamaEngine_configuration(JNIEnv *env, jobject /* this */, jlong handle) {
     auto *engine = reinterpret_cast<Engine *>(handle);
@@ -729,7 +764,7 @@ Java_io_github_tostapane_hven_LlamaEngine_configuration(JNIEnv *env, jobject /* 
                      static_cast<jint>(llama_n_ubatch(engine->ctx)),
                      prefetcher ? static_cast<jint>(prefetcher->threads.size()) : 0,
                      prefetcher ? static_cast<jint>(prefetcher->warm_bytes / (1024 * 1024)) : 0,
-                     engine->random_access_ranges};
+                     engine->random_access_ranges, llama_model_n_ctx_train(engine->model)};
     jintArray array = env->NewIntArray(std::size(values));
     env->SetIntArrayRegion(array, 0, std::size(values), values);
     return array;

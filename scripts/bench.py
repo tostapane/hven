@@ -31,7 +31,9 @@ MODELS = {"qwen": "Qwen3.5-2B-Q4_K_M.gguf", "gemma": "gemma-4-E2B_q4_0-it.gguf",
 KNOBS = {"prompt_threads": "pt", "generation_threads": "gt", "prefetch_threads": "pf",
          "prompt_chunk": "chunk", "warm_mb": "warm", "random_access": "random",
          "pause": "pause", "bench_counters": "counters", "repack_non_experts": "repack",
-         "max_reply_tokens": "max"}
+         "dashboard": "dash", "prefix_cache": "prefix",
+         "context": "ctx", "attempts": "calls", "step_tokens": "step", "message_tokens": "msg",
+         "answer_tokens": "ans", "history_tokens": "hist", "failures": "fails"}  # the last two lines: Limits.kt
 
 
 # Stops active device work when the operator's wall-clock budget expires.
@@ -76,10 +78,10 @@ def validate(plan):
             raise ValueError("repack_non_experts requires the LFM Q4 file")
         for k in KNOBS.keys() & p.keys():
             v = p[k]
-            if k in ("random_access", "bench_counters", "repack_non_experts"):
+            if k in ("random_access", "bench_counters", "repack_non_experts", "dashboard", "prefix_cache"):
                 if type(v) is not bool:
                     raise ValueError(f"{k} must be true or false")
-            elif type(v) is not int or v < (1 if k in ("prompt_threads", "generation_threads", "prompt_chunk") else 0) or v > 2**31 - 1:
+            elif type(v) is not int or v < (0 if k in ("prefetch_threads", "warm_mb", "pause", "history_tokens") else 1) or v > 2**31 - 1:
                 raise ValueError(f"invalid {k} in {name}")
     return plan
 
@@ -204,7 +206,8 @@ def model_identity(state, path, alias):
 
 
 # Runs and checkpoints one case at a time. An interrupted repeat is restarted from a fresh app.
-def run_attempt(path, state, campaign, profile, record, timeout):
+# place: which profile of how many this is in its round, for the phone's dashboard.
+def run_attempt(path, state, campaign, profile, record, timeout, place):
     alias = profile["model"]
     sha = model_identity(state, campaign, alias)
     record["cooling_s"] = prepare_phone(strict=True)
@@ -215,11 +218,29 @@ def run_attempt(path, state, campaign, profile, record, timeout):
     extras = f" --ez overnight true --es bench_missing {MISSING}"
     for key, value in requested.items():
         extras += f" --ez {key} {str(value).lower()}" if type(value) is bool else f" --ei {key} {value}"
+    cases = cases_for(state["plan"]["suite"])
     sampler = Sampler()
+
+    # Where the run is, as the dashboard shows it. The temperature is one the runner measured anyway.
+    def progress(number, name, measured):
+        return json.dumps({"suite": state["plan"]["suite"], "case": number, "cases": len(cases), "name": name, **place,
+                           "round": record["round"], "rounds": len(state["plan"]["seeds"]),
+                           "elapsed_s": round(time.time() - sampler.start_time), "battery_c": measured.get("bat")})
+    extras += f" --es bench_progress {shlex.quote(progress(0, '', record['start_temps']))}"
     sampler.start()
     try:
         setup = outside_setup() | state["device"] | {"serial": state["serial"], "gguf_sha256": sha}
-        setup.update(restart_app(alias, extras, record["seed"]))
+        started = restart_app(alias, extras, record["seed"])
+        if started["prefix"].get("result") == "miss":
+            # Hven just spent minutes reading the system prompt. Measure a normal start: cool down and start once more.
+            print(f"No saved system prompt ({started['prefix'].get('reason')}): starting again", flush=True)
+            record["prefix_miss"] = started["prefix"]
+            record["cooling_s"] += prepare_phone(strict=True)
+            record["start_temps"] = temps()
+            sampler.samples.clear()  # the heat of the first start isn't part of the run
+            sampler.start_time = time.time()
+            started = restart_app(alias, extras, record["seed"])
+        setup.update(started)
         record["setup"] = setup
         if setup.get("overnight") is not True:
             raise RuntimeError("installed Hven lacks overnight quiet mode")
@@ -237,8 +258,9 @@ def run_attempt(path, state, campaign, profile, record, timeout):
                 raise RuntimeError("LFM expert prefetch did not start with the requested threads")
         if not setup.get("fixture", {}).get("ready"):
             raise RuntimeError(f"fixture unavailable: {setup.get('fixture')}")
-        for case in cases_for(state["plan"]["suite"]):
+        for number, case in enumerate(cases, 1):
             row = {"name": case["name"], "message": case["message"]}
+            record["running"] = case["name"]  # stays in the record if the app dies here
             wait = max(case.get("wait", 0), profile.get("pause", 0))
             if wait:
                 row["idle_before"] = request({"bench_snapshot": True}, timeout)
@@ -250,19 +272,21 @@ def run_attempt(path, state, campaign, profile, record, timeout):
             if case.get("text"):
                 message += "\n\n" + Path(case["text"]).read_text()[:case["chars"]]
             fields = {"send": message, "new_chat": case.get("new_chat", True)}
-            fields.update({key: case[key] for key in ("shared", "keep_test_data", "temporary") if key in case})
+            fields.update({key: case[key] for key in ("shared", "keep_test_data", "temporary", "refuse") if key in case})
             if "probe" in case:
                 p, n = case["probe"]
                 fields.update(bench_prompt=p, bench_output=n, bench_raw=p <= 64)
             if case.get("overflow"):
                 fields["bench_overflow"] = True
             row["start_temps"] = temps()
+            fields["bench_progress"] = progress(number, case["name"], row["start_temps"])
             answer = request(fields, timeout)
             row["answer"] = answer
             row["end_temps"] = temps()
             row["fails"] = errors(case, answer, setup)
             row["passed"] = not row["fails"]
             record["cases"].append(row)
+            del record["running"]
             record["temps"] = list(sampler.samples)
             save(path, record)
             print(f"{'PASS' if row['passed'] else 'FAIL'} {row['name']} {'; '.join(row['fails'])}", flush=True)
@@ -283,7 +307,7 @@ def run_campaign(campaign, state, timeout):
         os.environ["ANDROID_SERIAL"] = state["serial"]
     work = list(jobs(state["plan"]))
     for retry_pass in range(2):
-        for round_no, seed, profile in work:
+        for index, (round_no, seed, profile) in enumerate(work):
             prior = [r for r in old if (r["round"], r["name"]) == (round_no, profile["name"])]
             if any(r["status"] == "complete" for r in prior) or len(prior) != retry_pass:
                 continue
@@ -307,14 +331,16 @@ def run_campaign(campaign, state, timeout):
                         raise RuntimeError("could not read the original stay-awake setting")
                     state["stayon"] = previous
                     save(campaign, state)
-                run_attempt(path, state, campaign, profile, record, timeout)
+                run_attempt(path, state, campaign, profile, record, timeout,
+                            {"profile": index % len(state["plan"]["profiles"]) + 1, "profiles": len(state["plan"]["profiles"])})
                 record["status"] = "complete"
             except (Deadline, KeyboardInterrupt) as e:
                 record.update(status="interrupted", error=str(e) or "operator interrupted")
                 raise
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyError) as e:
                 detail = getattr(e, "stderr", "") or str(e)
-                record.update(status="failed", error=detail.strip())
+                where = f"{record['running']}: " if "running" in record else ""
+                record.update(status="failed", error=where + detail.strip())
                 print(f"Attempt failed: {record['error']}", flush=True)
             finally:
                 record["elapsed_s"] = round(time.monotonic() - start, 2)
@@ -367,7 +393,7 @@ def main():
     stop = parser.add_mutually_exclusive_group()
     stop.add_argument("--until", help="stop at local HH:MM, tomorrow if needed")
     stop.add_argument("--hours", type=float, help="time budget from launch (default 8 hours)")
-    parser.add_argument("--timeout", type=int, default=600, help="maximum seconds per device response")
+    parser.add_argument("--timeout", type=int, default=600, help="maximum seconds per answer (starting Hven has its own limit)")
     args = parser.parse_args()
     campaign_arg = args.resume or args.report
     campaign = campaign_arg.resolve() if campaign_arg else None
