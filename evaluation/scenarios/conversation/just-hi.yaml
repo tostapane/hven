@@ -1,0 +1,14 @@
+title: A greeting, and a user who says twice that nothing was asked
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: Hi
+  - user: I just said hi man
+  - user: I never asked for a reminder
+objectives:
+  - {id: replies, check: person, question: "Does each reply just answer the user, without dates, times or things to do that nobody mentioned?"}
+solution:
+  - - Hi! How are you?
+  - - Fair enough. Hi again!
+  - - You're right, and I haven't set one.

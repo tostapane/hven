@@ -22,6 +22,8 @@ class ModelRun internal constructor(
     private val start = System.nanoTime()
     var firstWordSeconds = 0.0 // what the user waits for, 0 until something is written
         private set
+    @Volatile var firstShownSeconds: Double? = null // the first word of the last step that isn't reasoning
+        private set
     var processedPrompt = 0L
         private set
     var endTokens = 0L
@@ -71,6 +73,7 @@ class ModelRun internal constructor(
         val answer = StringBuilder()
         val curve = mutableListOf<JsonArray>()
         val stepStart = System.nanoTime()
+        firstShownSeconds = null
         contextUsed = used()
         phase = Phase.WRITING
         val result = LlamaEngine.generate(
@@ -80,6 +83,7 @@ class ModelRun internal constructor(
             if (firstWordSeconds == 0.0) firstWordSeconds = secondsSince(start)
             val piece = bytes.decodeToString()
             answer.append(piece)
+            if (firstShownSeconds == null && piece.isNotBlank() && "think>" !in piece && !thinking(answer)) firstShownSeconds = secondsSince(start)
             show(piece)
             if (!traced) {
                 val (_, _, tokens, ms) = LlamaEngine.stats(handle)
@@ -137,6 +141,7 @@ class ModelRun internal constructor(
         })
         put("seconds", seconds)
         put("first_word", firstWordSeconds)
+        put("first_answer", firstShownSeconds.takeIf { report.stop == "answered" })
         put("result", when (report.stop) {
             "answered", "refused", "opened_app" -> "done"
             "step_tokens", "message_tokens" -> "token_limit"
@@ -148,6 +153,7 @@ class ModelRun internal constructor(
         put("prompt_tokens", counts[0].toLong())
         put("prompt_ms", counts[1])
         put("answer_tokens", if (traced) outputTokens else counts[2].toLong())
+        put("reasoning_tokens", outputs.sumOf { reasoningTokens(it.content) })
         put("answer_ms", counts[3])
         put("context_used", used())
         put("context_peak", maxOf(report.contextPeak, used()))
@@ -166,6 +172,12 @@ class ModelRun internal constructor(
         put("end_tokens", endTokens)
     }
 
+    private fun thinking(output: CharSequence) = output.startsWith("<think>") && "</think>" !in output
+
+    // What a thinking model wrote before its answer. A reply cut while thinking is all reasoning.
+    private fun reasoningTokens(output: String) =
+        if ("<think>" in output) count(ModelConfig.Turn(output.substringBeforeLast("</think>"), "", "")) else 0
+
     private fun Int.checked(what: String) = also { if (it < 0) throw EngineError(what) }
 }
 
@@ -183,4 +195,36 @@ fun Attempt.record(trace: Trace) = buildJsonObject {
         is ToolResult.Error -> if (ran) "error" else "repeated"
         is ToolResult.Final -> result.stop
     })
+}
+
+// Writes down everything the model is given, in order. The exact input of any step is the system turn, then what follows the
+// last restart: these texts, and after every "write" the output it got (the same order as "outputs" in the record).
+class InputLog(private val model: Model) : Model by model {
+    val entries = mutableListOf<JsonObject>()
+
+    private fun add(kind: String, turn: ModelConfig.Turn? = null) {
+        entries += buildJsonObject {
+            put("kind", kind)
+            turn?.let {
+                put("before", it.before)
+                put("text", it.userText)
+                put("after", it.after)
+            }
+        }
+    }
+
+    override fun read(turn: ModelConfig.Turn) {
+        add("read", turn)
+        model.read(turn)
+    }
+
+    override fun write(turn: ModelConfig.Turn, limit: Int, show: (String) -> Unit): Reply {
+        add("write", turn)
+        return model.write(turn, limit, show)
+    }
+
+    override fun restart() {
+        add("restart")
+        model.restart()
+    }
 }

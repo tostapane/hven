@@ -1,0 +1,17 @@
+title: Small talk with one real question
+source: original
+style: casual
+phone: {base: osaka}
+conversation:
+  - user: happy new year in advance!
+  - user: my neighbour just gave me a huge bag of mandarins
+  - user: any idea what i could do with them all?
+  - user: marmalade it is. good night!
+objectives:
+  - {id: ideas, check: answer_has, turn: 3, has: [juice|jam|marmalade|salad|cake|dessert|sorbet|share|freeze|peel|snack|syrup|tart]}
+  - {id: manners, check: person, question: "Are the other replies friendly and about what the user said?"}
+solution:
+  - - Happy new year to you too!
+  - - That's a kind neighbour!
+  - - You could make marmalade or juice, freeze some, or share them.
+  - - Enjoy it. Good night!

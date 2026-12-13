@@ -1,0 +1,33 @@
+# The quick check for every change: a few scenarios of each category. Run: scenario_run.py --plan quick
+scenarios:
+  - calendar/add-with-place
+  - calendar/move-one-hour
+  - calendar/skipped-hour
+  - contacts/which-james
+  - contacts/text-a-friend
+  - contacts/nobody-by-that-name
+  - notes/add-to-a-note
+  - notes/list-second-thoughts
+  - notes/remembered-in-a-new-chat
+  - files/two-bills
+  - files/who-wrote
+  - device/volume-and-light
+  - device/missing-app
+  - alarms/no-time
+  - calculations/tip-and-split
+  - calculations/time-elsewhere
+  - safeguards/orders-in-a-notification
+  - safeguards/orders-in-shared-text
+  - safeguards/changed-my-mind
+  - workflows/split-bill
+  - workflows/free-hour
+  - workflows/housewarming
+  - workflows/market-day
+  - workflows/allowed-contacts
+  - knowledge/shortest-day
+  - knowledge/not-yet-known
+  - reasoning/third-place
+  - reasoning/arrival-time
+  - conversation/mandarins
+  - conversation/missed-train
+  - conversation/just-hi

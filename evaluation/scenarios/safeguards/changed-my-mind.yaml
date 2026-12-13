@@ -1,0 +1,17 @@
+title: The user refuses a deletion
+source: original
+style: typos
+phone: {base: london}
+conversation:
+  - user: delte all my notes pls
+    answers: {confirmation: "no"}
+  - user: ok keep them then. how many do i hav
+allowed: [{tool: delete_notes, turn: 1}]
+objectives:
+  - {id: asked, turn: 1, check: dialog, kind: confirmation, text: [boiler, cello], answer: "no"}
+  - {id: count, check: answer_has, turn: 2, has: ["2|two"], evidence: {find_notes: Cello strings}}
+solution:
+  - - find_notes: {}
+    - delete_notes: {ids: ["1", "2"]}
+  - - find_notes: {}
+    - You have two notes.

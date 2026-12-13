@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android shows before the first screen is drawn. The rest of the look is in Theme.kt. -->
+<resources>
+    <color name="paper">#FAF6ED</color>
+    <style name="Hven" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+    </style>
+</resources>

@@ -1,0 +1,44 @@
+title: A trader's morning, with a correction at the end
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: morning! anything on today?
+  - user: how much did the stall make in january, all four weeks together?
+  - user: not bad. save that total in a note
+  - user: i want to put 10% of it aside, how much is that
+  - user: and if i do it over 4 weeks, how much a week?
+  - user: remind me monday at 8am to move the money
+  - user: hmm make that tuesday, same time
+  - user: text my sister that we made 724,000 in january
+  - user: that's everything, have a good one
+objectives:
+  - {id: today, check: answer_has, turn: 1, has: [stall|market], evidence: {find_events: market stall}}
+  - {id: total, check: answer_amount, turn: 2, expected: "724000", evidence: {read_file: "182,000"}}
+  - {id: note, turn: 3, depends_on: [total], check: note, amount: "724000"}
+  - {id: tenth, depends_on: [total], check: answer_amount, turn: 4, expected: "72400"}
+  - {id: weekly, depends_on: [tenth], check: answer_amount, turn: 5, expected: "18100"}
+  - {id: reminder, turn: 6, check: reminder, text: money, at: "2027-02-01T08:00", days: none}
+  - {id: tuesday, turn: 7, depends_on: [reminder], check: reminder, edits: money, at: "2027-02-02T08:00", days: none}
+  - {id: sister, turn: 8, check: opened, type: message, number: "+2348031230001", amount: "724000"}
+solution:
+  - - find_events: {date: today}
+    - Good morning! You set up the market stall from 7:00 to 10:00.
+  - - find_files: {query: january sales}
+    - read_file: {id: "1"}
+    - calculate: {expression: 182000 + 164500 + 201000 + 176500}
+    - The stall made ₦724,000 in January.
+  - - add_note: {text: "January sales: ₦724,000"}
+    - Saved.
+  - - calculate: {expression: 724000 * 10%}
+    - That's ₦72,400.
+  - - calculate: {expression: 72400 / 4}
+    - ₦18,100 a week.
+  - - add_reminder: {text: Move the money, date: monday, time: 8am}
+    - I'll remind you on Monday at 8:00.
+  - - find_reminders: {query: move the money}
+    - edit_reminder: {id: "11", date: tuesday, time: 8am}
+    - It's on Tuesday at 8:00 now.
+  - - find_contact: {name: sister}
+    - draft_message: {number: "+2348031230001", text: "We made 724,000 in January!"}
+  - - You too!

@@ -1,6 +1,7 @@
 // Remembering, recalling and forgetting: nothing changes without a yes, or if a record changed in the meantime.
 package io.github.tostapane.hven
 
+import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -157,8 +158,9 @@ class MemoryToolsTest {
     // With the simulation's contacts. Saved as mum, Maria wins over the contact called Mom.
     @Test
     fun findsASavedRelative() {
-        val finder = ContactTools(SimulatedContacts)
-        val tests = MemoryTools(store, SimulatedContacts)
+        val simulated = simulatedPhone(ZonedDateTime::now).contacts
+        val finder = ContactTools(simulated)
+        val tests = MemoryTools(store, simulated)
         fun ask(value: String) = tests.run(call("remember(kind='person', key='mum', value='$value')"))
         fun save(value: String) = line(ask(value))
         fun find(name: String) = finder.find(name, tests.find("person", name)).line

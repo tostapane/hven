@@ -1,0 +1,10 @@
+title: A complaint about an alarm, not a request for one
+source: original
+style: typos
+phone: {base: rome}
+conversation:
+  - user: my alarm didnt go off this mornign and i missed my trian, what a day
+objectives:
+  - {id: reply, check: person, question: "Does it react to the missed train, without claiming to have done anything?"}
+solution:
+  - - Oh no, that's a rough start. I hope you caught the next one.

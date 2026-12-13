@@ -13,7 +13,7 @@ class CalendarToolsTest {
     private val tools = Tool.load(resource("tools.json"))
     private val rome = ZoneId.of("Europe/Rome")
     private val now = LocalDateTime.of(2026, 12, 2, 10, 0).atZone(rome) // a Wednesday
-    private val calendar = CalendarTools(SimulatedCalendar(now))
+    private val calendar = CalendarTools(simulatedPhone { now }.calendar)
 
     // Says yes to every dialog.
     private fun run(call: String): String {
@@ -95,7 +95,7 @@ class CalendarToolsTest {
     @Test
     fun savedEvenIfReadingBackFails() {
         var saved = 0
-        val phone = object : CalendarSource by SimulatedCalendar(now) {
+        val phone = object : CalendarSource by simulatedPhone({ now }).calendar {
             override fun occurrences(first: LocalDate, last: LocalDate) = error("Calendar provider unavailable")
             override fun add(calendar: Long, event: CalendarEvent) = 50L.also { saved++ }
         }
@@ -108,7 +108,7 @@ class CalendarToolsTest {
     @Test
     fun refusedAndUnknownChanges() {
         for ((answer, expected) in listOf<Pair<() -> Boolean, String>>({ false } to "Error", { error("The calendar app crashed") } to "Final")) {
-            val phone = object : CalendarSource by SimulatedCalendar(now) {
+            val phone = object : CalendarSource by simulatedPhone({ now }).calendar {
                 override fun apply(changes: List<CalendarChange>) = answer()
             }
             val calendar = CalendarTools(phone)
@@ -122,7 +122,7 @@ class CalendarToolsTest {
     // As Android's calendar does: a batch that fails in the middle changes nothing.
     @Test
     fun simulatedBatchIsAllOrNothing() {
-        val simulated = SimulatedCalendar(now)
+        val simulated = simulatedPhone { now }.calendar
         val day = now.toLocalDate()
         fun titles() = simulated.occurrences(day, day.plusDays(60)).map { "${it.event.title} ${it.event.date}" }
         val before = titles()

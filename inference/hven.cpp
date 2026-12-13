@@ -93,6 +93,9 @@ struct Engine {
     std::vector<int> cores;                           // fastest first, from Cpu.kt
     // Written by stop() on the UI thread, read by generate() on the model thread.
     std::atomic<bool> stop_requested{false};
+    // The same for prefill(): tokens read so far, and whether to give up because the model is being closed.
+    std::atomic<int> prefilled{0};
+    std::atomic<bool> closing{false};
     // Timings of the current or last generate(), returned by stats(). Atomic because stats()
     // reads them from the UI thread while generate() updates them on the model thread.
     std::atomic<int> prompt_tokens{0};
@@ -583,8 +586,8 @@ Java_io_github_tostapane_hven_LlamaEngine_count(JNIEnv *env, jobject /* this */,
     return ok ? static_cast<jint>(tokens.size()) : -1;
 }
 
-// Reads a turn into the model's memory without generating, in batches of at most n_batch tokens: the system turn, and
-// the conversation when the context is rebuilt. Returns the number of tokens read, or -1 on error.
+// Reads a turn into the model's memory without generating, one chunk at a time: the system turn, and the conversation
+// when the context is rebuilt. Returns the number of tokens read, or -1 on error or if the model is being closed.
 extern "C" JNIEXPORT jint JNICALL
 Java_io_github_tostapane_hven_LlamaEngine_prefill(JNIEnv *env, jobject /* this */, jlong handle, jbyteArray before,
                                                   jbyteArray user_text, jbyteArray after) {
@@ -592,16 +595,33 @@ Java_io_github_tostapane_hven_LlamaEngine_prefill(JNIEnv *env, jobject /* this *
     llama_memory_t memory = llama_get_memory(engine->ctx);
     std::vector<llama_token> tokens;
     if (!tokenize_turn(env, engine, before, user_text, after, tokens)) return -1;
-    int n_batch = llama_n_batch(engine->ctx);
-    for (size_t i = 0; i < tokens.size(); i += n_batch) {
-        int n = std::min<int>(n_batch, tokens.size() - i);
+    int chunk = llama_n_ubatch(engine->ctx);
+    engine->prefilled = 0;
+    for (size_t i = 0; i < tokens.size(); i += chunk) {
+        if (engine->closing) return -1;
+        int n = std::min<int>(chunk, tokens.size() - i);
         int used = llama_memory_seq_pos_max(memory, 0) + 1;
         if (used + n > static_cast<int>(llama_n_ctx(engine->ctx))) return -1;
         fill_batch(engine->batch, tokens.data() + i, n, used);
         if (llama_process(engine->ctx, LLAMA_PROCESS_TYPE_DECODE, engine->batch) != 0) return -1;
         engine->pools_used = true;
+        engine->prefilled = i + n;
     }
     return tokens.size();
+}
+
+// Tokens prefill() has read so far.
+extern "C" JNIEXPORT jint JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_prefilled(JNIEnv * /* env */, jobject /* this */, jlong handle) {
+    return reinterpret_cast<Engine *>(handle)->prefilled;
+}
+
+// Asks prefill() and generate() to finish, before free().
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_close(JNIEnv * /* env */, jobject /* this */, jlong handle) {
+    auto *engine = reinterpret_cast<Engine *>(handle);
+    engine->closing = true;
+    engine->stop_requested = true;
 }
 
 // Bytes saveState() needs now.

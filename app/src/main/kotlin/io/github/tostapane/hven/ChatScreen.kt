@@ -1,771 +1,250 @@
-// The chat screen, its model-thread conversation, and the existing debug test log.
+// The chat screen: the model on top, the conversation or the empty observatory, and the line to write on.
 package io.github.tostapane.hven
 
-import android.Manifest
-import android.app.Application
-import android.content.pm.ApplicationInfo
-import android.net.Uri
-import android.os.Build
-import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.File
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.util.Locale
-import java.util.concurrent.Executors
+import androidx.compose.foundation.text.KeyboardOptions
 
-data class Message(val fromUser: Boolean, val text: String)
+private val MARGIN = 20.dp
 
-// Holds the chat and the loaded model. A ViewModel survives screen rotation,
-// so the model isn't reloaded every time the Activity is recreated.
-class ChatViewModel(app: Application) : AndroidViewModel(app) {
-    // One dedicated thread runs every model call, so they never overlap.
-    private val modelThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-    // Written on the model thread, read every second by the UI thread: @Volatile makes the
-    // writes visible to the other thread.
-    @Volatile private var current: ModelRun? = null // the current or last message
-    @Volatile private var stopped = false
-    private var testChat = false
-    private var scriptedYes: Boolean? = null // what a test answers to every dialog. Null: the user answers
-    private var simulatedChat = false
-    private val files = PhoneFiles(app)
-    private val phone = androidPhone(app, files) // the user's
-    private val memoryScreen = MemoryTools(phone.memories, phone.contacts)
-    // Both only on the model thread. The simulated phone outlives a chat only if the test goes on in a new one.
-    private var simulated: Phone? = null
-    private var tools: Tools? = null // this chat's. Null: the next message starts a chat
-    private val catalog = Tool.load(resource("tools.json"))
-    var prompt by mutableStateOf<ToolPrompt?>(null)
-        private set
-    // Picked before this is created (MainActivity); a model switch means a new app start.
-    private val model = ModelConfig.current
-    private val limits = model.limits.let { deviceLimits[Build.MODEL]?.invoke(it) ?: it }.let(ModelConfig.overrideLimits)
-    private val agent = Agent(model, catalog, limits)
-    private val modelFile = File(app.getExternalFilesDir(null), model.fileName)
-    private val llama = LlamaModel(model, modelFile, limits, catalog, app.cacheDir)
-    // Debug builds only: every finished test message goes to test-answers.jsonl, the setup to test-setup.json,
-    // for scripts/phone.py and scripts/speed_test.py.
-    private val testDir = if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
-        app.getExternalFilesDir(null) else null
-    private val testLog = testDir?.let { File(it, "test-answers.jsonl") }
-    private var benchmarkPassage: String? = null
-    // For the dashboard: reading and generating tokens/s of the last model steps, and this process's last measured RAM.
-    @Volatile private var readSpeeds = emptyList<Float>()
-    @Volatile private var writeSpeeds = emptyList<Float>()
-    @Volatile private var rssBytes: Long? = null
-    @Volatile private var loadFailed = false
-
-    // Compose redraws whatever reads these when they change.
-    val messages = mutableStateListOf<Message>()
-    // The answer being written. StringBuffer: the model's thread adds to it while the screen's thread may read it.
-    @Volatile private var answer = StringBuffer()
-    // Only for benchmarks: the chat is open over the dashboard, so it shows every piece at once.
-    var chatOpen by mutableStateOf(false)
-        private set
-    var status by mutableStateOf("Loading model…")
-        private set
-    var ready by mutableStateOf(false)
-        private set
-    var generating by mutableStateOf(false)
-        private set
-    // Speed and memory numbers, refreshed every second (also while generating).
-    var stats by mutableStateOf("")
-        private set
-    var folders by mutableStateOf(files.folders())
-        private set
-    // Text another app shared, waiting for the user's next message. Only in memory.
-    var attachment by mutableStateOf<SharedText?>(null)
-        private set
-    // This chat contains shared text: every action asks first, until New chat (see Guard).
-    var asksFirst by mutableStateOf(false)
-        private set
-
-    // Older messages no longer fit in the model's context. They stay on screen.
-    var forgotOlder by mutableStateOf(false)
-        private set
-    // This chat doesn't read or write memories, until New chat.
-    var temporary by mutableStateOf(false)
-        private set
-    // What the Memory screen shows: null until read, and what went wrong with the last change.
-    var memories by mutableStateOf<List<Memory>?>(null)
-        private set
-    var memoryError by mutableStateOf("")
-        private set
-
-    init {
-        viewModelScope.launch(modelThread) {
-            val overnight = Overnight.enabled
-            fun failed(reason: String, load: JSONObject? = null) {
-                status = reason
-                loadFailed = true
-                writeSetup((load ?: setup()).put("overnight", overnight).put("error", reason))
-            }
-            val beforeLoad = if (overnight) Overnight.snapshot(modelFile) else null
-            val loadError = llama.load()
-            val afterLoadReads = if (overnight && Overnight.counters) Overnight.storageBytes() else null
-            if (!overnight) files.refresh()
-            if (loadError != null) {
-                return@launch failed(loadError,
-                    setup().nullable("before_load", beforeLoad).nullable("load_read_bytes", counterDelta(beforeLoad?.storageBytes(), afterLoadReads)))
-            }
-            status = "Getting ready…"
-            llama.start()?.let { return@launch failed(it) }
-            Log.i("hven", "system prompt ready in %.2f s: %s".format(llama.warmUpSeconds, llama.settings()["prefix"]))
-            ready = true
-            status = ""
-            val afterWarmup = if (overnight) Overnight.snapshot(modelFile, llama).also(::keepRss) else null
-            testDir?.let { dir ->
-                val record = setup()
-                if (overnight) {
-                    benchmarkPassage = runCatching { File(dir, BENCH_PASSAGE_FILE).readText() }.getOrNull()
-                        ?.takeIf { it.isNotBlank() }
-                    addOvernightSetup(record, beforeLoad, afterLoadReads, afterWarmup)
-                }
-                writeSetup(record)
-            }
-        }
-        viewModelScope.launch {
-            while (true) {
-                if (!Overnight.enabled) stats = statsLine()
-                else if (!chatOpen) publish()
-                delay(1000)
-            }
-        }
-    }
-
-    // Puts the answer so far in its bubble. One thread at a time, so an older text never replaces a newer one.
-    @Synchronized private fun publish() {
-        if (generating) messages[messages.lastIndex] = Message(fromUser = false, text = answer.toString())
-    }
-
-    internal fun openChat(open: Boolean) {
-        chatOpen = open
-        publish()
-    }
-
-    // Runs one user message: the model may call tools, each result going straight back to it, until it answers in
-    // plain text (Agent.kt). The bubble shows the calls, their results and the answer.
-    fun send(text: String) = send(text, request = null, restorePrefix = false)
-
-    // Runs a regular message or one instrumented debug request on the same loaded engine.
-    // The user's messages and test messages never share a chat: test replies are logged and could repeat personal data.
-    // testText is made-up shared text for a test. A real attachment never goes into a test message.
-    // refuse: the test says no to every dialog of this message.
-    private fun send(
-        text: String, request: BenchRequest?, restorePrefix: Boolean, debugMessage: Boolean = false, testText: SharedText? = null,
-        keepTestData: Boolean = false, refuse: Boolean = false,
-    ) {
-        if (!ready || generating || text.isBlank()) return
-        val test = request != null || debugMessage
-        val simulate = test || Overnight.enabled
-        if ((test != testChat || simulate != simulatedChat) && messages.isNotEmpty()) resetChat()
-        testChat = test
-        simulatedChat = simulate
-        val shared = if (test) testText else attachment.also { attachment = null }
-        if (shared != null) asksFirst = true
-        messages += Message(fromUser = true, text = if (shared == null) text else "$text\n\nShared text: ${shared.start()}")
-        messages += Message(fromUser = false, text = "")
-        answer = StringBuffer()
-        generating = true
-        stopped = false
-        val temporaryChat = temporary
-        val now = ModelConfig.now()
-        viewModelScope.launch(modelThread) {
-            scriptedYes = if (simulate) !refuse else null
-            val overnight = Overnight.enabled || request != null
-            val restoreStart = System.nanoTime()
-            val restored = !restorePrefix || restoreBenchmarkPrefix(keepTestData)
-            val restoreMs = if (restorePrefix) secondsSince(restoreStart) * 1000 else null
-            fun show(piece: String) {
-                answer.append(piece)
-                if (!Overnight.enabled || chatOpen) publish() // a hidden chat is updated once a second
-            }
-            val tools = tools ?: startChat(simulate, temporaryChat).also { tools = it }
-            tools.beginTurn(text, sharedText = shared != null, now)
-            val readAtStart = if ((!overnight || Overnight.counters) && request?.fixed != true) Overnight.storageBytes() else null
-            val start = System.nanoTime()
-            val run = llama.run(traced = overnight, stepDone = ::keepSpeeds)
-            current = run
-            val report: Report
-            if (!restored) {
-                report = Report().apply { stop = "restore_failed" }
-            } else if (request?.fixed == true) {
-                report = probe(run, request, now.toLocalDateTime(), ::show)
-            } else {
-                val message = if (request?.overflow == true) " apple".repeat(limits.context + 1) else shared?.attachedTo(text) ?: text
-                report = agent.run(run, message, now, { stopped }, ::show) { run.tool(it, tools) }
-                if ((report.rebuild?.droppedExchanges ?: 0) > 0 || report.stop == "error") forgotOlder = true
-            }
-            val seconds = secondsSince(start)
-            val unfinished = when (report.stop) {
-                "context_full" -> "This doesn't fit in what the model can read at once."
-                "step_tokens", "message_tokens" -> "The reply was too long, so Hven stopped it."
-                "tool_limit" -> "Too many steps for one message."
-                "error", "restore_failed" -> "Something went wrong while generating."
-                "stopped" -> ""
-                else -> null
-            }
-            status = unfinished.orEmpty()
-            if (unfinished != null && report.done.isNotEmpty()) show("\n\nDone before stopping:\n" + report.done.joinToString("\n") { "- $it" })
-            if (!overnight) Log.i("hven", statsLine())
-            // Chats the user types are never saved: they can contain personal data.
-            testLog?.takeIf { test }?.let { log ->
-                val readBytes = counterDelta(readAtStart, if (readAtStart != null) Overnight.storageBytes() else null)
-                val record = JSONObject().putAll(run.record(text, report, seconds))
-                if (overnight) addOvernightAnswer(record, request, restoreMs, readBytes)
-                else record.put("rss_mb", memoryMb("VmRSS")).put("swap_mb", memoryMb("VmSwap"))
-                    .nullable("storage_read_mb", readBytes?.div(1_048_576.0))
-                log.appendText(record.toString() + "\n")
-            }
-            Overnight.progress?.finished = true
-            publish()
-            generating = false
-        }
-    }
-
-    // A fixed-length speed test: one step outside the agent loop.
-    private fun probe(run: ModelRun, request: BenchRequest, now: LocalDateTime, show: (String) -> Unit) = Report().apply {
-        val passage = benchmarkPassage
-        stop = when {
-            request.promptTokens <= 0 || request.outputTokens <= 0 || request.overflow -> "invalid_probe"
-            passage == null -> "missing_passage"
-            else -> {
-                val turn = if (request.raw) ModelConfig.Turn("", passage, "")
-                    else model.turn("Continue this passage.\n\n$passage", isFirstTurn = true, now)
-                if (run.write(turn, 0, request.probe, show).ending == Ending.DONE) "answered" else "error"
-            }
-        }
-    }
-
-    private fun addOvernightAnswer(record: JSONObject, request: BenchRequest?, restoreMs: Double?, readBytes: Long?) {
-        val fixed = request?.takeIf { it.fixed }
-        val probe = fixed?.metrics(llama, record.getString("stop_reason") == "answered")
-        val read = if (probe == null) readBytes else probeReads(probe)
-        val snapshot = Overnight.snapshot(modelFile, llama.takeIf { fixed?.outputTokens == 256 }).also(::keepRss)
-        record.put("kind", "answer").nullable("bench_id", request?.id)
-            .put("prefix_tokens", llama.systemTokens).nullable("restore_ms", restoreMs)
-            .put("snapshot", snapshot)
-            .nullable("storage_read_bytes", read)
-            .nullable("storage_read_mb", read?.div(1_048_576.0))
-            .nullable("rss_mb", snapshot.optLong("rss_bytes", -1).takeIf { it >= 0 }?.div(1_048_576.0))
-            .nullable("swap_mb", snapshot.optLong("swap_bytes", -1).takeIf { it >= 0 }?.div(1_048_576.0))
-        if (probe != null) record.put("probe", probe)
-    }
-
-    // Test messages from adb (see MainActivity): wait for the model to be free, then send. Both flags need newChat:
-    // keepTestData goes on with what the test saved, temporaryChat starts a temporary chat. refuse answers no to every dialog.
-    internal fun sendWhenFree(
-        text: String, newChat: Boolean, request: BenchRequest?, testText: SharedText?, keepTestData: Boolean, temporaryChat: Boolean,
-        refuse: Boolean,
-    ) {
-        viewModelScope.launch {
-            while (!ready || generating) delay(200)
-            if (request == null) {
-                if (newChat) resetChat(keepTestData, temporaryChat)
-                send(text, null, restorePrefix = false, debugMessage = true, testText = testText, refuse = refuse)
-            } else {
-                val reset = newChat || request.fixed
-                if (reset) {
-                    messages.clear()
-                    asksFirst = false
-                    forgotOlder = false
-                    temporary = temporaryChat
-                }
-                send(text, request, restorePrefix = reset, testText = testText, keepTestData = keepTestData, refuse = refuse)
-            }
-        }
-    }
-
-    // Writes a correlated snapshot once the current inference ends.
-    internal fun snapshotWhenFree(id: String) {
-        viewModelScope.launch {
-            while (!ready || generating) delay(200)
-            withContext(modelThread) {
-                val record = JSONObject().put("kind", "snapshot").put("bench_id", id)
-                    .put("snapshot", Overnight.snapshot(modelFile, llama))
-                testLog?.appendText(record.toString() + "\n")
-            }
-        }
-    }
-
-    // A benchmark case reports a failed cache restore and leaves rebuilding the prefix to normal chat.
-    private fun restoreBenchmarkPrefix(keepTestData: Boolean): Boolean {
-        forgetChat(keepTestData)
-        return llama.restore()
-    }
-
-    // The one place that chooses between the user's phone and the simulated one, for the whole chat.
-    private fun startChat(simulate: Boolean, temporaryChat: Boolean): Tools {
-        val phone = if (simulate) simulated ?: testPhone(ModelConfig::now).also { simulated = it } else phone
-        return Tools(phone, temporaryChat, canPick = !simulate, ::ask)
-    }
-
-    private fun forgetChat(keepTestData: Boolean) {
-        agent.forget()
-        tools = null
-        if (!keepTestData) simulated = null
-    }
-
-    // Suspend the model loop until Android or the user answers. Stop counts as a no. A test answers from its script.
-    private suspend fun ask(request: ToolResult.Pending): Boolean =
-        (scriptedYes ?: withContext(Dispatchers.Main) { if (stopped) false else show(request) }) && !stopped
-
-    private suspend fun show(request: ToolResult.Pending): Boolean {
-        val pending = ToolPrompt(request)
-        prompt = pending
-        return try {
-            pending.answer.await()
-        } finally {
-            prompt = null
-        }
-    }
-
-    // A new share replaces one that is still waiting. Null: the other app sent no text.
-    fun receive(text: SharedText?) {
-        if (Overnight.enabled) return
-        if (text == null) status = "Hven can only receive text and links." else attachment = text
-    }
-
-    fun removeAttachment() { attachment = null }
-
-    fun readMemories() = changeMemories(null)
-
-    fun editMemory(old: Memory, key: String, value: String) = changeMemories {
-        val permission = Manifest.permission.READ_CONTACTS
-        if (old.kind == "person" && !phone.permissions.granted(permission)) ToolResult.NeedsPermission(listOf(permission))
-        else memoryScreen.edit(old, key, value)
-    }
-
-    fun forgetMemories(items: List<Memory>) = changeMemories { memoryScreen.forget(items) }
-
-    // A change from the Memory screen, with the dialogs the tools use. The model never hears of it.
-    private fun changeMemories(change: (() -> ToolResult)?) {
-        viewModelScope.launch {
-            suspend fun <T> io(block: () -> T) = withContext(Dispatchers.IO) { block() }
-            var result = change?.let { io(it) }
-            if (change != null && result is ToolResult.NeedsPermission && show(result)) result = io(change)
-            if (result is ToolResult.NeedsPermission) result = ToolResult.Error("Permission denied.")
-            if (result is ToolResult.NeedsConfirmation) result = if (show(result)) io(result.execute) else null
-            memoryError = (result as? ToolResult.Error)?.line.orEmpty()
-            try {
-                memories = io(phone.memories::memories)
-            } catch (e: StorageException) {
-                memoryError = "Couldn't use Hven's storage."
-            }
-        }
-    }
-
-    fun addFolder(tree: Uri) {
-        files.addFolder(tree)
-        folders = files.folders()
-    }
-
-    fun removeFolder(tree: Uri) {
-        files.removeFolder(tree)
-        folders = files.folders()
-    }
-
-    // What this run is made of, for the benchmark: model, settings, tools, and how long loading took.
-    private fun setup() = JSONObject()
-        .put("time_ms", System.currentTimeMillis())
-        .putAll(llama.settings())
-        .put("ready", ready)
-
-    // Records the settings reported by the loaded engine and the exact fixture the run can see.
-    private fun addOvernightSetup(record: JSONObject, before: JSONObject?, afterLoadReads: Long?, after: JSONObject?) {
-        record.putAll(llama.loaded()).put("overnight", true)
-            .put("bench_counters", Overnight.counters)
-            .put("dashboard", Overnight.dashboard)
-            .put("dashboard_night", Overnight.night(getApplication()))
-            .put("time_zone", ZoneId.systemDefault().id)
-            .put("backend", "cpu")
-            .put("android_fingerprint", Build.FINGERPRINT)
-            .nullable("android_soc", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else null)
-            .put("passage_ready", benchmarkPassage != null)
-            .put("fixture", fixture(Overnight.missingFile))
-            .nullable("before_load", before)
-            .nullable("after_warmup", after)
-            .nullable("load_read_bytes", counterDelta(before?.storageBytes(), afterLoadReads))
-            .nullable("warmup_read_bytes", counterDelta(afterLoadReads, after?.storageBytes()))
-    }
-
-    // Whether the simulated files suit the benchmark: its missing-file query must really find nothing.
-    private fun fixture(missing: String): JSONObject {
-        val ready = missing.isNotBlank() && rank(missing, testPhone(ModelConfig::now).files.files()) { it.name }.isEmpty()
-        val errors = if (ready) emptyList() else listOf("The missing-file query must return zero matches: $missing")
-        return JSONObject().put("ready", ready).put("missing_filename", missing).put("errors", JSONArray(errors))
-    }
-
-    // Publish the complete setup record for adb polling.
-    private fun writeSetup(record: JSONObject) {
-        val dir = testDir ?: return
-        val staging = File(dir, "test-setup.json.tmp")
-        staging.writeText(record.toString())
-        check(staging.renameTo(File(dir, "test-setup.json")))
-    }
-
-    // The numbers of the current (or last) answer. Safe to call from any thread.
-    private fun statsLine(): String {
-        val ram = "RAM ${memoryMb("VmRSS")} MB · swap ${memoryMb("VmSwap")} MB"
-        if (!ready) return ram
-        val (promptTokens, promptMs, generatedTokens, generateMs) = llama.stats()
-        return "load %.1f s · warm-up %.1f s · first word %.1f s\nprompt %.0f tok, %.0f tok/s · answer %.0f tok, %.1f tok/s · %s".format(
-            llama.loadSeconds,
-            llama.warmUpSeconds,
-            current?.firstWordSeconds ?: 0.0,
-            promptTokens, perSecond(promptTokens, promptMs),
-            generatedTokens, perSecond(generatedTokens, generateMs),
-            ram,
-        )
-    }
-
-    private fun keepRss(snapshot: JSONObject) {
-        rssBytes = snapshot.optLong("rss_bytes", -1).takeIf { it >= 0 }
-    }
-
-    private fun keepSpeeds(stats: DoubleArray) {
-        readSpeeds = readSpeeds.adding(stats[0], stats[1])
-        writeSpeeds = writeSpeeds.adding(stats[2], stats[3])
-    }
-
-    // What the benchmark dashboard shows now. Only reads counters that are safe while the model works.
-    internal fun dashboard(): DashboardState {
-        val run = current
-        val progress = Overnight.progress
-        val writing = run?.phase == ModelRun.Phase.WRITING
-        val (readTokens, readMs, writtenTokens, writeMs) = if (writing) llama.stats() else DoubleArray(4)
-        val (name, quantization) = modelName(model.fileName)
-        val firstToken = run?.firstWordSeconds?.takeIf { it > 0 }
-        return DashboardState(
-            activity = when {
-                loadFailed -> "Failed"
-                !ready -> "Loading"
-                !generating -> "Waiting"
-                run?.phase == ModelRun.Phase.READING || writing && writtenTokens == 0.0 -> "Reading"
-                writing -> "Generating"
-                else -> "Running tool"
-            },
-            model = name,
-            details = "$quantization  ·  Thinking ${if (thinks()) "on" else "off"}  ·  ${contextText(limits.context)} context",
-            done = progress?.done ?: 0,
-            cases = progress?.cases ?: 0,
-            running = generating,
-            elapsed = progress?.elapsed(benchClock()).orEmpty(),
-            place = progress?.run { "$suiteText  ·  Profile $profile/$profiles" }.orEmpty(),
-            round = progress?.run { "Round $round/$rounds" }.orEmpty(),
-            reading = readSpeeds.adding(readTokens, readMs),
-            generating = writeSpeeds.adding(writtenTokens, writeMs),
-            caseLabel = progress?.takeIf { it.case > 0 }?.run { "Case $case  /  $name" } ?: "No case yet",
-            caseTitle = messages.lastOrNull { it.fromUser }?.text?.lineSequence()?.first() ?: "Getting the model ready",
-            contextUsed = run?.run { contextUsed + (readTokens + writtenTokens).toInt() } ?: llama.systemTokens,
-            systemTokens = llama.systemTokens,
-            contextSize = limits.context,
-            sampling = "Temp ${model.temperature}  ·  Top P ${model.topP}  ·  Top K ${model.topK}",
-            seed = "Seed ${ModelConfig.seed}",
-            timing = "First token ${firstToken?.let { "%.1f s".format(Locale.US, it) } ?: "–"}  ·  " +
-                "RSS ${rssBytes?.let { "%.1f GiB".format(Locale.US, it / 1_073_741_824.0) } ?: "–"}",
-            battery = "Battery ${progress?.batteryC?.let { "%.0f°C".format(Locale.US, it) } ?: "–"}",
-        )
-    }
-
-    private fun thinks() = (model as? Lfm25)?.thinking == true
-
-    // The settings sheet of the dashboard.
-    internal fun runSettings(): List<SettingsGroup> {
-        val progress = Overnight.progress
-        val (name, quantization) = modelName(model.fileName)
-        fun threads(count: Int) = Cpu.threads(count).toString()
-        return listOf(
-            SettingsGroup(progress?.run { "Profile $profile of $profiles · Round $round of $rounds" } ?: "Model", listOf(
-                "Model" to name,
-                "Quantization" to quantization,
-                "Thinking" to if (thinks()) "Allowed" else "Off",
-                "Seed" to "${ModelConfig.seed}",
-                "Temperature / Top P / Top K" to "${model.temperature} / ${model.topP} / ${model.topK}",
-                "Repeat / Presence" to "${model.repeatPenalty} / ${model.presencePenalty}",
-                "Read / Write threads" to "${threads(ModelConfig.promptThreads)} / ${threads(ModelConfig.generationThreads)}",
-            )),
-            SettingsGroup("Effective limits", listOf(
-                "Context" to "%,d".format(Locale.US, limits.context),
-                "History / Final reserve" to "%,d / %,d".format(Locale.US, limits.historyTokens, limits.answerTokens),
-                "Per step / Message" to "%,d / %,d".format(Locale.US, limits.stepTokens, limits.messageTokens),
-                "Calls / Failed attempts in a row" to "${limits.attempts} / ${limits.failures}",
-            )),
-            SettingsGroup("Run", listOf("Suite" to (progress?.suiteText ?: "–"), "Phone" to Build.MODEL)),
-        )
-    }
-
-    // Stops the answer and any tool calls still to come.
-    fun stop() {
-        stopped = true
-        prompt?.answer?.complete(false)
-        llama.stop()
-    }
-
-    // The user's New chat also discards shared text that was never sent.
-    fun newChat() {
-        if (!ready || generating) return
-        attachment = null
-        resetChat()
-    }
-
-    // A new chat without memories.
-    fun temporaryChat() {
-        if (!ready || generating) return
-        attachment = null
-        resetChat(temporaryChat = true)
-    }
-
-    private fun resetChat(keepTestData: Boolean = false, temporaryChat: Boolean = false) {
-        if (!ready || generating) return
-        messages.clear()
-        asksFirst = false
-        forgotOlder = false
-        temporary = temporaryChat
-        status = ""
-        viewModelScope.launch(modelThread) {
-            if (!llama.newChat()) status = "Couldn't read the system prompt."
-            forgetChat(keepTestData)
-        }
-    }
-
-    // The screen is gone for good: stop generating, then free the model on its thread.
-    override fun onCleared() {
-        stop()
-        files.close()
-        CoroutineScope(modelThread).launch {
-            llama.free()
-            modelThread.close()
-        }
-    }
-}
-
-private fun perSecond(count: Double, ms: Double) = if (ms > 0) count / ms * 1000 else 0.0
-
-// The last speeds with one more, if it was measured.
-private fun List<Float>.adding(tokens: Double, ms: Double) =
-    if (tokens > 0 && ms > 0) (this + perSecond(tokens, ms).toFloat()).takeLast(SPARK_STEPS) else this
-
-// Totals the two native phases only when both were measured.
-private fun probeReads(probe: JSONObject): Long? {
-    val prefill = probe.optLong("prefill_read_bytes", -1)
-    val decode = probe.optLong("decode_read_bytes", -1)
-    return if (prefill >= 0 && decode >= 0) prefill + decode else null
-}
-
-// A memory figure of this process in MB, from a /proc/self/status line like "VmSwap:   1922028 kB".
-// VmRSS is what's in RAM now; VmSwap is what Android moved out to swap.
-private fun memoryMb(field: String): Long =
-    File("/proc/self/status").readLines()
-        .first { it.startsWith("$field:") }
-        .split(Regex("\\s+"))[1].toLong() / 1024
+private enum class Open { MODELS, NUMBERS, MEMORY, FOLDERS }
 
 // onDashboard: during a benchmark the chat can only be read, and this goes back to the dashboard.
 @Composable
-fun ChatScreen(chat: ChatViewModel, onDashboard: (() -> Unit)? = null) {
-    var input by remember { mutableStateOf("") }
-    var showFolders by remember { mutableStateOf(false) }
-    var showMemory by remember { mutableStateOf(false) }
-    var showMenu by remember { mutableStateOf(false) }
+fun ChatScreen(chat: ChatViewModel, onDashboard: (() -> Unit)? = null) = HvenTheme {
+    val colors = MaterialTheme.colorScheme
+    var draft by rememberSaveable { mutableStateOf("") }
+    var sheet by rememberSaveable { mutableStateOf<Open?>(null) }
+    CompositionLocalProvider(LocalContentColor provides colors.onBackground, LocalTextStyle provides MaterialTheme.typography.bodyLarge) {
+        Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.safeDrawing)) {
+            TopBar(chat, onDashboard, onOpen = { sheet = it })
+            if (chat.temporary) Strip("Temporary chat. Hven doesn't use or save memories here.")
+            if (chat.asksFirst) Strip("This chat contains shared text, so Hven asks before every action.")
+            if (chat.messages.isEmpty()) {
+                Observatory(chat.stage, chat.progress, chat.status, chat.modelsFolder, { sheet = Open.MODELS }, chat::retry, chat::findModels, Modifier.weight(1f))
+            } else {
+                Conversation(chat, Modifier.weight(1f))
+            }
+            if (chat.status.isNotEmpty() && chat.stage != Stage.FAILED) {
+                Text(chat.status, Modifier.padding(horizontal = MARGIN, vertical = 4.dp), colors.error, style = MaterialTheme.typography.bodyMedium)
+            }
+            Numbers(chat.stats) { sheet = Open.NUMBERS }
+            if (onDashboard == null) {
+                chat.attachment?.let { Attachment(it, chat::removeAttachment) }
+                Composer(draft, if (chat.attachment == null) "Ask Hven" else "What should Hven do with it?", { draft = it },
+                    generating = chat.generating, canSend = chat.ready && draft.isNotBlank(),
+                    onSend = { chat.send(draft); draft = "" }, onStop = chat::stop)
+            }
+        }
+        if (onDashboard == null) {
+            OpenSheet(chat, sheet) { sheet = null }
+            chat.prompt?.let { key(it) { ToolQuestion(it) } }
+        }
+    }
+}
+
+@Composable
+private fun OpenSheet(chat: ChatViewModel, sheet: Open?, close: () -> Unit) {
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) chat.addFolder(tree)
     }
-
-    chat.prompt?.let { ToolDialog(it) }
-    if (showFolders && !Overnight.enabled) {
-        FoldersDialog(
-            chat.folders,
-            onAdd = { if (!Overnight.enabled) pickFolder.launch(null) },
-            onRemove = chat::removeFolder,
-            onClose = { showFolders = false },
-        )
-    }
-
-    if (showMemory && !Overnight.enabled) {
-        MemoryDialog(chat.memories, chat.memoryError, chat::editMemory, chat::forgetMemories) { showMemory = false }
-    }
-
-    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding)
-                .imePadding(), // move up when the keyboard opens
-        ) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(chat.status, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
-                if (onDashboard != null) TextButton(onClick = onDashboard) { Text("Dashboard") } else Box {
-                    TextButton(onClick = { showMenu = true }, enabled = !Overnight.enabled) { Text("Menu") }
-                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                        val free = !chat.generating
-                        DropdownMenuItem(text = { Text("Folders") }, onClick = { showMenu = false; showFolders = true })
-                        DropdownMenuItem(text = { Text("Memory") }, enabled = free,
-                            onClick = { showMenu = false; chat.readMemories(); showMemory = true })
-                        DropdownMenuItem(text = { Text("Temporary chat") }, enabled = chat.ready && free,
-                            onClick = { showMenu = false; chat.temporaryChat() })
-                    }
-                }
-                if (onDashboard == null) TextButton(onClick = chat::newChat, enabled = chat.ready && !chat.generating) {
-                    Text("New chat")
-                }
-            }
-            if (chat.stats.isNotEmpty()) {
-                Text(
-                    chat.stats,
-                    Modifier.padding(horizontal = 8.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            // reverseLayout keeps the list pinned to the bottom, so the newest text stays visible.
-            LazyColumn(
-                Modifier.weight(1f).fillMaxWidth(),
-                reverseLayout = true,
-                contentPadding = PaddingValues(8.dp),
-            ) {
-                items(chat.messages.asReversed()) { message -> MessageBubble(message) }
-            }
-
-            if (chat.temporary) ChatNotice("Temporary chat: Hven doesn't use or save memories here. New chat turns this off.")
-            if (chat.asksFirst) ChatNotice("This chat contains shared text: Hven asks before every action. New chat turns this off.")
-            if (chat.forgotOlder) ChatNotice("Hven no longer remembers the oldest messages of this chat.")
-            chat.attachment?.let { AttachmentCard(it, chat::removeAttachment) }
-            if (onDashboard == null) Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text(if (chat.attachment == null) "Message" else "What should Hven do with it?") },
-                )
-                if (chat.generating) {
-                    Button(onClick = chat::stop, modifier = Modifier.padding(start = 8.dp)) { Text("Stop") }
-                } else {
-                    Button(
-                        onClick = { chat.send(input); input = "" },
-                        enabled = chat.ready && input.isNotBlank(),
-                        modifier = Modifier.padding(start = 8.dp),
-                    ) { Text("Send") }
-                }
-            }
+    if (sheet != null) Sheet(close) {
+        when (sheet) {
+            Open.MODELS -> ModelsPage(chat.models, chat.modelFileName, chat.messages.isNotEmpty(), chat.showReasoning,
+                onSwitch = { chat.switchTo(it); close() }, onShowReasoning = chat::showReasoning, onClose = close)
+            Open.NUMBERS -> NumbersPage(chat::details)
+            Open.MEMORY -> MemoryPage(chat.memories, chat.memoryError, chat::editMemory, chat::forgetMemories)
+            Open.FOLDERS -> FoldersPage(chat.folders, { pickFolder.launch(null) }, chat::removeFolder)
         }
     }
 }
 
-// What is different about this chat.
 @Composable
-private fun ChatNotice(text: String) = Text(
-    text,
-    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-    style = MaterialTheme.typography.bodySmall,
-    color = MaterialTheme.colorScheme.primary,
-)
+private fun TopBar(chat: ChatViewModel, onDashboard: (() -> Unit)?, onOpen: (Open) -> Unit) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    if (onDashboard != null) BarButton(Icons.back, "Dashboard", onClick = onDashboard) else Menu(chat, onOpen)
+    val name = chat.modelFileName?.let { shownName(it).first.replace(Regex(""" A\d+B$"""), "") }
+    Row(
+        Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = onDashboard == null && chat.models.isNotEmpty(), onClickLabel = "Choose a model", role = Role.Button) { onOpen(Open.MODELS) }
+            .heightIn(min = 48.dp),
+        Arrangement.Center, Alignment.CenterVertically,
+    ) {
+        Text(name ?: "Choose a model", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+        if (onDashboard == null) Icon(Icons.open, null, Modifier.padding(start = 2.dp).size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (onDashboard == null) BarButton(Icons.newChat, "New chat", chat.ready && (chat.messages.isNotEmpty() || chat.temporary)) { chat.newChat() }
+    else Spacer(Modifier.size(48.dp))
+}
 
-// The folders Hven may search, each with Remove; "Add folder" opens Android's folder picker.
 @Composable
-private fun FoldersDialog(folders: List<Uri>, onAdd: () -> Unit, onRemove: (Uri) -> Unit, onClose: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Folders Hven can search") },
-        text = {
-            Column {
-                if (folders.isEmpty()) Text("None yet.")
-                for (folder in folders) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(folderName(folder), Modifier.weight(1f))
-                        TextButton(onClick = { onRemove(folder) }) { Text("Remove") }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onAdd) { Text("Add folder") } },
-        dismissButton = { TextButton(onClick = onClose) { Text("Close") } },
+private fun BarButton(icon: ImageVector, name: String, enabled: Boolean = true, onClick: () -> Unit) =
+    IconButton(onClick, enabled = enabled) { Icon(icon, name, Modifier.size(24.dp)) }
+
+@Composable
+private fun Menu(chat: ChatViewModel, onOpen: (Open) -> Unit) = Box {
+    var open by remember { mutableStateOf(false) }
+    @Composable fun item(text: String, icon: ImageVector, enabled: Boolean = true, onClick: () -> Unit) = DropdownMenuItem(
+        { Text(text, style = MaterialTheme.typography.bodyLarge) }, { open = false; onClick() }, Modifier.heightIn(min = 52.dp),
+        leadingIcon = { Icon(icon, null, Modifier.size(22.dp)) }, enabled = enabled, contentPadding = PaddingValues(start = 16.dp, end = 28.dp),
     )
-}
-
-// The start of the shared text on one line, to recognize it.
-private fun SharedText.start() = text.replace(Regex("\\s+"), " ").let { if (it.length > 120) it.take(120) + "…" else it }
-
-// Shared text that will go with the next message.
-@Composable
-private fun AttachmentCard(shared: SharedText, onRemove: () -> Unit) {
-    Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-    ) {
-        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                Text(
-                    if (shared.cut) "Shared text, only the first $READ_LIMIT characters" else "Shared text",
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                Text(shared.start())
-            }
-            TextButton(onClick = onRemove) { Text("Remove") }
-        }
+    BarButton(Icons.menu, "Menu") { open = true }
+    DropdownMenu(open, { open = false }, shape = RoundedCornerShape(14.dp), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        item("Temporary chat", Icons.clock, chat.ready) { chat.newChat(temporaryChat = true) }
+        item("Memory", Icons.memory, !chat.generating) { chat.readMemories(); onOpen(Open.MEMORY) }
+        item("Folders", Icons.folder) { onOpen(Open.FOLDERS) }
     }
 }
 
+// What is different about this chat, until a new one.
 @Composable
-private fun MessageBubble(message: Message) {
-    Box(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        contentAlignment = if (message.fromUser) Alignment.CenterEnd else Alignment.CenterStart,
+private fun Strip(text: String) = Column(Modifier.fillMaxWidth().padding(horizontal = MARGIN)) {
+    Text(text, Modifier.padding(vertical = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+    Hairline()
+}
+
+// The messages. New text stays in view unless the user scrolled away from it; then an arrow goes back to it.
+@Composable
+private fun Conversation(chat: ChatViewModel, modifier: Modifier) = Box(modifier.fillMaxWidth()) {
+    val list = rememberLazyListState()
+    var follow by remember { mutableStateOf(true) }
+    LaunchedEffect(list) {
+        snapshotFlow { list.isScrollInProgress to list.canScrollForward }.collect { (moving, more) -> if (moving) follow = !more }
+    }
+    LaunchedEffect(chat.messages.size) { follow = true }
+    val height by remember { derivedStateOf { list.layoutInfo.viewportSize.height } }
+    LaunchedEffect(chat.messages.lastOrNull(), height) { if (follow) list.toEnd() }
+    LazyColumn(
+        Modifier.fillMaxSize(), list, PaddingValues(start = MARGIN, end = MARGIN, top = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = if (message.fromUser) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceVariant,
+        chat.messages.forEachIndexed { index, message ->
+            if (index == chat.firstKnown && index > 0) item("forgotten") { ForgottenLine() }
+            item(index) { if (message.fromUser) UserMessage(message) else ModelMessage(message, chat.showReasoning) }
+        }
+        item("end") { Spacer(Modifier.size(1.dp)) }
+    }
+    if (!follow && list.canScrollForward) Box(
+        Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape).clickable(role = Role.Button) { follow = true },
+        Alignment.Center,
+    ) { Icon(Icons.latest, "Latest message", Modifier.size(20.dp)) }
+    LaunchedEffect(follow) { if (follow) list.toEnd() }
+}
+
+private suspend fun LazyListState.toEnd() = scrollToItem(maxOf(layoutInfo.totalItemsCount - 1, 0))
+
+// One quiet line. A tap shows every number.
+@Composable
+private fun Numbers(stats: List<Pair<String, String>>, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClickLabel = "All numbers", role = Role.Button, onClick = onClick).padding(horizontal = MARGIN, vertical = 9.dp),
+    Arrangement.SpaceBetween,
+) {
+    val style = MaterialTheme.typography.labelMedium
+    for ((name, value) in stats) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(name, color = MaterialTheme.colorScheme.onSurfaceVariant, style = style)
+        Text(value, style = style)
+    }
+}
+
+// Shared text that goes with the next message.
+@Composable
+private fun Attachment(shared: SharedText, onRemove: () -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.secondaryContainer)
+        .padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+        Text(shared.start(), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        if (shared.cut) Text("Only the first $READ_LIMIT characters", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+    }
+    BarButton(Icons.close, "Remove the shared text", onClick = onRemove)
+}
+
+// Where the user writes: up to five lines, then it scrolls. The next message can be written while Hven answers.
+@Composable
+private fun Composer(
+    text: String, hint: String, onText: (String) -> Unit, generating: Boolean, canSend: Boolean, onSend: () -> Unit, onStop: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val touch = remember { MutableInteractionSource() }
+    val focused by touch.collectIsFocusedAsState()
+    Row(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp)
+            .border(1.dp, if (focused) colors.primary else colors.outline, RoundedCornerShape(26.dp)).padding(start = 20.dp, end = 2.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        BasicTextField(
+            text, onText, Modifier.weight(1f).padding(vertical = 13.dp), textStyle = LocalTextStyle.current.copy(color = colors.onBackground),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences), maxLines = 5, interactionSource = touch,
+            cursorBrush = SolidColor(colors.primary),
+        ) { field ->
+            Box {
+                if (text.isEmpty()) Text(hint, color = colors.onSurfaceVariant)
+                field()
+            }
+        }
+        val active = generating || canSend
+        Box(
+            Modifier.size(51.dp).clip(CircleShape).clickable(active, role = Role.Button, onClick = if (generating) onStop else onSend), Alignment.Center,
         ) {
-            Text(message.text.ifEmpty { "…" }, Modifier.padding(12.dp))
+            Box(Modifier.size(40.dp).background(if (generating) colors.error else if (canSend) colors.primary else colors.surfaceVariant, CircleShape), Alignment.Center) {
+                Icon(if (generating) Icons.stop else Icons.send, if (generating) "Stop" else "Send", Modifier.size(22.dp),
+                    if (active) colors.onPrimary else colors.outline)
+            }
         }
     }
 }

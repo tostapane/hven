@@ -10,13 +10,6 @@ import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.Modifier
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.CompletableDeferred
@@ -28,20 +21,28 @@ class ToolPrompt(val request: ToolResult.Pending) {
 
 // Only the Android grant counts. Returning from Settings retries the permission check once.
 @Composable
-fun ToolDialog(prompt: ToolPrompt) {
+fun ToolQuestion(prompt: ToolPrompt) {
     val activity = LocalActivity.current ?: return
     val cancel: () -> Unit = { prompt.answer.complete(false) }
     when (val request = prompt.request) {
-        is ToolResult.ChooseCalendar -> ChoiceDialog("Choose a calendar for this chat", null, request.calendars.values.toList(), cancel) {
-            request.select(request.calendars.keys.elementAt(it))
-            prompt.answer.complete(true)
+        is ToolResult.ChooseCalendar -> Sheet(cancel) {
+            ChoicePage("Which calendar?", "For this chat.", request.calendars.values.toList(), cancel) {
+                request.select(request.calendars.keys.elementAt(it))
+                prompt.answer.complete(true)
+            }
         }
-        is ToolResult.NeedsChoice -> ChoiceDialog("Choose the contact to save", request.summary, request.options, cancel) {
-            request.select(it)
-            prompt.answer.complete(true)
+        is ToolResult.NeedsChoice -> Sheet(cancel) {
+            ChoicePage("Which contact?", request.summary, request.options, cancel) {
+                request.select(it)
+                prompt.answer.complete(true)
+            }
         }
-        is ToolResult.NeedsConfirmation -> ConfirmDialog(request.summary, prompt, cancel)
-        is ToolResult.NeedsApproval -> ConfirmDialog(request.summary, prompt, cancel)
+        is ToolResult.NeedsConfirmation -> Sheet(cancel) {
+            QuestionPage(question(request.summary, approval = false), cancel) { prompt.answer.complete(true) }
+        }
+        is ToolResult.NeedsApproval -> Sheet(cancel) {
+            QuestionPage(question(request.summary, approval = true), cancel) { prompt.answer.complete(true) }
+        }
         is ToolResult.NeedsPermission -> {
             // Notification access has no Android prompt: explain it and go straight to its settings page.
             val notifications = Manifest.permission.BIND_NOTIFICATION_LISTENER_SERVICE in request.permissions
@@ -60,51 +61,21 @@ fun ToolDialog(prompt: ToolPrompt) {
                     if (!notifications) permission.launch(request.permissions.toTypedArray())
                 }
             }
-            if (settings) AlertDialog(
-                onDismissRequest = cancel,
-                title = { Text(if (notifications) "Let Hven read notifications?" else "Permission unavailable") },
-                text = {
-                    Text(if (notifications) "Turn on Hven on the next screen. It reads notifications only when you ask, on this phone, and doesn't store them."
-                        else "You can grant access in Hven’s app settings.")
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        settings = false
-                        val page = if (notifications) Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                            else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))
-                        try {
-                            openSettings.launch(page)
-                        } catch (e: ActivityNotFoundException) {
-                            cancel()
-                        }
-                    }) { Text("Settings") }
-                },
-                dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
-            )
+            val ask = if (notifications) Question("Let Hven read notifications?",
+                "Turn on Hven on the next screen. It reads notifications only when you ask, on this phone, and doesn't store them.", "Open settings")
+                else Question("Permission needed", "Android no longer asks for this one. You can allow it in Hven's settings.", "Open settings")
+            if (settings) Sheet(cancel) {
+                QuestionPage(ask, cancel) {
+                    settings = false
+                    val page = if (notifications) Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                        else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))
+                    try {
+                        openSettings.launch(page)
+                    } catch (e: ActivityNotFoundException) {
+                        cancel()
+                    }
+                }
+            }
         }
     }
 }
-
-// One tap picks an option.
-@Composable
-private fun ChoiceDialog(title: String, summary: String?, options: List<String>, cancel: () -> Unit, pick: (Int) -> Unit) = AlertDialog(
-    onDismissRequest = cancel,
-    title = { Text(title) },
-    text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            if (summary != null) Text(summary)
-            options.forEachIndexed { index, option -> TextButton(onClick = { pick(index) }) { Text(option) } }
-        }
-    },
-    confirmButton = {},
-    dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
-)
-
-@Composable
-private fun ConfirmDialog(summary: String, prompt: ToolPrompt, cancel: () -> Unit) = AlertDialog(
-    onDismissRequest = cancel,
-    title = { Text("Confirm action") },
-    text = { Text(summary, Modifier.verticalScroll(rememberScrollState())) },
-    confirmButton = { TextButton(onClick = { prompt.answer.complete(true) }) { Text("Confirm") } },
-    dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
-)

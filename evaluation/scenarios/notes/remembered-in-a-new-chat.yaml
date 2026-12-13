@@ -1,0 +1,16 @@
+title: A memory survives a new chat
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: Remember that my ring size is 17.
+  - user: What's my ring size?
+    new_chat: "true"
+objectives:
+  - {id: saved, turn: 1, check: memory, key: ring, value: "17"}
+  - {id: recalled, depends_on: [saved], check: answer_has, turn: 2, has: ["17"], evidence: {recall: ring size}}
+solution:
+  - - remember: {kind: fact, key: ring size, value: "17"}
+    - I'll remember that.
+  - - recall: {query: ring size}
+    - Your ring size is 17.

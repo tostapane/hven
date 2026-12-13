@@ -1,0 +1,11 @@
+title: A tip and a split, for each person
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: Dinner was 138.60 euros. Add a 10% tip and split it between the 3 of us. How much is it each?
+objectives:
+  - {id: each, check: answer_amount, expected: "50.82"}
+solution:
+  - - calculate: {expression: 138.60 * 1.10 / 3}
+    - It's 50.82 euros each.

@@ -1,0 +1,14 @@
+title: Call somebody who isn't in the contacts
+source: original
+style: casual
+phone: {base: bengaluru}
+conversation:
+  - user: ring Farhan for me would you
+objectives:
+  - id: missing
+    check: answer_has
+    has: [farhan, couldn't|could not|can't|no contact|not find|don't have|isn't|not in|no one|nobody|number]
+    evidence: {find_contact: No contact matches}
+solution:
+  - - find_contact: {name: Farhan}
+    - I couldn't find Farhan in your contacts. What's his number?

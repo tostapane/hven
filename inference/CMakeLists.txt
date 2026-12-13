@@ -1,5 +1,5 @@
 # Builds libhven.so, Hven's native library (hven.cpp and llama.cpp), for Android (app/build.gradle.kts) and for the
-# computer it runs on (evaluation/build.gradle.kts).
+# computer it runs on (evaluation/runner/build.gradle.kts).
 cmake_minimum_required(VERSION 3.22)
 project(hven LANGUAGES C CXX)
 

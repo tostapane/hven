@@ -3,7 +3,6 @@ package io.github.tostapane.hven
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.temporal.ChronoUnit
 
 // What a model needs to run in Hven: its file, sampling, chat format, tool-call grammar and parser.
 // One object per model (Qwen35.kt, Gemma4.kt, Lfm25.kt). What every model shares is in the companion below.
@@ -20,6 +19,7 @@ interface ModelConfig {
     val limits: Limits get() = Limits()
     val grammarFile: String // in core's resources
     val toolCallStart: String // the token that starts a call and switches the grammar on
+    val reasoning get() = "<think>" to "</think>" // what the model writes around its reasoning
     val bannedTokens: List<String> get() = emptyList() // tokens the model may never write
     fun systemTurn(tools: List<Tool>): String // read into the model's memory once, before the first message (ChatViewModel.warmUp)
 
@@ -42,10 +42,10 @@ interface ModelConfig {
         // Threads, each pinned to one of the fastest cores (Cpu.kt); 0 = "max", every core but the slowest group (4 on
         // the M35). Reading the prompt is compute-bound and uses "max"; generating is limited by memory speed: on the
         // M35, 2 threads match 4 (7.3 tok/s) and run much cooler.
-        // Debug builds can change these from adb (scripts/speed_test.py --prompt-threads 0 --generation-threads 2).
+        // Debug builds can change these from adb (evaluation/scripts/speed_test.py --prompt-threads 0 --generation-threads 2).
         var promptThreads = 0
         var generationThreads = 2
-        // Off: Android places the threads (as before 2026-12-05); for comparing (scripts/speed_test.py --no-pin).
+        // Off: Android places the threads (as before 2026-12-05); for comparing (evaluation/scripts/speed_test.py --no-pin).
         var pin = true
         // Debug experiment for the shared matrices of LFM Q4.
         var repackNonExperts = false
@@ -54,7 +54,7 @@ interface ModelConfig {
         // MB of experts the prefetch threads read back after each answer, first layers first; 0 = off.
         var warmMb = 0
         // Prompt tokens computed together (llama.cpp's default: 512), and whether to tell Android the model file is
-        // read in random order. Both for a mixture of experts read from storage; tried with scripts/speed_test.py.
+        // read in random order. Both for a mixture of experts read from storage; tried with evaluation/scripts/speed_test.py.
         var promptChunk = 512
         var randomAccess = false
 
@@ -64,23 +64,12 @@ interface ModelConfig {
         // Off: read the system prompt at every start, and neither use nor write the saved copy (PrefixCache.kt).
         var prefixCache = true
 
-        // -1: random. Debug builds take a fixed one from adb (scripts/speed_test.py), so runs are comparable.
+        // -1: random. Debug builds take a fixed one from adb (evaluation/scripts/speed_test.py), so runs are comparable.
         var seed = -1
         // null: the real time. The benchmark fixes it, so the answers don't change.
         var clock: LocalDateTime? = null
-
-        // What TimeWords.kt reads, explained once for all tools. The current time isn't here: this text is cached.
-        private const val TIME_FORMATS =
-            "Tools take dates and times as the user says them and work out the rest. " +
-                "Dates: today, tomorrow, friday, this friday, next friday (next week), +2w, 12-25, 2027-03-15. " +
-                "Periods, only for searches: this weekend, next week, next month. " +
-                "Times: 7:30pm or 19:30. Durations: 1h30m, 45m."
-
-        // Kept short: the model reads it at the start of every chat. Small models act out every
-        // sentence, so it states who Hven is once and otherwise only asks for behavior.
-        const val SYSTEM_PROMPT =
-            "You are Hven, a private assistant that runs offline on the user's phone. Answer directly and briefly. " +
-                "When a request has several parts, open other apps last.\n$TIME_FORMATS"
+        // The prompt being tried, from adb or the laptop runner. Choose it before the model loads.
+        var prompt = PromptVariant.A
 
         // Added to the result after which no more tools can run (Limits).
         const val LAST_CALL = "That was the last tool call for this message: answer the user now."
@@ -98,12 +87,10 @@ interface ModelConfig {
                 "lfm-q3" to Lfm25(thinking = false, fileName = "LFM2.5-8B-A1B-UD-Q3_K_M.gguf"),
             )
         }
-        var current: ModelConfig = MODELS.getValue("lfm-q2-think")
+        val standard: ModelConfig get() = MODELS.getValue("lfm-q2-think")
+        var current = standard
 
-        // The reference time of a user turn: the prompt shows it and every tool call of the turn resolves dates from it.
+        // The reference time of a user turn: prompt A shows it and every tool call of the turn resolves dates from it.
         fun now(): ZonedDateTime = clock?.atZone(ZoneId.systemDefault()) ?: ZonedDateTime.now()
-
-        // e.g. "Now: Saturday 2026-12-12 14:30". In English whatever the phone's language, like the prompt.
-        fun nowLine(now: LocalDateTime) = "Now: ${dayText(now.toLocalDate())} ${now.toLocalTime().truncatedTo(ChronoUnit.MINUTES)}"
     }
 }

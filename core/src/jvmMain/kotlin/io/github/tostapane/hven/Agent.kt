@@ -123,7 +123,6 @@ class Agent(private val config: ModelConfig, private val catalog: List<Tool>, pr
             val result = refusal ?: runTool(call)
             report.attempts += Attempt(call, result, ran = refusal == null)
             repeats.add(call, result)
-            show("\n\n${result.line}\n\n")
 
             failures = if (result is ToolResult.Success) 0 else failures + 1
             if (report.closedBy == null) report.closedBy = when {

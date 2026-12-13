@@ -1,4 +1,4 @@
-// Runs the scripted chats and the storage rules on this phone, for scripts/parity_test.py: first with the simulated storage,
+// Runs the scripted chats and the storage rules on this phone, for evaluation/scripts/parity_test.py: first with the simulated storage,
 // then with the app's SQLite code on an empty database in memory. It loads no model and opens no user data.
 package io.github.tostapane.hven
 

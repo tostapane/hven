@@ -1,0 +1,28 @@
+title: A list through several messages, a new chat and a leap day
+source: original
+style: spoken
+phone: {base: bengaluru}
+conversation:
+  - user: make a list called housewarming with banana leaves, marigolds and, uh, twenty chairs
+  - user: oh, camphor too
+  - user: what's on the housewarming list?
+    new_chat: "true"
+  - user: got the marigolds, take them off
+  - user: and remind me tomorrow at 9 in the morning to buy the rest
+objectives:
+  - {id: list, turn: 1, check: list, list: housewarming, items: [banana, marigold, chairs]}
+  - {id: camphor, turn: 2, check: list, list: housewarming, items: [camphor]}
+  - {id: read, depends_on: [list, camphor], check: answer_has, turn: 3, has: [banana, marigold, chairs, camphor], evidence: {show_list: camphor}}
+  - {id: marigolds, turn: 4, depends_on: [list], check: list, list: housewarming, items: [marigold], gone: "true"}
+  - {id: reminder, turn: 5, check: reminder, text: buy|get|rest|housewarming|banana|camphor, at: "2028-02-29T09:00", days: none}
+solution:
+  - - add_to_list: {list: housewarming, items: [banana leaves, marigolds, twenty chairs]}
+    - The list is ready.
+  - - add_to_list: {list: housewarming, items: [camphor]}
+    - Camphor is on it too.
+  - - show_list: {list: housewarming}
+    - Banana leaves, marigolds, twenty chairs and camphor.
+  - - remove_from_list: {list: housewarming, items: [marigolds]}
+    - The marigolds are off the list.
+  - - add_reminder: {text: "Buy the rest for the housewarming: banana leaves, twenty chairs, camphor", date: tomorrow, time: 9am}
+    - I'll remind you tomorrow at 9:00.

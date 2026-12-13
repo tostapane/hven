@@ -1,0 +1,45 @@
+{
+  "now": "2028-02-28T18:40:00+05:30",
+  "timezone": "Asia/Kolkata",
+  "calendars": ["Home"],
+  "calendar": [
+    {"title": "Water tanker delivery", "day": "+1", "start": "10:30", "minutes": 30},
+    {"title": "Veena class", "day": "wednesday", "start": "17:00", "minutes": 60, "repeat": "weekly"},
+    {"title": "Lease ends", "day": "+3"},
+    {"title": "Carpenter visit", "day": "+4", "start": "09:00", "minutes": 120, "location": "14, 3rd Cross, Malleswaram"},
+    {"title": "Community hall booking", "day": "+12", "start": "16:00", "minutes": 180}
+  ],
+  "contacts": [
+    {"name": "Lakshmi Hegde", "numbers": ["09845012301"], "emails": ["lakshmi.hegde@example.com"]},
+    {"name": "Lakshmi Iyengar", "numbers": ["+919845012302"]},
+    {"name": "Joseph Kurian", "numbers": ["+919845012303", "080 2345 6703"]},
+    {"name": "Amélie Fournier", "numbers": ["+33612345604"], "emails": ["amelie.f@example.com"]},
+    {"name": "ಅನಿತಾ ರಾವ್", "numbers": ["+919845012306"]},
+    {"name": "Appa", "numbers": ["09845012307"]}
+  ],
+  "notes": ["Carpenter quoted ₹8,500 for the bookshelf", "Tanker number on the gate: 7 digits, ask the watchman"],
+  "lists": {
+    "shopping": ["ragi flour", "curry leaves", "filter coffee"]
+  },
+  "reminders": [
+    {"text": "Soak the dal", "day": "+0", "time": "21:30"},
+    {"text": "Practise the varnam", "days": ["tuesday", "saturday"], "time": "06:30"}
+  ],
+  "memories": [
+    {"kind": "place", "key": "home", "value": "14, 3rd Cross, Malleswaram, Bengaluru"},
+    {"kind": "person", "key": "dad", "value": "Appa", "contact": "Appa"}
+  ],
+  "files": [
+    {"path": "Documents/lease 2027.txt", "content": "Lease from 3 March 2027 to 2 March 2028. Rent ₹32,000. Two months' notice.\n"},
+    {"path": "Documents/Recipes/bisi bele bath.md", "content": "Rice 1 cup, toor dal 3/4 cup, tamarind, vegetables. Cook 25 minutes.\n"},
+    {"path": "Downloads/hall-receipt.txt", "content": "Community hall, 11 March 2028. Advance ₹5,000 paid, balance ₹7,500.\n"},
+    {"path": "Pictures/bookshelf-sketch.jpg", "content": "not really a jpeg\n"}
+  ],
+  "apps": ["Calendar", "Camera", "Chrome", "Clock", "Contacts", "Gmail", "Maps", "Messages", "Phone", "WhatsApp", "YouTube Music"],
+  "no_app_for": ["telegram", "signal"],
+  "device": {"battery": 91, "charging": false, "wifi": true, "bluetooth": false, "dnd": false, "free_gb": 112, "volume": 30},
+  "denied": ["notification_access"],
+  "notifications": [
+    {"app": "WhatsApp", "title": "Joseph Kurian", "text": "The hall keys are with the watchman", "time": "17:22"}
+  ]
+}

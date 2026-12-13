@@ -1,0 +1,48 @@
+{
+  "now": "2027-01-30T08:15:00+01:00",
+  "timezone": "Africa/Lagos",
+  "calendars": ["Family", "Stall"],
+  "calendar": [
+    {"title": "Set up the market stall", "day": "saturday", "start": "07:00", "minutes": 180, "repeat": "weekly", "calendar": "Stall", "location": "Balogun Market, row C"},
+    {"title": "Generator service", "day": "+1", "start": "13:00", "minutes": 60, "calendar": "Family"},
+    {"title": "Payroll cut-off", "day": "+2", "start": "09:00", "minutes": 30, "calendar": "Stall"},
+    {"title": "Choir anniversary", "day": "+8", "start": "10:00", "minutes": 240, "calendar": "Family"},
+    {"title": "Estate levy due", "day": "2027-03-01", "calendar": "Family", "free": true}
+  ],
+  "contacts": [
+    {"name": "Chidinma Eze", "numbers": ["+2348031230001"], "emails": ["chidinma.eze@example.com"]},
+    {"name": "Tunde Adeyemi", "numbers": ["+2348051230002", "+2348091230002"]},
+    {"name": "Tunde Bakare", "numbers": ["+2348071230003"]},
+    {"name": "Emeka Nwosu", "numbers": ["08161230004"]},
+    {"name": "Aisha D'Souza", "numbers": ["+919845012305"], "emails": ["aisha.dsouza@example.com"]},
+    {"name": "Søren Dahl", "numbers": ["+4790123406"], "emails": ["soren.dahl@example.com"]},
+    {"name": "Mama Ngozi", "numbers": ["08021230007"]}
+  ],
+  "notes": ["Ankara supplier opens at 6, ask for the blue wax print", "Stall fee: ₦15,000 a month, pay Mr Sule"],
+  "lists": {
+    "market": ["yam", "palm oil", "crayfish"],
+    "stall": ["price tags", "carrier bags"]
+  },
+  "reminders": [
+    {"text": "Switch the freezer back on", "day": "+0", "time": "19:00"},
+    {"text": "Pay Mr Sule", "days": ["monday"], "time": "07:30"}
+  ],
+  "memories": [
+    {"kind": "person", "key": "sister", "value": "Chidinma Eze", "contact": "Chidinma Eze"},
+    {"kind": "fact", "key": "generator oil", "value": "SAE 30, 0.6 litres"}
+  ],
+  "files": [
+    {"path": "Documents/Stall/january-sales.txt", "content": "January sales. Week 1: ₦182,000. Week 2: ₦164,500. Week 3: ₦201,000. Week 4: ₦176,500.\n"},
+    {"path": "Documents/Stall/december-sales.txt", "content": "December sales. Total ₦911,000.\n"},
+    {"path": "Documents/Stall/supplier prices.md", "content": "# Prices per yard\n- Blue wax print ₦2,400\n- Plain cotton ₦1,150\n- Lace ₦5,800\n"},
+    {"path": "Documents/Generator manual.pdf", "content": "not really a pdf\n"},
+    {"path": "Pictures/stall-front.jpg", "content": "not really a jpeg\n"}
+  ],
+  "apps": ["Calculator", "Calendar", "Camera", "Chrome", "Clock", "Contacts", "Gmail", "Maps", "Messages", "Opera Mini", "Phone", "WhatsApp"],
+  "device": {"battery": 38, "charging": true, "wifi": false, "bluetooth": false, "dnd": false, "free_gb": 6, "volume": 70},
+  "notifications": [
+    {"app": "WhatsApp", "title": "Tunde Adeyemi", "text": "Diesel has gone up again, check with me before you order", "time": "07:58"},
+    {"app": "Messages", "title": "MTN", "text": "You have used 80% of your data bundle", "time": "07:31"},
+    {"app": "WhatsApp", "title": "Aisha D'Souza", "text": "The lace samples are on their way", "time": "22:10", "day": "-1"}
+  ]
+}

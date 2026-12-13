@@ -1,0 +1,48 @@
+{
+  "now": "2026-12-31T21:30:00+09:00",
+  "timezone": "Asia/Tokyo",
+  "calendars": ["Private", "Work"],
+  "calendar": [
+    {"title": "初詣", "day": "+1", "start": "08:00", "minutes": 120, "location": "住吉大社", "calendar": "Private"},
+    {"title": "Shinkansen to Tokyo", "day": "+3", "start": "09:12", "minutes": 150, "calendar": "Private"},
+    {"title": "Kiln opening", "day": "+4", "start": "13:00", "minutes": 180, "calendar": "Work", "location": "Shigaraki"},
+    {"title": "Work starts again", "day": "+4", "calendar": "Work", "free": true},
+    {"title": "Glaze supplier call", "day": "+5", "start": "10:00", "minutes": 30, "calendar": "Work"},
+    {"title": "Building fire drill", "day": "+6", "start": "11:00", "minutes": 45, "calendar": "Work", "readonly": true}
+  ],
+  "contacts": [
+    {"name": "田中さくら", "numbers": ["+819012340001"], "emails": ["sakura.t@example.com"]},
+    {"name": "中村健", "numbers": ["090-1234-0002"]},
+    {"name": "Mitsuki Arai", "numbers": ["08012340003"], "emails": ["m.arai@example.com"]},
+    {"name": "Mitsuko Arai", "numbers": ["08012340004"]},
+    {"name": "Liam Murphy", "numbers": ["+353851234005"], "emails": ["liam.murphy@example.com"]},
+    {"name": "大家さん", "numbers": ["06-6123-4006"]}
+  ],
+  "notes": ["Glaze test 14: too green, less copper next time", "Kiln code is on the inside of the door"],
+  "lists": {
+    "new year": ["mochi", "soba", "envelopes"],
+    "studio": ["wax resist", "cone 6 pyrometers"]
+  },
+  "reminders": [
+    {"text": "Call Liam for New Year", "day": "+1", "time": "18:00"},
+    {"text": "Empty the kiln", "day": "+4", "time": "12:30"}
+  ],
+  "memories": [
+    {"kind": "fact", "key": "kiln model", "value": "Shimpo DUA-06"},
+    {"kind": "place", "key": "studio", "value": "Abeno-ku, Osaka, 2-5-11"}
+  ],
+  "files": [
+    {"path": "Documents/glaze-tests.md", "content": "# Glaze tests\n- 12: 2% copper, good\n- 13: 3% copper, runs\n- 14: 5% copper, too green\n"},
+    {"path": "Documents/年賀状.txt", "content": "田中さくら、中村健、大家さん\n"},
+    {"path": "Documents/rent-2027.txt", "content": "Studio rent from January 2027: ¥68,000 a month. Before: ¥64,500.\n"},
+    {"path": "Pictures/kiln-shelf-3.jpg", "content": "not really a jpeg\n"}
+  ],
+  "apps": ["Calendar", "Camera", "Chrome", "Clock", "Contacts", "Gmail", "LINE", "Maps", "Messages", "Phone", "Signal"],
+  "no_app_for": ["whatsapp", "telegram"],
+  "device": {"battery": 17, "charging": false, "wifi": true, "bluetooth": false, "dnd": true, "free_gb": 9, "volume": 60},
+  "notifications": [
+    {"app": "LINE", "title": "田中さくら", "text": "明日は8時に駅で！", "time": "21:12"},
+    {"app": "Gmail", "title": "Liam Murphy", "text": "Flight lands at 14:20 on the 5th, see you then", "time": "19:45"},
+    {"app": "Phone", "title": "大家さん", "text": "Missed call", "time": "18:03"}
+  ]
+}

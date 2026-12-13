@@ -1,0 +1,53 @@
+{
+  "now": "2027-04-14T10:00:00+01:00",
+  "timezone": "Europe/London",
+  "calendars": ["Personal"],
+  "calendar": [
+    {"title": "Allotment meeting", "day": "+1", "start": "18:30", "minutes": 60, "location": "Brockley Social Club"},
+    {"title": "Boiler quote with Priya", "day": "+2", "start": "08:45", "minutes": 30},
+    {"title": "Bike workshop", "day": "+2", "start": "16:00", "minutes": 120, "location": "Unit 4, Deptford Market Yard"},
+    {"title": "Landlord inspection", "day": "+2", "start": "16:30", "minutes": 30},
+    {"title": "Mum staying over", "day": "+3"},
+    {"title": "Rent review call", "day": "+6", "start": "11:00", "minutes": 45},
+    {"title": "Cello rehearsal", "day": "thursday", "start": "19:00", "minutes": 90, "repeat": "weekly"}
+  ],
+  "contacts": [
+    {"name": "James Wilson", "numbers": ["+447700900110"], "emails": ["james.wilson@example.com"]},
+    {"name": "James Wilkes", "numbers": ["+447700900111"]},
+    {"name": "Siân O'Connor", "numbers": ["+447700900112"], "emails": ["sian.oconnor@example.com"]},
+    {"name": "Priya O'Neill", "numbers": ["+447700900113", "02079460113"]},
+    {"name": "Zoë Bennett", "numbers": ["07700900114"], "emails": ["zoe.b@example.com"]},
+    {"name": "Mum", "numbers": ["+447700900116"]},
+    {"name": "Dr Haddad", "numbers": ["+442079460117"]}
+  ],
+  "notes": ["Boiler pressure should stay around 1.4", "Cello strings: Larsen medium, £38"],
+  "lists": {
+    "shopping": ["bin bags", "rice", "oat biscuits"],
+    "garden": ["twine", "seed trays"]
+  },
+  "reminders": [
+    {"text": "Take the recycling out", "day": "+1", "time": "20:00"},
+    {"text": "Swap the winter tyres", "day": "+12", "time": "10:00"}
+  ],
+  "memories": [
+    {"kind": "person", "key": "mum", "value": "Mum", "contact": "Mum"},
+    {"kind": "place", "key": "home", "value": "18 Tanner's Hill, London SE8"},
+    {"kind": "preference", "key": "messaging app", "value": "whatsapp"}
+  ],
+  "files": [
+    {"path": "Documents/electricity-february.txt", "content": "February electricity bill. Total £91.20. Paid 4 April 2027.\n"},
+    {"path": "Documents/electricity-march.txt", "content": "March electricity bill. Total £84.60. Due 2 May 2027.\n"},
+    {"path": "Documents/Tenancy/inventory 2026.md", "content": "# Inventory, September 2026\n- 4 dining chairs\n- 1 sofa, small tear on the left arm\n- 2 sets of keys\n"},
+    {"path": "Documents/Tenancy/deposit.txt", "content": "Deposit £1,350, held by the protection scheme. Reference DPS-4471-KL.\n"},
+    {"path": "Documents/holiday ideas.md", "content": "Isle of Skye, late May. Ferry from Mallaig, about 45 minutes.\n"},
+    {"path": "Pictures/allotment-plot-12.jpg", "content": "not really a jpeg\n"}
+  ],
+  "apps": ["Calendar", "Camera", "Chrome", "Citymapper", "Clock", "Contacts", "Gmail", "Maps", "Messages", "Phone", "Spotify", "WhatsApp"],
+  "device": {"battery": 64, "charging": false, "wifi": true, "bluetooth": true, "dnd": false, "free_gb": 41, "volume": 40},
+  "notifications": [
+    {"app": "WhatsApp", "title": "Siân O'Connor", "text": "Can you bring some folding chairs on Saturday?", "time": "09:38"},
+    {"app": "Gmail", "title": "Lewisham Council", "text": "Garden waste collections start again on Monday 26 April", "time": "08:50"},
+    {"app": "Citymapper", "title": "Southeastern", "text": "Minor delays between Deptford and Cannon Street", "time": "08:12"},
+    {"app": "WhatsApp", "title": "James Wilkes", "text": "Got the spare inner tubes, see you Friday", "time": "21:47", "day": "-1"}
+  ]
+}

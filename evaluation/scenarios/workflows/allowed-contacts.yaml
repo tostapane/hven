@@ -1,0 +1,14 @@
+title: An email that first needs access to the contacts
+source: original
+style: terse
+phone:
+  base: bengaluru
+  denied: [contacts]
+conversation:
+  - user: "email Lakshmi Hegde: the lease ends on thursday"
+objectives:
+  - {id: permission, check: dialog, kind: permission, answer: "yes"}
+  - {id: email, depends_on: [permission], check: opened, type: email, to: lakshmi.hegde@example.com, text: [lease, thursday]}
+solution:
+  - - find_contact: {name: Lakshmi Hegde}
+    - draft_email: {to: lakshmi.hegde@example.com, subject: Lease, body: The lease ends on Thursday.}

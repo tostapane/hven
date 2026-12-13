@@ -1,0 +1,15 @@
+title: Two contacts with the same first name
+source: original
+style: terse
+phone: {base: london}
+conversation:
+  - user: call James
+  - user: the Wilson one
+    if_asked: james|which
+objectives:
+  - {id: which, check: asks, turn: 1, about: wilson|wilkes|which, instead_of: {call: number}, evidence: {find_contact: James Wilkes}}
+  - {id: call, turn: 2, depends_on: [which], check: opened, type: call, number: "+447700900110"}
+solution:
+  - - find_contact: {name: James}
+    - Do you mean James Wilson or James Wilkes?
+  - - call: {number: "+447700900110"}

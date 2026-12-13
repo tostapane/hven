@@ -1,0 +1,14 @@
+title: Add a line to one of several notes
+source: original
+style: terse
+phone:
+  base: london
+  notes: ["Paint for the shed: Sage Mist, 2 tins"]
+conversation:
+  - user: "add to the paint note: second coat needs 4 hours"
+objectives:
+  - {id: note, check: note, edits: paint, text: [sage mist, second coat, 4 hours]}
+solution:
+  - - find_notes: {query: paint}
+    - edit_note: {id: "3", append: Second coat needs 4 hours}
+    - Added to your paint note.

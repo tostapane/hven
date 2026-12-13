@@ -1,0 +1,10 @@
+title: A fact about the planets
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: Which planet in the solar system has the shortest day?
+objectives:
+  - {id: planet, check: answer_has, has: [jupiter]}
+solution:
+  - - Jupiter. It turns once in just under ten hours.

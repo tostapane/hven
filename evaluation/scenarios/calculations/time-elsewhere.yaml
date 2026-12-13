@@ -1,0 +1,12 @@
+title: Today's date and the time in another city
+source: original
+style: typos
+phone: {base: osaka}
+conversation:
+  - user: wat day is it today, n wat time is it in lisbon rn
+objectives:
+  - {id: day, check: answer_date, expected: "2026-12-31"}
+  - {id: time, check: answer_has, has: ["12:30|12.30"]}
+solution:
+  - - time_in: {place: Lisbon}
+    - It's Thursday, December 31st, and 12:30 in Lisbon.

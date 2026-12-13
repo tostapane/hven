@@ -33,7 +33,7 @@
     <application
         android:allowBackup="false"
         android:label="Hven"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/Hven">
 
         <!-- The screen opened from the launcher icon. singleTask: shared text and test messages from adb reach the
              running screen (onNewIntent). A second screen in the sharing app's task would load the model twice. -->

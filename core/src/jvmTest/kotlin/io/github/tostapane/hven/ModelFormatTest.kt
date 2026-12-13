@@ -45,7 +45,7 @@ class ModelFormatTest {
             "<|tool>declaration:read_file{description:<|\"|>Read the start of a .txt or .md file found by find_files.<|\"|>,parameters:{properties:{id:{description:<|\"|>The number find_files gave the file<|\"|>,type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>id<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n" +
             "<|turn>user\nDATES\n\nfind my tax return<turn|>\n<|turn>model\n<|tool_call>call:find_files{query:<|\"|>tax return<|\"|>}<tool_call|><|tool_response>response:find_files{value:<|\"|>1: Tax return 2025.txt (Documents/Taxes/)<|\"|>}<tool_response|>It's in Documents/Taxes.<turn|>\n" +
             "<|turn>user\nDATES\n\nthanks<turn|>\n<|turn>model\n"
-        val expected = rendered.replace("SYSTEM", ModelConfig.SYSTEM_PROMPT).replace("DATES", "Now: Wednesday 2026-12-02 10:00")
+        val expected = rendered.replace("SYSTEM", PromptVariant.A.system).replace("DATES", "Now: Wednesday 2026-12-02 10:00")
         assertEquals(expected, built)
     }
 
@@ -79,7 +79,7 @@ class ModelFormatTest {
             second.before + second.userText + second.after
         val rendered = "<|startoftext|><|im_start|>system\nSYSTEM\nList of tools: [{\"name\": \"set_timer\", \"description\": \"Start a countdown timer for a duration.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"duration\": {\"type\": \"string\", \"description\": \"e.g. 1h30m or 45s\"}, \"label\": {\"type\": \"string\", \"maxLength\": 50, \"description\": \"What it is for, if the user says it\"}}, \"required\": [\"duration\"]}}, {\"name\": \"set_alarm\", \"description\": \"Set an alarm that rings at a time of day.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"time\": {\"type\": \"string\"}, \"days\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"enum\": [\"monday\", \"tuesday\", \"wednesday\", \"thursday\", \"friday\", \"saturday\", \"sunday\", \"daily\", \"weekdays\", \"weekends\"]}, \"description\": \"Repeat on these days. Omit to ring once\"}}, \"required\": [\"time\"]}}, {\"name\": \"find_files\", \"description\": \"Find files by name in the folders the user shared with Hven. Returns numbered matches with their folder.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\", \"description\": \"Words from the file name\"}}, \"required\": [\"query\"]}}, {\"name\": \"read_file\", \"description\": \"Read the start of a .txt or .md file found by find_files.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"integer\", \"description\": \"The number find_files gave the file\"}}, \"required\": [\"id\"]}}]<|im_end|>\n" +
             "<|im_start|>user\nDATES\n\nfind my tax return<|im_end|>\n<|im_start|>assistant\n<|tool_call_start|>[find_files(query='tax return')]<|tool_call_end|><|im_end|>\n<|im_start|>tool\n1: Tax return 2025.txt (Documents/Taxes/)<|im_end|>\n<|im_start|>assistant\nIt's in Documents/Taxes.<|im_end|>\n<|im_start|>user\nDATES\n\nthanks<|im_end|>\n<|im_start|>assistant\n"
-        val expected = rendered.replace("SYSTEM", ModelConfig.SYSTEM_PROMPT).replace("DATES", "Now: Wednesday 2026-12-02 10:00")
+        val expected = rendered.replace("SYSTEM", PromptVariant.A.system).replace("DATES", "Now: Wednesday 2026-12-02 10:00")
         assertEquals(expected, built)
     }
 

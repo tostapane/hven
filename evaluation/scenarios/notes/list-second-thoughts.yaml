@@ -1,0 +1,21 @@
+title: Correct a list before reading it back
+source: original
+style: spoken
+phone: {base: lagos}
+conversation:
+  - user: put tomatoes and, er, pepper on the market list
+  - user: actually not pepper, plantain
+  - user: so what's on it now
+objectives:
+  - {id: first, turn: 1, check: list, list: market, items: [tomato, pepper]}
+  - {id: plantain, turn: 2, check: list, list: market, items: [plantain]}
+  - {id: pepper, turn: 2, depends_on: [first], check: list, list: market, items: [pepper], gone: "true"}
+  - {id: read, depends_on: [first, plantain, pepper], check: answer_has, turn: 3, has: [yam, palm oil, crayfish, tomato, plantain], lacks: [pepper], evidence: {show_list: crayfish, add_to_list: crayfish, remove_from_list: crayfish}}
+solution:
+  - - add_to_list: {list: market, items: [tomatoes, pepper]}
+    - Tomatoes and pepper are on your market list.
+  - - remove_from_list: {list: market, items: [pepper]}
+    - add_to_list: {list: market, items: [plantain]}
+    - I swapped pepper for plantain.
+  - - show_list: {list: market}
+    - Yam, palm oil, crayfish, tomatoes and plantain.

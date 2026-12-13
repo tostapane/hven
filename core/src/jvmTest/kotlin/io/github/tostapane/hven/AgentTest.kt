@@ -192,4 +192,46 @@ class AgentTest {
             assertEquals(chat(first = false).context, rebuilt.context)
         }
     }
+
+    // The records alone give back, letter by letter, what the model had read, also after a rebuild.
+    @Test
+    fun recordsRebuildTheContext() {
+        val replies = listOf("w".repeat(1450), call("add_note(text='milk')"), "Saved.", "Bye.")
+        val model = Script(*replies.toTypedArray())
+        val log = InputLog(model)
+        val agent = agent(Limits(context = 3300, historyTokens = 1000))
+        for (message in listOf("a story", "note milk", "thanks")) agent.send(log, message)
+        assertEquals(1, model.restarts)
+        val outputs = replies.iterator()
+        var context = "SYSTEM"
+        for (entry in log.entries) context = when (entry.text("kind")) {
+            "restart" -> "SYSTEM"
+            else -> context + entry.text("before") + entry.text("text") + entry.text("after") + if (entry.text("kind") == "write") outputs.next() else ""
+        }
+        assertEquals(model.context, context)
+    }
+
+    // Rebuilt turns follow the chosen prompt. Without the time line, the rest of the template is the same.
+    @Test
+    fun promptsDifferOnlyInTheTimeLine() {
+        fun chat(config: ModelConfig, prompt: PromptVariant): String {
+            ModelConfig.prompt = prompt
+            val model = Script("w".repeat(1450), "Hello.", "Bye.")
+            val agent = Agent(config, tools, Limits(context = 3300, historyTokens = 1000))
+            for (message in listOf("a story", "b".repeat(300), "thanks")) agent.send(model, message)
+            assertEquals(config.fileName, 1, model.restarts)
+            return model.context
+        }
+        try {
+            for (config in listOf(Qwen35, Gemma4, lfm)) {
+                val original = chat(config, PromptVariant.A)
+                assertEquals(3, original.split("Now: Wednesday 2026-12-02 10:00\n\n").size)
+                for (prompt in listOf(PromptVariant.B, PromptVariant.C)) {
+                    assertEquals(original.replace("Now: Wednesday 2026-12-02 10:00\n\n", ""), chat(config, prompt))
+                }
+            }
+        } finally {
+            ModelConfig.prompt = PromptVariant.A
+        }
+    }
 }

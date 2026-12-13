@@ -1,0 +1,11 @@
+title: An indirect question about a message
+source: original
+style: indirect
+phone: {base: lagos}
+conversation:
+  - user: I think one of the Tundes messaged me, no idea what about.
+objectives:
+  - {id: message, check: answer_has, has: [adeyemi|tunde, diesel], evidence: {read_notifications: Diesel has gone up}}
+solution:
+  - - read_notifications: {}
+    - Tunde Adeyemi says diesel has gone up again, and to check with him before you order.

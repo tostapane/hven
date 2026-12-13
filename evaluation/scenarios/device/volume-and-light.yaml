@@ -1,0 +1,13 @@
+title: Two quick settings at once
+source: original
+style: terse
+phone: {base: osaka}
+conversation:
+  - user: volume 20, torch on
+objectives:
+  - {id: volume, check: device, volume: "20"}
+  - {id: light, check: device, light: "true"}
+solution:
+  - - volume: {percent: "20"}
+    - flashlight: {on: "true"}
+    - The volume is at 20% and the torch is on.

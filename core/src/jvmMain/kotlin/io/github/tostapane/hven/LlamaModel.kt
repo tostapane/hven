@@ -25,6 +25,11 @@ class LlamaModel(
         private set
     @Volatile var systemTokens = 0
         private set
+    @Volatile var fromCopy = false // the system prompt came from the saved copy
+        private set
+    @Volatile private var firstReading = false
+    // How much of the system prompt is read, from 0 to 1, the first time a model starts. Null the rest of the time.
+    val progress get() = if (firstReading && systemTokens > 0) LlamaEngine.prefilled(handle).toFloat() / systemTokens else null
     // The model's memory right after the system turn: a new chat restores it.
     private var prefix: ByteBuffer? = null
     private val prefixRecord = mutableMapOf<String, JsonPrimitive>() // where the copy came from, its size and the times
@@ -84,13 +89,17 @@ class LlamaModel(
         record("check_ms", start)
         var restoring = System.nanoTime()
         val hit = prefix != null && restore()
+        fromCopy = hit
         if (!hit) {
             if (prefix != null) cache?.delete()
             prefixRecord["reason"] = JsonPrimitive(if (prefix != null) "refused by the engine" else cache?.miss)
             LlamaEngine.reset(handle)
             val reading = System.nanoTime()
-            systemTokens = LlamaEngine.prefill(handle, systemTurn.toByteArray(), ByteArray(0), ByteArray(0))
-            if (systemTokens < 0) return false
+            firstReading = true
+            val read = LlamaEngine.prefill(handle, systemTurn.toByteArray(), ByteArray(0), ByteArray(0))
+            firstReading = false
+            if (read < 0) return false
+            systemTokens = read
             record("read_ms", reading)
             val writing = System.nanoTime()
             val state = ByteBuffer.allocateDirect(LlamaEngine.stateSize(handle).toInt())
@@ -126,6 +135,9 @@ class LlamaModel(
 
     // Safe from any thread: the answer ends after the current token.
     fun stop() { if (handle != 0L) LlamaEngine.stop(handle) }
+
+    // Safe from any thread: whatever the model is doing ends soon, and it can only be freed after that.
+    fun close() { if (handle != 0L) LlamaEngine.close(handle) }
 
     fun free() {
         val loaded = handle
@@ -166,12 +178,19 @@ class LlamaModel(
         put("seed", ModelConfig.seed)
         put("clock", ModelConfig.clock?.toString() ?: "real")
         put("tools", JsonArray(catalog.map { JsonPrimitive(it.name) }))
+        put("prompt_variant", ModelConfig.prompt.name)
         put("prompt_sha256", sha256(systemTurn))
         put("system_tokens", systemTokens)
         put("load_s", loadSeconds)
         put("warm_up_s", warmUpSeconds)
         put("prefix_cache", ModelConfig.prefixCache)
         put("prefix", JsonObject(prefixRecord.toMap()))
+    }
+
+    // The exact texts behind the hashes, so that a saved run can always be read: the system turn (prompt and tools) and the grammar.
+    fun texts(): JsonObject = buildJsonObject {
+        put("system_turn", systemTurn)
+        put("grammar", resource(config.grammarFile))
     }
 
     // What llama.cpp says it loaded, to compare with the settings. Only after load().

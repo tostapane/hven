@@ -1,5 +1,5 @@
 // Turns the short expressions the model writes ("next friday", "+2w", "7:30pm", "1h30m") into dates, times and
-// durations, so the model never computes one. ModelConfig.TIME_FORMATS explains them to the model and
+// durations, so the model never computes one. PromptVariant.kt explains them to the model and
 // scripts/grammar.py allows only them. Anything else is an IllegalArgumentException with a message for the model.
 package io.github.tostapane.hven
 

@@ -1,0 +1,11 @@
+title: A reminder across the hour that the clocks skip
+source: original
+style: spoken
+phone: {base: london, now: "2027-03-28T00:30:00+00:00"}
+conversation:
+  - user: remind me in um an hour, no wait, an hour and a half to, uh, turn the slow cooker off
+objectives:
+  - {id: cooker, check: reminder, text: slow cooker, at: "2027-03-28T03:00", days: none}
+solution:
+  - - add_reminder: {text: Turn the slow cooker off, in: 1h30m}
+    - I'll remind you at 03:00, because the clocks go forward tonight.

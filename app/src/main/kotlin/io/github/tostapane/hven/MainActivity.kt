@@ -1,5 +1,5 @@
 // The app's only screen. Receives text shared by other apps. Debug builds also take test messages from adb
-// (scripts/phone.py).
+// (evaluation/scripts/phone.py).
 package io.github.tostapane.hven
 
 import android.content.Intent
@@ -10,7 +10,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
+import java.io.File
 import java.time.LocalDateTime
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -34,14 +40,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Debug builds only: scripts/speed_test.py starts the app with a model, a fixed seed and clock, and maybe threads
-        // and prefetching (--es model lfm --ei seed 42 --es clock 2026-12-02T10:00 --ei generation_threads 4).
+        // Debug builds only: evaluation/scripts/speed_test.py starts the app with a model, a fixed seed and clock, and maybe a prompt
+        // and threads (--es model lfm --es prompt B --ei seed 42 --es clock 2026-12-02T10:00 --ei generation_threads 4).
         if (isDebuggable() && !isShare(intent)) {
             Overnight.configure(this, intent)
+            ModelChoices.testStart = TEST_EXTRAS.any(intent::hasExtra)
             val testModel = ModelConfig.MODELS[intent.getStringExtra("model")]
             ModelConfig.current = testModel ?: ModelConfig.current
             ModelConfig.seed = intent.getIntExtra("seed", -1)
             ModelConfig.clock = intent.getStringExtra("clock")?.let(LocalDateTime::parse)
+            ModelConfig.prompt = PromptVariant.entries.find { it.name == intent.getStringExtra("prompt") } ?: ModelConfig.prompt
             ModelConfig.promptThreads = intent.getIntExtra("prompt_threads", ModelConfig.promptThreads)
             ModelConfig.generationThreads = intent.getIntExtra("generation_threads", ModelConfig.generationThreads)
             ModelConfig.prefetchThreads = intent.getIntExtra("prefetch_threads", ModelConfig.prefetchThreads)
@@ -54,12 +62,10 @@ class MainActivity : ComponentActivity() {
             ModelConfig.pin = intent.getBooleanExtra("pin", ModelConfig.pin)
             ModelConfig.repackNonExperts = intent.getBooleanExtra("repack_non_experts", false)
         }
-        // Draw behind the status and navigation bars; Scaffold's padding keeps content clear of them.
+        // Draw behind the status and navigation bars; the screens keep their content clear of them.
         enableEdgeToEdge()
         setContent {
-            MaterialTheme {
-                if (Overnight.enabled) BenchmarkScreen(chat) else ChatScreen(chat)
-            }
+            if (Overnight.enabled) MaterialTheme { BenchmarkScreen(chat) } else ChatScreen(chat)
         }
         // After a rotation, or from the recent apps, the old Intent comes back: don't use it twice.
         val old = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
@@ -80,17 +86,18 @@ class MainActivity : ComponentActivity() {
         chat.receive(sharedText(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()))
     }
 
-    // Debug builds only, for scripts/phone.py:
+    // Debug builds only, for evaluation/scripts/phone.py:
     // adb shell am start -n io.github.tostapane.hven/.MainActivity --es send "find my tax return" --ez new_chat true
     // --es shared "…" attaches made-up shared text. With new_chat, --ez keep_test_data true keeps what earlier test
     // messages saved, and --ez temporary true starts a temporary chat. --ez refuse true says no to every dialog.
+    // Or --es turn FILE, with the whole message as JSON in the app's folder (evaluation/scripts/scenario_run.py).
     private fun sendTestMessage(intent: Intent) {
         if (!isDebuggable()) return
         intent.getStringExtra("bench_snapshot")?.let {
             chat.snapshotWhenFree(it)
             return
         }
-        val text = intent.getStringExtra("send") ?: return
+        val test = intent.getStringExtra("turn")?.let(::readTurn) ?: turn(intent) ?: return
         val request = if (Overnight.enabled) BenchRequest(
             intent.getStringExtra("bench_id"),
             intent.getIntExtra("bench_prompt", 0),
@@ -98,10 +105,22 @@ class MainActivity : ComponentActivity() {
             intent.getBooleanExtra("bench_raw", false),
             intent.getBooleanExtra("bench_overflow", false),
         ) else null
-        chat.sendWhenFree(text, intent.getBooleanExtra("new_chat", false), request, sharedText(null, intent.getStringExtra("shared")),
-            intent.getBooleanExtra("keep_test_data", false), intent.getBooleanExtra("temporary", false),
-            intent.getBooleanExtra("refuse", false))
+        chat.sendWhenFree(test, request)
+    }
+
+    private fun readTurn(name: String) = Json.parseToJsonElement(File(getExternalFilesDir(null), File(name).name).readText()).jsonObject
+
+    private fun turn(intent: Intent): JsonObject? {
+        val text = intent.getStringExtra("send") ?: return null
+        return buildJsonObject {
+            put("message", text)
+            intent.getStringExtra("shared")?.let { put("shared", it) }
+            for (flag in listOf("new_chat", "keep_test_data", "temporary", "refuse")) put(flag, intent.getBooleanExtra(flag, false))
+        }
     }
 
     private fun isDebuggable() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 }
+
+// Any of these means that a script from adb started the app, not the user.
+private val TEST_EXTRAS = listOf("model", "prompt", "seed", "clock", "send", "turn", "overnight", "bench_id", "bench_snapshot")

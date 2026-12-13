@@ -39,12 +39,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -359,13 +356,3 @@ private val ARROW = icon("m9 6 6 6-6 6")
 private val BUBBLE = icon("M20 14a4 4 0 0 1-4 4H9l-5 3V7a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4zM8 8h8M8 12h5")
 private val SLIDERS = icon(KNOBS + circle(9f, 7f, 2.3f) + circle(15f, 17f, 2.3f))
 private val CROSS = icon("M5 5l14 14M19 5L5 19")
-
-// An SVG circle as a path.
-private fun circle(x: Float, y: Float, r: Float) = "M${x - r} ${y}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0z"
-
-// A line icon from SVG paths on a 24 x 24 grid. dot: a filled part.
-private fun icon(lines: String, dot: String? = null) = ImageVector.Builder("icon", 24.dp, 24.dp, 24f, 24f).apply {
-    addPath(addPathNodes(lines), stroke = SolidColor(Color.Black), strokeLineWidth = 1.65f,
-        strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
-    if (dot != null) addPath(addPathNodes(dot), fill = SolidColor(Color.Black))
-}.build()

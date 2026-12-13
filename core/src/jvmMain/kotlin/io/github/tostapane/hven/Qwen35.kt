@@ -3,8 +3,7 @@
 package io.github.tostapane.hven
 
 import io.github.tostapane.hven.ModelConfig.Companion.LAST_CALL
-import io.github.tostapane.hven.ModelConfig.Companion.SYSTEM_PROMPT
-import io.github.tostapane.hven.ModelConfig.Companion.nowLine
+import io.github.tostapane.hven.ModelConfig.Companion.prompt
 import java.time.LocalDateTime
 
 object Qwen35 : ModelConfig {
@@ -33,7 +32,7 @@ object Qwen35 : ModelConfig {
     override fun systemTurn(tools: List<Tool>) =
         "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n" +
             tools.joinToString("\n", transform = ::json) + "\n</tools>\n\n" + TOOL_INSTRUCTIONS + "\n\n" +
-            SYSTEM_PROMPT + "<|im_end|>\n"
+            prompt.system + "<|im_end|>\n"
 
     // One tool in Qwen's wrapper: {"type": "function", "function": {"name": "set_alarm", ...}}
     fun json(tool: Tool) = "{\"type\": \"function\", \"function\": " + promptJson(tool.schema) + "}"
@@ -42,7 +41,7 @@ object Qwen35 : ModelConfig {
     private const val ASSISTANT_START = "<|im_start|>assistant\n<think>\n\n</think>\n\n"
 
     override fun turn(userMessage: String, isFirstTurn: Boolean, now: LocalDateTime) = ModelConfig.Turn(
-        before = (if (isFirstTurn) "" else "<|im_end|>\n") + "<|im_start|>user\n" + nowLine(now) + "\n\n",
+        before = (if (isFirstTurn) "" else "<|im_end|>\n") + "<|im_start|>user\n" + prompt.timeLine(now),
         userText = userMessage,
         after = "<|im_end|>\n$ASSISTANT_START",
     )

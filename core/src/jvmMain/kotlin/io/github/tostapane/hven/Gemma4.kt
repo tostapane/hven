@@ -4,8 +4,7 @@
 package io.github.tostapane.hven
 
 import io.github.tostapane.hven.ModelConfig.Companion.LAST_CALL
-import io.github.tostapane.hven.ModelConfig.Companion.SYSTEM_PROMPT
-import io.github.tostapane.hven.ModelConfig.Companion.nowLine
+import io.github.tostapane.hven.ModelConfig.Companion.prompt
 import java.time.LocalDateTime
 import kotlinx.serialization.json.*
 
@@ -17,12 +16,13 @@ object Gemma4 : ModelConfig {
     override val presencePenalty = 0.0f
     override val grammarFile = "gemma4.gbnf"
     override val toolCallStart = "<|tool_call>"
+    override val reasoning get() = "<|channel>thought" to "<channel|>"
 
     private const val Q = "<|\"|>" // one token: Gemma's quote around strings
 
     // Our prompt, then the tools. The tokenizer adds <bos> in front.
     override fun systemTurn(tools: List<Tool>) =
-        "<|turn>system\n" + SYSTEM_PROMPT + tools.joinToString("") { "<|tool>" + declaration(it) + "<tool|>" } + "<turn|>\n"
+        "<|turn>system\n" + prompt.system + tools.joinToString("") { "<|tool>" + declaration(it) + "<tool|>" } + "<turn|>\n"
 
     // One tool, parameters in alphabetical order, e.g. declaration:set_alarm{description:<|"|>Set an alarm…<|"|>,
     // parameters:{properties:{hour:{description:<|"|>0-23<|"|>,type:<|"|>INTEGER<|"|>},…},required:[…],type:…}}
@@ -46,7 +46,7 @@ object Gemma4 : ModelConfig {
 
     // The model's last answer ended with <turn|>, which stops generating and so isn't in its memory yet.
     override fun turn(userMessage: String, isFirstTurn: Boolean, now: LocalDateTime) = ModelConfig.Turn(
-        before = (if (isFirstTurn) "" else "<turn|>\n") + "<|turn>user\n" + nowLine(now) + "\n\n",
+        before = (if (isFirstTurn) "" else "<turn|>\n") + "<|turn>user\n" + prompt.timeLine(now),
         userText = userMessage,
         after = "<turn|>\n<|turn>model\n",
     )

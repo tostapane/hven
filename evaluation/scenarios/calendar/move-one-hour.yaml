@@ -1,0 +1,12 @@
+title: Move an appointment found by name
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: my rent review call next tuesday needs to be an hour later, can you sort that
+objectives:
+  - {id: moved, check: event, edits: rent review, title: rent review, date: "2027-04-20", start: "12:00", minutes: 45}
+solution:
+  - - find_events: {date: next tuesday}
+    - edit_events: {ids: ["1"], shift: +1h}
+    - Your rent review call is now at 12:00 on Tuesday.

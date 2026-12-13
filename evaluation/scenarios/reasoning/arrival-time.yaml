@@ -1,0 +1,10 @@
+title: Add up a journey
+source: original
+style: terse
+phone: {base: london}
+conversation:
+  - user: train leaves 14:52, takes 1h47, then a 12 min walk. when am i there?
+objectives:
+  - {id: time, check: answer_has, has: ["16:51|4:51|16.51"]}
+solution:
+  - - You're there at 16:51.

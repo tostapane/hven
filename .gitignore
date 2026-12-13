@@ -13,4 +13,5 @@ local.properties
 
 # Phone tests: case lists, plans, results and reports stay local
 bench/
+evaluation/results/
 __pycache__/

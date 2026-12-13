@@ -18,3 +18,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "hven"
 include(":app", ":core", ":simulation", ":evaluation")
+project(":simulation").projectDir = file("evaluation/simulation")
+project(":evaluation").projectDir = file("evaluation/runner")

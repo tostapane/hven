@@ -66,30 +66,43 @@ Everything else gets decided when a milestone needs it.
   - The agent loop only knows `Model` (`Agent.kt`). Behind it, `LlamaModel.kt` loads the model and gets the system prompt ready,
     `ModelRun.kt` runs one message, and `LlamaEngine.kt` lists the C++ functions. Nothing else knows llama.cpp.
 - `inference/`: the C++ (`hven.cpp`). `CMakeLists.txt` builds `libhven.so` with llama.cpp, for Android and for the laptop.
-- `simulation/`: the made-up phone that tests and benchmarks use (`simulatedPhone`). The release app doesn't include it.
-  `Phone.kt` in `core/` lists what a phone offers to the tools. The real one is `AndroidPhone.kt` in `app/`. Each chat gets one of the two
-  when it starts (`startChat` in `ChatScreen.kt`), and the tools (`Tools.kt` in `core/`) can't tell which.
-- `evaluation/`: runs the agent on a laptop CPU with the simulated phone, without a screen. `./gradlew :evaluation:installDist` builds
-  it, then `scripts/laptop_test.py` sends it the cases and checks the answers. It measures quality, never the phone's speed.
-- `scripts/parity_test.py`: runs the same scripted chats (`ScriptedChats.kt` in `simulation/`, no model) on the laptop and on the phone, with
-  the simulated storage and with SQLite, and compares every line. Run it after changing the tools or `Store.kt`.
+- `evaluation/`: everything for measuring models and phones. Design: `../documentation/HVEN-BENCHMARK.md`. Run the scripts from `hven/`.
+  - `simulation/` (module `:simulation`): the made-up phone that tests and benchmarks use (`SimulatedPhone.kt`), from a file in `phones/`. The release app doesn't include it.
+    `Phone.kt` in `core/` lists what a phone offers to the tools. The real one is `AndroidPhone.kt` in `app/`. Each chat gets one of the two
+    when it starts (`startChat` in `ChatViewModel.kt`), and the tools (`Tools.kt` in `core/`) can't tell which.
+  - `runner/` (module `:evaluation`): runs the agent on a laptop CPU with the simulated phone, without a screen.
+    Build it with `./gradlew :evaluation:installDist`.
+  - `scenarios/`, `phones/`, `plans/`, `sources/`: the public scenarios (YAML), the simulated phones they start from (JSON), lists of
+    scenarios to run, and where copied material comes from. Runs go to `results/`, which Git ignores.
+  - `scripts/`, on the laptop. They measure quality, never the phone's speed:
+    - `scenario_run.py`: the benchmark. Runs scenarios on the laptop or, with `--phone`, on the phone, grades them and writes a report.
+      `--check` tries the scenarios themselves without a model: run it after changing a scenario, a tool or a check. It needs PyYAML
+      (`requirements.txt`). `scenarios.py` reads them, `scenario_checks.py` grades, `scenario_report.py` writes, and
+      `test_scenarios.py` tries every check on wrong records.
+    - `laptop_test.py`: sends a case list to the runner and checks the answers.
+    - `prompt_test.py`: compares the system prompts of `PromptVariant.kt` (A, B, C) with the same cases and seed for every model. Cases:
+      `bench/prompts.jsonl`, results: `bench/prompts/`. The app uses A.
+    - `parity_test.py`: runs the same scripted chats (`ScriptedChats.kt`, no model) on the laptop and on the phone, with the simulated storage
+      and with SQLite, and compares every line. Run it after changing the tools or `Store.kt`.
+  - `scripts/`, over adb on the debug app:
+    - `speed_test.py`: 5 fixed cases (`bench/speed.jsonl`), ~7 min: first piece, tokens/s, heat. Spec: `../documentation/specs/speed-test.md`.
+    - `quality_test.py`: 10 cases (`bench/quality.jsonl`), ~10 min: tool calls, math, knowledge, traps.
+    - `bench.py`: the full benchmark: every case list (`bench/cases.jsonl`, `knowledge.jsonl`, `files.jsonl`) over many settings, resumable,
+      one report. Spec: `../documentation/specs/bench.md`.
+    - `fingerprint.py` and `../fingerprint/`: measures the phone's hardware ceilings (cores, memory, storage, kernel speed per format and
+      core mix, heat) with a small program. Spec: `../documentation/specs/fingerprint.md`.
+    - `phone.py`: the shared part: sends a message to Hven, waits for the answer, checks it.
+- `bench/`: today's case lists, plans, results, reports and fingerprints. Local and gitignored, like `evaluation/results/`. Only public
+  development scenarios will go into the repo. The frozen ones never do.
 - `app/`: the Android app.
   - `src/main/kotlin/io/github/tostapane/hven/`: Kotlin sources.
+    The chat is `ChatViewModel.kt` (what happens), `Reply.kt` (a reply in parts) and `ChatScreen.kt` with `Conversation.kt`,
+    `Observatory.kt` and `Sheets.kt` (what you see). Colors and letters: `Theme.kt`. Design: `../documentation/HVEN-UI.md`.
+  - `src/main/res/`: fonts and the two pictures of Uraniborg, which `scripts/drawing.py` makes from the website's drawing.
   - `src/main/AndroidManifest.xml`: app name, screens, permissions.
   - `src/test/`: unit tests that run on the laptop (`./gradlew test` runs these and the ones in `core/`).
-- Phone tests, run over adb on the debug app. The scripts are in the repo; everything in `bench/` (case lists, plans,
-  results, reports, fingerprints) is local and gitignored, so the test cases stay out of the public repo:
-  - `scripts/speed_test.py`: 5 fixed cases (`bench/speed.jsonl`), ~7 min: first piece, tokens/s, heat.
-    Spec: `../documentation/specs/speed-test.md`.
-  - `scripts/quality_test.py`: 10 cases (`bench/quality.jsonl`), ~10 min: tool calls, math, knowledge, traps.
-  - `scripts/bench.py`: the full benchmark: every case list (`bench/cases.jsonl`, `knowledge.jsonl`, `files.jsonl`)
-    over many settings, resumable, one report. Spec: `../documentation/specs/bench.md`.
-  - `scripts/phone.py`: the shared part: sends a message to Hven, waits for the answer, checks it.
 - `scripts/push_model.sh`: copies a model file to the phone in resumable pieces and checks its SHA-256.
 - `scripts/phone_temps.sh`: prints the phone's temperatures once.
-- `scripts/fingerprint.py` and `tools/fingerprint/`: measures the phone's hardware ceilings (cores, memory, storage,
-  kernel speed per format and core mix, heat) with a small program run over adb; results in `bench/fingerprint/`.
-  Spec: `../documentation/specs/fingerprint.md`.
 - `gradle/libs.versions.toml`: every dependency version, in one place.
 - `settings.gradle.kts`, `build.gradle.kts` and one `build.gradle.kts` per module: build config.
 - `gradlew`, `gradle/wrapper/`: pinned Gradle; build with `./gradlew installDebug`.

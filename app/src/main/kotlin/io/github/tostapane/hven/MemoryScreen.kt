@@ -1,67 +1,67 @@
-// The Memory screen: everything Hven remembers, to check, edit and delete without the model.
+// The Memory sheet: everything Hven remembers, to check, edit and delete without the model.
 package io.github.tostapane.hven
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 
-// memories is null until they are read.
+// memories is null until they are read. Deleting asks first (ChatViewModel.forgetMemories).
 @Composable
-fun MemoryDialog(
-    memories: List<Memory>?, error: String, onEdit: (Memory, String, String) -> Unit, onForget: (List<Memory>) -> Unit, onClose: () -> Unit,
+internal fun MemoryPage(
+    memories: List<Memory>?, error: String, onEdit: (Memory, String, String) -> Unit, onForget: (List<Memory>) -> Unit,
 ) {
     var editing by remember { mutableStateOf<Memory?>(null) }
     editing?.let { memory ->
-        EditMemoryDialog(memory, onSave = { key, value -> onEdit(memory, key, value); editing = null }, onClose = { editing = null })
+        EditPage(memory, onSave = { key, value -> onEdit(memory, key, value); editing = null },
+            onForget = { onForget(listOf(memory)); editing = null }, onClose = { editing = null })
+        return
     }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Memory") },
-        text = {
-            Column {
-                Text("What you asked Hven to remember. It stays on this phone, also after New chat.")
-                if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
-                if (memories?.isEmpty() == true) Text("Nothing yet.")
-                LazyColumn {
-                    items(memories.orEmpty(), key = { it.id }) { memory ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(memory.line, Modifier.weight(1f))
-                            TextButton(onClick = { editing = memory }) { Text("Edit") }
-                            TextButton(onClick = { onForget(listOf(memory)) }) { Text("Delete") }
-                        }
-                    }
-                }
+    SheetPage("Memory") {
+        Explanation("What you asked Hven to remember. It stays on this phone, also after a new chat.", Modifier.padding(bottom = 8.dp))
+        if (error.isNotEmpty()) Text(error, Modifier.padding(vertical = 8.dp), MaterialTheme.colorScheme.error)
+        if (memories?.isEmpty() == true) Text("Nothing yet.", Modifier.padding(vertical = 12.dp))
+        for (memory in memories.orEmpty()) {
+            Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { editing = memory }.padding(vertical = 12.dp)) {
+                Explanation(memory.key.replaceFirstChar(Char::uppercase))
+                Text(memory.value)
+                if (memory.kind == "person" && memory.link == null) Explanation("Not linked to a contact")
             }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
-        dismissButton = { TextButton(onClick = { onForget(memories.orEmpty()) }, enabled = !memories.isNullOrEmpty()) { Text("Delete all") } },
-    )
+            Hairline()
+        }
+        if (!memories.isNullOrEmpty()) {
+            QuietButton("Delete all", Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp), destructive = true) { onForget(memories) }
+        }
+    }
 }
 
 // The kind can't change. A person's name is looked up in the contacts again.
 @Composable
-private fun EditMemoryDialog(memory: Memory, onSave: (String, String) -> Unit, onClose: () -> Unit) {
+private fun EditPage(memory: Memory, onSave: (String, String) -> Unit, onForget: () -> Unit, onClose: () -> Unit) {
     var key by remember { mutableStateOf(memory.key) }
     var value by remember { mutableStateOf(memory.value) }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Edit ${memory.kind}") },
-        text = {
-            Column {
-                OutlinedTextField(key, { key = it.take(MAX_KEY) }, label = { Text("Name") })
-                OutlinedTextField(value, { value = it.take(MAX_VALUE) }, label = { Text(if (memory.kind == "person") "Contact" else "Value") })
-            }
-        },
-        confirmButton = { TextButton(onClick = { onSave(key, value) }, enabled = key.isNotBlank() && value.isNotBlank()) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
-    )
+    SheetPage("Edit memory") {
+        OutlinedTextField(key, { key = it.take(MAX_KEY) }, Modifier.fillMaxWidth(), label = { Text("Name") })
+        OutlinedTextField(value, { value = it.take(MAX_VALUE) }, Modifier.fillMaxWidth().padding(top = 8.dp),
+            label = { Text(if (memory.kind == "person") "Contact" else "Value") })
+        Row(Modifier.fillMaxWidth().padding(top = 20.dp), Arrangement.spacedBy(4.dp)) {
+            QuietButton("Delete", destructive = true, onClick = onForget)
+            QuietButton("Cancel", Modifier.weight(1f), onClick = onClose)
+            MainButton("Save", enabled = key.isNotBlank() && value.isNotBlank()) { onSave(key, value) }
+        }
+    }
 }

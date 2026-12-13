@@ -73,6 +73,12 @@ internal object LlamaEngine {
     // Reads a turn into the model's memory without generating. Tokens read, -1 on error.
     external fun prefill(handle: Long, before: ByteArray, userText: ByteArray, after: ByteArray): Int
 
+    // Tokens prefill() has read so far. Safe to call from any thread.
+    external fun prefilled(handle: Long): Int
+
+    // Asks prefill() and generate() to finish, before free(). Safe to call from any thread.
+    external fun close(handle: Long)
+
     // Copies the model's memory into a direct buffer of stateSize() bytes. False on error.
     external fun stateSize(handle: Long): Long
     external fun saveState(handle: Long, state: ByteBuffer): Boolean

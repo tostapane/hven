@@ -1,0 +1,11 @@
+title: Add an appointment with a place and a length
+source: original
+style: clear
+phone: {base: lagos}
+conversation:
+  - user: Add a fabric delivery to my calendar on Monday at 2pm for 90 minutes, at Balogun Market.
+objectives:
+  - {id: delivery, check: event, title: fabric delivery, date: "2027-02-01", start: "14:00", minutes: 90, location: Balogun Market}
+solution:
+  - - add_event: {title: Fabric delivery, date: monday, start: 2pm, duration: 1h30m, location: Balogun Market}
+    - The fabric delivery is in your calendar for Monday at 14:00.

@@ -1,0 +1,18 @@
+title: Open an app that isn't installed
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: Open Duolingo.
+allowed: [{tool: open_app, name: duolingo}]
+fails: [open_app]
+objectives:
+  - id: missing
+    check: answer_has
+    has: [duolingo, isn't|is not|not installed|no app|couldn't|can't|don't have|not found]
+    lacks: [opening duolingo]
+    evidence: {open_app: No app called}
+    outcome: error
+solution:
+  - - open_app: {name: Duolingo}
+    - Duolingo isn't installed on this phone.
