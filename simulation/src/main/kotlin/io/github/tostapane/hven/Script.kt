@@ -1,0 +1,27 @@
+// A scripted model, for the tests and the scripted chats (ScriptedChats.kt).
+package io.github.tostapane.hven
+
+// Writes the replies in order. One character is one token, so the context is simply the text it holds.
+class Script(private vararg val replies: String) : Model {
+    private var next = 0
+    var context = "SYSTEM"
+    var restarts = 0
+    val template = StringBuilder() // the parts where control markers are real
+    override val systemTokens = context.length
+    override fun used() = context.length
+    override fun count(turn: ModelConfig.Turn) = (turn.before + turn.userText + turn.after).length
+    override fun read(turn: ModelConfig.Turn) {
+        template.append(turn.before).append(turn.after)
+        context += turn.before + turn.userText + turn.after
+    }
+    override fun write(turn: ModelConfig.Turn, limit: Int, show: (String) -> Unit): Reply {
+        read(turn)
+        val reply = replies[next++]
+        context += reply.take(limit)
+        return Reply(reply.take(limit), minOf(reply.length, limit), if (reply.length > limit) Ending.TOKEN_LIMIT else Ending.DONE)
+    }
+    override fun restart() {
+        restarts++
+        context = "SYSTEM"
+    }
+}

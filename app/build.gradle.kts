@@ -31,7 +31,7 @@ android {
 
     externalNativeBuild {
         cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
+            path = file("../inference/CMakeLists.txt")
             version = "3.31.6"
         }
     }
@@ -47,7 +47,8 @@ android {
 }
 
 dependencies {
-    implementation(libs.kotlinx.serialization.json)
+    implementation(project(":core"))
+    debugImplementation(project(":simulation"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.activity.compose)

@@ -1,9 +1,9 @@
 // The chat screen, its model-thread conversation, and the existing debug test log.
 package io.github.tostapane.hven
 
+import android.Manifest
 import android.app.Application
 import android.content.pm.ApplicationInfo
-import android.database.SQLException
 import android.net.Uri
 import android.os.Build
 import android.util.Log
@@ -51,7 +51,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.nio.ByteBuffer
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.Locale
@@ -66,29 +65,26 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val modelThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     // Written on the model thread, read every second by the UI thread: @Volatile makes the
     // writes visible to the other thread.
-    @Volatile private var handle = 0L
-    @Volatile private var loadSeconds = 0.0
-    @Volatile private var warmUpSeconds = 0.0
-    // The model's memory right after the system turn, and the text it was made from: New chat restores it.
-    private var prefix: ByteBuffer? = null
-    private val prefixRecord = JSONObject() // for the benchmark: where the copy came from, its size and the times
-    private var systemTokens = 0
     @Volatile private var current: ModelRun? = null // the current or last message
     @Volatile private var stopped = false
     private var testChat = false
     private var scriptedYes: Boolean? = null // what a test answers to every dialog. Null: the user answers
-    private val files = Files(app)
-    private val tools = Tools(app, files)
-    private val catalog = app.assets.open("tools.json").bufferedReader().use { Tool.load(it.readText()) }
-    private val systemTurn by lazy { model.systemTurn(catalog) }
+    private var simulatedChat = false
+    private val files = PhoneFiles(app)
+    private val phone = androidPhone(app, files) // the user's
+    private val memoryScreen = MemoryTools(phone.memories, phone.contacts)
+    // Both only on the model thread. The simulated phone outlives a chat only if the test goes on in a new one.
+    private var simulated: Phone? = null
+    private var tools: Tools? = null // this chat's. Null: the next message starts a chat
+    private val catalog = Tool.load(resource("tools.json"))
     var prompt by mutableStateOf<ToolPrompt?>(null)
         private set
     // Picked before this is created (MainActivity); a model switch means a new app start.
     private val model = ModelConfig.current
-    private val repackNonExperts = ModelConfig.repackNonExperts && model.fileName == Lfm25.Q4_FILE_NAME
     private val limits = model.limits.let { deviceLimits[Build.MODEL]?.invoke(it) ?: it }.let(ModelConfig.overrideLimits)
     private val agent = Agent(model, catalog, limits)
     private val modelFile = File(app.getExternalFilesDir(null), model.fileName)
+    private val llama = LlamaModel(model, modelFile, limits, catalog, app.cacheDir)
     // Debug builds only: every finished test message goes to test-answers.jsonl, the setup to test-setup.json,
     // for scripts/phone.py and scripts/speed_test.py.
     private val testDir = if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
@@ -140,55 +136,26 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch(modelThread) {
-            if (!Cpu.supported()) {
-                status = "This phone's processor isn't supported: Hven needs ARM dot product and FP16."
-                return@launch
-            }
             val overnight = Overnight.enabled
             fun failed(reason: String, load: JSONObject? = null) {
                 status = reason
                 loadFailed = true
                 writeSetup((load ?: setup()).put("overnight", overnight).put("error", reason))
             }
-            limits.invalid()?.let { return@launch failed(it) }
             val beforeLoad = if (overnight) Overnight.snapshot(modelFile) else null
-            val start = System.nanoTime()
-            handle = LlamaEngine.load(
-                modelFile.path,
-                limits.context,
-                Cpu.threads(ModelConfig.promptThreads),
-                Cpu.threads(ModelConfig.generationThreads),
-                if (ModelConfig.pin) Cpu.cores else IntArray(0),
-                model.temperature,
-                model.topK,
-                model.topP,
-                model.presencePenalty,
-                model.repeatPenalty,
-                model.repack,
-                repackNonExperts,
-                ModelConfig.prefetchThreads,
-                ModelConfig.warmMb,
-                ModelConfig.promptChunk,
-                ModelConfig.randomAccess,
-                app.assets.open(model.grammarFile).bufferedReader().use { it.readText() },
-                model.toolCallStart,
-                model.bannedTokens.toTypedArray(),
-                ModelConfig.seed,
-            )
-            loadSeconds = secondsSince(start)
+            val loadError = llama.load()
             val afterLoadReads = if (overnight && Overnight.counters) Overnight.storageBytes() else null
             if (!overnight) files.refresh()
-            if (handle == 0L) {
-                return@launch failed("Can't load the model from ${modelFile.path} with ${limits.context} tokens of context",
+            if (loadError != null) {
+                return@launch failed(loadError,
                     setup().nullable("before_load", beforeLoad).nullable("load_read_bytes", counterDelta(beforeLoad?.storageBytes(), afterLoadReads)))
             }
             status = "Getting ready…"
-            if (!warmUp()) return@launch failed("Couldn't read the system prompt: it may not fit in ${limits.context} tokens.")
-            val loaded = LlamaEngine.configuration(handle)
-            limits.unfit(loaded[0], loaded[8], systemTokens)?.let { return@launch failed(it) }
+            llama.start()?.let { return@launch failed(it) }
+            Log.i("hven", "system prompt ready in %.2f s: %s".format(llama.warmUpSeconds, llama.settings()["prefix"]))
             ready = true
             status = ""
-            val afterWarmup = if (overnight) Overnight.snapshot(modelFile, handle, scan = true).also(::keepRss) else null
+            val afterWarmup = if (overnight) Overnight.snapshot(modelFile, llama).also(::keepRss) else null
             testDir?.let { dir ->
                 val record = setup()
                 if (overnight) {
@@ -232,8 +199,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         if (!ready || generating || text.isBlank()) return
         val test = request != null || debugMessage
-        if (test != testChat && messages.isNotEmpty()) resetChat()
+        val simulate = test || Overnight.enabled
+        if ((test != testChat || simulate != simulatedChat) && messages.isNotEmpty()) resetChat()
         testChat = test
+        simulatedChat = simulate
         val shared = if (test) testText else attachment.also { attachment = null }
         if (shared != null) asksFirst = true
         messages += Message(fromUser = true, text = if (shared == null) text else "$text\n\nShared text: ${shared.start()}")
@@ -244,7 +213,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val temporaryChat = temporary
         val now = ModelConfig.now()
         viewModelScope.launch(modelThread) {
-            scriptedYes = if (test || Overnight.enabled) !refuse else null
+            scriptedYes = if (simulate) !refuse else null
             val overnight = Overnight.enabled || request != null
             val restoreStart = System.nanoTime()
             val restored = !restorePrefix || restoreBenchmarkPrefix(keepTestData)
@@ -253,26 +222,20 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 answer.append(piece)
                 if (!Overnight.enabled || chatOpen) publish() // a hidden chat is updated once a second
             }
-            tools.beginTurn(text, sharedText = shared != null, temporary = temporaryChat, now)
+            val tools = tools ?: startChat(simulate, temporaryChat).also { tools = it }
+            tools.beginTurn(text, sharedText = shared != null, now)
             val readAtStart = if ((!overnight || Overnight.counters) && request?.fixed != true) Overnight.storageBytes() else null
             val start = System.nanoTime()
-            val run = ModelRun(handle, systemTokens, prefix, traced = overnight, stepDone = ::keepSpeeds)
+            val run = llama.run(traced = overnight, stepDone = ::keepSpeeds)
             current = run
             val report: Report
-            val traces = mutableListOf<JSONObject>() // one per call that ran
             if (!restored) {
                 report = Report().apply { stop = "restore_failed" }
             } else if (request?.fixed == true) {
                 report = probe(run, request, now.toLocalDateTime(), ::show)
             } else {
                 val message = if (request?.overflow == true) " apple".repeat(limits.context + 1) else shared?.attachedTo(text) ?: text
-                report = agent.run(run, message, now, { stopped }, ::show) { call ->
-                    val trace = if (overnight) JSONObject().put("dispatch", "skipped").also(traces::add) else null
-                    val toolStart = System.nanoTime()
-                    runTool(call, trace, debugMessage).also {
-                        run.steps.put(JSONObject().put("tool", call.name).put("tool_s", secondsSince(toolStart)))
-                    }
-                }
+                report = agent.run(run, message, now, { stopped }, ::show) { run.tool(it, tools) }
                 if ((report.rebuild?.droppedExchanges ?: 0) > 0 || report.stop == "error") forgotOlder = true
             }
             val seconds = secondsSince(start)
@@ -290,8 +253,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             // Chats the user types are never saved: they can contain personal data.
             testLog?.takeIf { test }?.let { log ->
                 val readBytes = counterDelta(readAtStart, if (readAtStart != null) Overnight.storageBytes() else null)
-                val record = answerRecord(text, run, report, traces, seconds)
-                if (overnight) addOvernightAnswer(record, run, request, restoreMs, readBytes)
+                val record = JSONObject().putAll(run.record(text, report, seconds))
+                if (overnight) addOvernightAnswer(record, request, restoreMs, readBytes)
                 else record.put("rss_mb", memoryMb("VmRSS")).put("swap_mb", memoryMb("VmSwap"))
                     .nullable("storage_read_mb", readBytes?.div(1_048_576.0))
                 log.appendText(record.toString() + "\n")
@@ -311,62 +274,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             else -> {
                 val turn = if (request.raw) ModelConfig.Turn("", passage, "")
                     else model.turn("Continue this passage.\n\n$passage", isFirstTurn = true, now)
-                if (run.write(turn, 0, request, show).result == LlamaEngine.DONE) "answered" else "error"
+                if (run.write(turn, 0, request.probe, show).ending == Ending.DONE) "answered" else "error"
             }
         }
     }
 
-    // What every test message logs: the answer, the tools and how the agent loop went.
-    private fun answerRecord(message: String, run: ModelRun, report: Report, traces: List<JSONObject>, seconds: Double): JSONObject {
-        val ran = traces.iterator()
-        val calls = report.attempts.map {
-            val result = it.result
-            (if (it.ran && ran.hasNext()) ran.next() else JSONObject().put("dispatch", "skipped"))
-                .put("name", it.call.name).put("args", JSONObject(it.call.args.toString())).put("result", result.line)
-                .put("action", it.call.tool.action)
-                .put("outcome", when (result) {
-                    is ToolResult.Success -> "success"
-                    is ToolResult.Error -> if (it.ran) "error" else "repeated"
-                    is ToolResult.Final -> result.stop
-                })
-        }
-        return JSONObject()
-            .put("message", message)
-            .put("outputs", run.outputs)
-            .put("results", JSONArray(report.attempts.map { it.result.line }))
-            .put("tool_calls", JSONArray(calls))
-            .put("seconds", seconds)
-            .put("first_word", run.firstWordSeconds)
-            .put("result", when (report.stop) {
-                "answered", "refused", "opened_app" -> "done"
-                "step_tokens", "message_tokens" -> "token_limit"
-                else -> report.stop
-            })
-            .put("stop_reason", report.stop)
-            .nullable("tools_closed_by", report.closedBy)
-            .put("steps", run.steps)
-            .put("prompt_tokens", run.counts[0])
-            .put("prompt_ms", run.counts[1])
-            .put("answer_tokens", if (Overnight.enabled) run.outputTokens else run.counts[2])
-            .put("answer_ms", run.counts[3])
-            .put("context_used", run.used())
-            .put("context_peak", maxOf(report.contextPeak, run.used()))
-            .put("rebuilds", if (report.rebuild == null) 0 else 1)
-            .nullable("rebuild", report.rebuild?.let {
-                JSONObject().put("kept_tokens", it.keptTokens).put("kept_exchanges", it.keptExchanges)
-                    .put("dropped_exchanges", it.droppedExchanges).put("task_tokens", it.taskTokens).put("ms", it.ms)
-            })
-            .nullable("final_answer", report.answer)
-    }
-
-    private fun addOvernightAnswer(record: JSONObject, run: ModelRun, request: BenchRequest?, restoreMs: Double?, readBytes: Long?) {
+    private fun addOvernightAnswer(record: JSONObject, request: BenchRequest?, restoreMs: Double?, readBytes: Long?) {
         val fixed = request?.takeIf { it.fixed }
-        val probe = fixed?.metrics(handle, record.getString("stop_reason") == "answered")
+        val probe = fixed?.metrics(llama, record.getString("stop_reason") == "answered")
         val read = if (probe == null) readBytes else probeReads(probe)
-        val snapshot = Overnight.snapshot(modelFile, handle, scan = fixed?.outputTokens == 256).also(::keepRss)
+        val snapshot = Overnight.snapshot(modelFile, llama.takeIf { fixed?.outputTokens == 256 }).also(::keepRss)
         record.put("kind", "answer").nullable("bench_id", request?.id)
-            .put("prefix_tokens", systemTokens).nullable("restore_ms", restoreMs)
-            .put("processed_prompt_tokens", run.processedPrompt).put("end_tokens", run.endTokens)
+            .put("prefix_tokens", llama.systemTokens).nullable("restore_ms", restoreMs)
             .put("snapshot", snapshot)
             .nullable("storage_read_bytes", read)
             .nullable("storage_read_mb", read?.div(1_048_576.0))
@@ -405,7 +324,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             while (!ready || generating) delay(200)
             withContext(modelThread) {
                 val record = JSONObject().put("kind", "snapshot").put("bench_id", id)
-                    .put("snapshot", Overnight.snapshot(modelFile, handle, scan = true))
+                    .put("snapshot", Overnight.snapshot(modelFile, llama))
                 testLog?.appendText(record.toString() + "\n")
             }
         }
@@ -413,14 +332,25 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     // A benchmark case reports a failed cache restore and leaves rebuilding the prefix to normal chat.
     private fun restoreBenchmarkPrefix(keepTestData: Boolean): Boolean {
-        agent.forget()
-        tools.forget(keepTestData)
-        return restorePrefix()
+        forgetChat(keepTestData)
+        return llama.restore()
     }
 
-    // Suspend the model loop until Android or the user answers. Stop also releases the wait. A test answers from its script.
+    // The one place that chooses between the user's phone and the simulated one, for the whole chat.
+    private fun startChat(simulate: Boolean, temporaryChat: Boolean): Tools {
+        val phone = if (simulate) simulated ?: testPhone(ModelConfig::now).also { simulated = it } else phone
+        return Tools(phone, temporaryChat, canPick = !simulate, ::ask)
+    }
+
+    private fun forgetChat(keepTestData: Boolean) {
+        agent.forget()
+        tools = null
+        if (!keepTestData) simulated = null
+    }
+
+    // Suspend the model loop until Android or the user answers. Stop counts as a no. A test answers from its script.
     private suspend fun ask(request: ToolResult.Pending): Boolean =
-        scriptedYes ?: withContext(Dispatchers.Main) { if (stopped) false else show(request) }
+        (scriptedYes ?: withContext(Dispatchers.Main) { if (stopped) false else show(request) }) && !stopped
 
     private suspend fun show(request: ToolResult.Pending): Boolean {
         val pending = ToolPrompt(request)
@@ -430,44 +360,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         } finally {
             prompt = null
         }
-    }
-
-    // Runs one call with the dialogs it needs, all part of the same attempt. Any no ends the message.
-    private suspend fun runTool(call: ToolCall, trace: JSONObject?, debugMessage: Boolean): ToolResult.Finished {
-        fun no(line: String) = ToolResult.Final(line, "refused").also { trace?.put("dispatch", "refused") }
-        var approved = false
-        fun dispatch() = tools.run(call, trace, debugMessage, approved)
-        var result = dispatch()
-        if (result is ToolResult.NeedsPermission) {
-            if (ask(result) && !stopped) result = dispatch()
-            if (result is ToolResult.NeedsPermission) return no("Permission denied.")
-        }
-        if (result is ToolResult.NeedsApproval) {
-            if (!ask(result) || stopped) return no("Cancelled.")
-            approved = true // also for the retry after choosing a calendar
-            result = result.execute()
-        }
-        if (result is ToolResult.ChooseCalendar) {
-            if (!ask(result) || stopped) return no("Calendar selection cancelled.")
-            result = dispatch()
-        }
-        if (result is ToolResult.NeedsConfirmation) {
-            if (!ask(result) || stopped) return no("Cancelled.")
-            result = result.execute()
-        }
-        if (result is ToolResult.Sent) {
-            val kept = scriptedYes != null || keptScreen()
-            result = if (kept) ToolResult.Success(result.line) else ToolResult.Final(result.line, "opened_app")
-        }
-        if (result is ToolResult.Success && trace?.has("resolved") == false) trace.put("resolved", result.line)
-        return result as? ToolResult.Finished ?: ToolResult.Error("Access changed. Please retry.")
-    }
-
-    // After a silent request: whether the other app left Hven on screen, or showed something of its own.
-    private suspend fun keptScreen(): Boolean {
-        delay(SETTLE_MS)
-        repeat(10) { if (!MainActivity.onScreen) delay(SETTLE_MS) }
-        return MainActivity.onScreen
     }
 
     // A new share replaces one that is still waiting. Null: the other app sent no text.
@@ -480,9 +372,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun readMemories() = changeMemories(null)
 
-    fun editMemory(old: Memory, key: String, value: String) = changeMemories { tools.editMemory(old, key, value) }
+    fun editMemory(old: Memory, key: String, value: String) = changeMemories {
+        val permission = Manifest.permission.READ_CONTACTS
+        if (old.kind == "person" && !phone.permissions.granted(permission)) ToolResult.NeedsPermission(listOf(permission))
+        else memoryScreen.edit(old, key, value)
+    }
 
-    fun forgetMemories(items: List<Memory>) = changeMemories { tools.forgetMemories(items) }
+    fun forgetMemories(items: List<Memory>) = changeMemories { memoryScreen.forget(items) }
 
     // A change from the Memory screen, with the dialogs the tools use. The model never hears of it.
     private fun changeMemories(change: (() -> ToolResult)?) {
@@ -494,8 +390,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (result is ToolResult.NeedsConfirmation) result = if (show(result)) io(result.execute) else null
             memoryError = (result as? ToolResult.Error)?.line.orEmpty()
             try {
-                memories = io(tools::savedMemories)
-            } catch (e: SQLException) {
+                memories = io(phone.memories::memories)
+            } catch (e: StorageException) {
                 memoryError = "Couldn't use Hven's storage."
             }
         }
@@ -514,63 +410,32 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // What this run is made of, for the benchmark: model, settings, tools, and how long loading took.
     private fun setup() = JSONObject()
         .put("time_ms", System.currentTimeMillis())
-        .put("model", modelFile.name)
-        .put("model_mb", modelFile.length() / 1_048_576)
-        .also { limits.byName().forEach { (name, value) -> it.put(name, value) } }
-        .put("prompt_threads", ModelConfig.promptThreads)
-        .put("generation_threads", ModelConfig.generationThreads)
-        .put("prefetch_threads", ModelConfig.prefetchThreads)
-        .put("warm_mb", ModelConfig.warmMb)
-        .put("prompt_chunk", ModelConfig.promptChunk)
-        .put("random_access", ModelConfig.randomAccess)
-        .put("pin", ModelConfig.pin)
-        .put("banned_tokens", JSONArray(model.bannedTokens))
-        .put("temperature", model.temperature.toDouble())
-        .put("top_k", model.topK)
-        .put("top_p", model.topP.toDouble())
-        .put("presence_penalty", model.presencePenalty.toDouble())
-        .put("repeat_penalty", model.repeatPenalty.toDouble())
-        .put("repack", model.repack)
-        .put("repack_non_experts", repackNonExperts)
-        .put("seed", ModelConfig.seed)
-        .put("clock", ModelConfig.clock?.toString() ?: "real")
-        .put("tools", JSONArray(catalog.map { it.name }))
-        .put("system_tokens", systemTokens)
-        .put("folders", JSONArray(files.folders().map(::folderName)))
-        .put("load_s", loadSeconds)
-        .put("warm_up_s", warmUpSeconds)
-        .put("prefix_cache", ModelConfig.prefixCache)
-        .put("prefix", prefixRecord)
+        .putAll(llama.settings())
         .put("ready", ready)
 
     // Records the settings reported by the loaded engine and the exact fixture the run can see.
     private fun addOvernightSetup(record: JSONObject, before: JSONObject?, afterLoadReads: Long?, after: JSONObject?) {
-        val loaded = LlamaEngine.configuration(handle)
-        val packing = LlamaEngine.repackStats(handle)
-        record.put("overnight", true)
+        record.putAll(llama.loaded()).put("overnight", true)
             .put("bench_counters", Overnight.counters)
             .put("dashboard", Overnight.dashboard)
             .put("dashboard_night", Overnight.night(getApplication()))
-            .put("model_key", ModelConfig.MODELS.entries.first { it.value === model }.key)
-            .put("model_description", LlamaEngine.modelDescription(handle))
             .put("time_zone", ZoneId.systemDefault().id)
             .put("backend", "cpu")
             .put("android_fingerprint", Build.FINGERPRINT)
             .nullable("android_soc", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else null)
-            .put("loaded", JSONObject().put("context", loaded[0])
-                .put("prompt_threads", loaded[1]).put("generation_threads", loaded[2])
-                .put("batch", loaded[3]).put("prompt_chunk", loaded[4])
-                .put("prefetch_threads", loaded[5]).put("warm_mb", loaded[6])
-                .put("random_access_ranges", loaded[7]).put("trained_context", loaded[8]))
-            .put("repacked_weight_bytes", packing[0])
-            .put("expert_weight_bytes", packing[1])
-            .put("mapped_expert_bytes", packing[2])
             .put("passage_ready", benchmarkPassage != null)
-            .put("fixture", files.benchmarkFixture(Overnight.missingFile))
+            .put("fixture", fixture(Overnight.missingFile))
             .nullable("before_load", before)
             .nullable("after_warmup", after)
             .nullable("load_read_bytes", counterDelta(before?.storageBytes(), afterLoadReads))
             .nullable("warmup_read_bytes", counterDelta(afterLoadReads, after?.storageBytes()))
+    }
+
+    // Whether the simulated files suit the benchmark: its missing-file query must really find nothing.
+    private fun fixture(missing: String): JSONObject {
+        val ready = missing.isNotBlank() && rank(missing, testPhone(ModelConfig::now).files.files()) { it.name }.isEmpty()
+        val errors = if (ready) emptyList() else listOf("The missing-file query must return zero matches: $missing")
+        return JSONObject().put("ready", ready).put("missing_filename", missing).put("errors", JSONArray(errors))
     }
 
     // Publish the complete setup record for adb polling.
@@ -581,57 +446,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         check(staging.renameTo(File(dir, "test-setup.json")))
     }
 
-    // Puts the system turn (prompt + tools) in the model's memory at app start, on the model thread: from the saved copy,
-    // or by reading it. Then it's restored too, so every chat starts from exactly the same numbers.
-    private fun warmUp(): Boolean {
-        val start = System.nanoTime()
-        fun ms(since: Long) = secondsSince(since) * 1000
-        LlamaEngine.reset(handle)
-        systemTokens = LlamaEngine.count(handle, systemTurn.toByteArray(), ByteArray(0), ByteArray(0))
-        val packing = if (model.repack) "repacked" else if (repackNonExperts) "partly-repacked" else "plain"
-        val cache = if (!ModelConfig.prefixCache) null else PrefixCache(getApplication<Application>().cacheDir, "${model.fileName}.$packing", mapOf(
-            "model" to "${modelFile.length()} bytes, ${modelFile.lastModified()}",
-            "prompt" to sha256(systemTurn),
-            "engine" to LlamaEngine.stateFormat(),
-        ))
-        prefix = cache?.load()
-        prefixRecord.put("check_ms", ms(start))
-        var restoring = System.nanoTime()
-        val hit = prefix != null && restorePrefix()
-        if (!hit) {
-            if (prefix != null) cache?.delete()
-            prefixRecord.nullable("reason", if (prefix != null) "refused by the engine" else cache?.miss)
-            LlamaEngine.reset(handle)
-            val reading = System.nanoTime()
-            systemTokens = LlamaEngine.prefill(handle, systemTurn.toByteArray(), ByteArray(0), ByteArray(0))
-            if (systemTokens < 0) return false
-            prefixRecord.put("read_ms", ms(reading))
-            val writing = System.nanoTime()
-            val state = ByteBuffer.allocateDirect(LlamaEngine.stateSize(handle).toInt())
-            if (!LlamaEngine.saveState(handle, state)) return false
-            val saved = cache?.save(state)
-            if (cache != null) prefixRecord.put("write_ms", ms(writing)).put("saved", saved != null)
-            prefix = saved ?: state // can't be written: it stays in RAM
-            restoring = System.nanoTime()
-            if (!restorePrefix()) return false
-        }
-        prefixRecord.put("result", if (cache == null) "bypass" else if (hit) "hit" else "miss")
-            .put("restore_ms", ms(restoring)).put("bytes", prefix?.capacity()).put("engine", LlamaEngine.stateFormat())
-        warmUpSeconds = secondsSince(start)
-        Log.i("hven", "system prompt ready in %.2f s: %s".format(warmUpSeconds, prefixRecord))
-        return true
-    }
-
-    private fun restorePrefix() = restorePrefix(handle, prefix, systemTokens)
-
     // The numbers of the current (or last) answer. Safe to call from any thread.
     private fun statsLine(): String {
         val ram = "RAM ${memoryMb("VmRSS")} MB · swap ${memoryMb("VmSwap")} MB"
         if (!ready) return ram
-        val (promptTokens, promptMs, generatedTokens, generateMs) = LlamaEngine.stats(handle)
+        val (promptTokens, promptMs, generatedTokens, generateMs) = llama.stats()
         return "load %.1f s · warm-up %.1f s · first word %.1f s\nprompt %.0f tok, %.0f tok/s · answer %.0f tok, %.1f tok/s · %s".format(
-            loadSeconds,
-            warmUpSeconds,
+            llama.loadSeconds,
+            llama.warmUpSeconds,
             current?.firstWordSeconds ?: 0.0,
             promptTokens, perSecond(promptTokens, promptMs),
             generatedTokens, perSecond(generatedTokens, generateMs),
@@ -653,7 +475,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val run = current
         val progress = Overnight.progress
         val writing = run?.phase == ModelRun.Phase.WRITING
-        val (readTokens, readMs, writtenTokens, writeMs) = if (writing) LlamaEngine.stats(handle) else DoubleArray(4)
+        val (readTokens, readMs, writtenTokens, writeMs) = if (writing) llama.stats() else DoubleArray(4)
         val (name, quantization) = modelName(model.fileName)
         val firstToken = run?.firstWordSeconds?.takeIf { it > 0 }
         return DashboardState(
@@ -677,8 +499,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             generating = writeSpeeds.adding(writtenTokens, writeMs),
             caseLabel = progress?.takeIf { it.case > 0 }?.run { "Case $case  /  $name" } ?: "No case yet",
             caseTitle = messages.lastOrNull { it.fromUser }?.text?.lineSequence()?.first() ?: "Getting the model ready",
-            contextUsed = run?.run { contextUsed + (readTokens + writtenTokens).toInt() } ?: systemTokens,
-            systemTokens = systemTokens,
+            contextUsed = run?.run { contextUsed + (readTokens + writtenTokens).toInt() } ?: llama.systemTokens,
+            systemTokens = llama.systemTokens,
             contextSize = limits.context,
             sampling = "Temp ${model.temperature}  ·  Top P ${model.topP}  ·  Top K ${model.topK}",
             seed = "Seed ${ModelConfig.seed}",
@@ -719,7 +541,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun stop() {
         stopped = true
         prompt?.answer?.complete(false)
-        if (ready) LlamaEngine.stop(handle)
+        llama.stop()
     }
 
     // The user's New chat also discards shared text that was never sent.
@@ -744,9 +566,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         temporary = temporaryChat
         status = ""
         viewModelScope.launch(modelThread) {
-            if (!restorePrefix() && !warmUp()) status = "Couldn't read the system prompt."
-            agent.forget()
-            tools.forget(keepTestData)
+            if (!llama.newChat()) status = "Couldn't read the system prompt."
+            forgetChat(keepTestData)
         }
     }
 
@@ -755,13 +576,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         stop()
         files.close()
         CoroutineScope(modelThread).launch {
-            if (handle != 0L) LlamaEngine.free(handle)
+            llama.free()
             modelThread.close()
         }
     }
 }
-
-private const val SETTLE_MS = 500L // Android hides Hven well within this when another app opens
 
 private fun perSecond(count: Double, ms: Double) = if (ms > 0) count / ms * 1000 else 0.0
 

@@ -4,6 +4,7 @@ package io.github.tostapane.hven
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import kotlinx.serialization.json.JsonObject
 import org.json.JSONObject
 import java.io.File
 
@@ -19,6 +20,7 @@ internal class BenchRequest(
     val overflow: Boolean,
 ) {
     val fixed = promptTokens != 0 || outputTokens != 0 || raw
+    val probe get() = Probe(promptTokens, outputTokens, Overnight.counters)
 }
 
 internal object Overnight {
@@ -59,15 +61,14 @@ internal object Overnight {
     // Raw bytes read from storage by this process, with null for inaccessible counters.
     fun storageBytes(): Long? = procValues("/proc/self/io", setOf("read_bytes"))["read_bytes"]
 
-    // Takes a snapshot outside inference with an optional full-file residency scan.
-    fun snapshot(file: File, handle: Long = 0, scan: Boolean = false): JSONObject {
+    // Takes a snapshot outside inference. scanned: also measure how much of this model's file is in RAM.
+    fun snapshot(file: File, scanned: LlamaModel? = null): JSONObject {
         val stamp = SystemClock.elapsedRealtimeNanos()
         val status = if (counters) procValues("/proc/self/status", MEMORY_FIELDS) else emptyMap()
         val device = if (counters) procValues("/proc/meminfo", setOf("MemAvailable")) else emptyMap()
         val storage = if (counters) storageBytes() else null
         val fileSize = file.length()
-        val resident = if (counters && scan && handle != 0L)
-            LlamaEngine.residentBytes(handle, file.path).takeIf { it in 0..fileSize } else null
+        val resident = if (counters) scanned?.residentBytes() else null
         return JSONObject()
             .put("elapsed_ns", stamp)
             .nullable("rss_bytes", status["VmRSS"]?.times(1024))
@@ -95,6 +96,12 @@ internal object Overnight {
     private val MEMORY_FIELDS = setOf("VmRSS", "RssAnon", "RssFile", "VmHWM", "VmSwap")
 }
 
+// Adds a record made by core, which has no org.json.
+internal fun JSONObject.putAll(record: JsonObject) = apply {
+    val fields = JSONObject(record.toString())
+    fields.keys().forEach { put(it, fields.get(it)) }
+}
+
 // Keep unavailable values in the wire record as JSON nulls.
 internal fun JSONObject.nullable(key: String, value: Any?) = put(key, value ?: JSONObject.NULL)
 
@@ -106,11 +113,11 @@ internal fun counterDelta(before: Long?, after: Long?) =
 internal fun JSONObject.storageBytes() = optLong("storage_read_bytes", -1).takeIf { it >= 0 }
 
 // The fixed-probe record pairs native timing with requested and processed token lengths.
-internal fun BenchRequest.metrics(handle: Long, measured: Boolean): JSONObject {
-    val stats = if (measured) LlamaEngine.stats(handle) else DoubleArray(4)
-    val trace = if (measured) LlamaEngine.tokenTrace(handle) else longArrayOf(0, 0, 0, -1, -1, -1, -1)
+internal fun BenchRequest.metrics(llama: LlamaModel, measured: Boolean): JSONObject {
+    val stats = if (measured) llama.stats() else DoubleArray(4)
+    val trace = if (measured) llama.tokenTrace() else longArrayOf(0, 0, 0, -1, -1, -1, -1)
     val checks = JSONObject()
-    if (measured) LlamaEngine.checkpoints(handle).forEachIndexed { index, ms ->
+    if (measured) llama.checkpoints().forEachIndexed { index, ms ->
         if (ms > 0) checks.put(CHECKPOINTS[index].toString(), ms)
     }
     return JSONObject()

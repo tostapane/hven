@@ -1,0 +1,148 @@
+// The file tools: find_files searches the folders the user shared by file name, read_file reads the start of a found
+// text file, open_file and share_file hand a found file to another app. Also how names are ranked.
+package io.github.tostapane.hven
+
+import kotlin.math.abs
+
+private const val MAX_RESULTS = 5
+private val TEXT_EXTENSIONS = setOf("txt", "md")
+
+// One per chat.
+class FileTools(private val source: FileSource) {
+    // Every file find() has shown in this chat; read_file id N is found[N - 1].
+    private val found = mutableListOf<PhoneFile>()
+
+    // The best matches, one per line, e.g. "3: march-invoice.txt (Documents/Invoices/)".
+    // A name that matches only with typos ends in ", close match".
+    fun find(query: String): ToolResult.Finished {
+        if (query.isBlank()) return ToolResult.Error("No file name to search for.")
+        if (!source.shared()) return ToolResult.Error("No folders are shared with Hven yet: the user can add one with the Folders button.")
+        fun ranked(files: List<PhoneFile>) = rank(query, files) { it.name }
+        val ranked = try {
+            ranked(source.files()).ifEmpty { source.newer()?.let(::ranked).orEmpty() }
+        } catch (e: Exception) {
+            return ToolResult.Error("Couldn't list the shared folders.")
+        }
+        if (ranked.isEmpty()) return ToolResult.Success("No file name matches \"$query\".")
+        val lines = ranked.take(MAX_RESULTS).map { match ->
+            found += match.item
+            "${found.size}: ${match.item.name.original} (${match.item.folder})" + if (match.close) ", close match" else ""
+        }
+        val more = ranked.size - MAX_RESULTS
+        return ToolResult.Success(lines.joinToString("\n") + if (more > 0) "\n$more more not shown." else "")
+    }
+
+    fun open(id: String): AppAction {
+        val file = file(id)
+        val name = file.name.original
+        val type = requireNotNull(source.type(file)) { "Couldn't find $name: it may have been moved or deleted." }
+        return AppAction(AppRequest.OpenFile(file, type), "Opening $name.", details = "$name (${file.folder})")
+    }
+
+    // Any file can be shared, whatever its type.
+    fun share(id: String): AppAction {
+        val file = file(id)
+        val name = file.name.original
+        require(source.canOpen(file)) { "Couldn't open $name: it may have been moved or deleted, or its folder is no longer shared with Hven." }
+        return AppAction(AppRequest.ShareFile(file), "Opened the share menu for $name. $SHARED", details = "$name (${file.folder})")
+    }
+
+    private fun file(id: String) =
+        requireNotNull(id.toIntOrNull()?.let { found.getOrNull(it - 1) }) { "No file with id $id: search with find_files first." }
+
+    // The start of a found .txt or .md file, at most READ_LIMIT characters.
+    fun read(id: String): ToolResult.Finished {
+        val file = id.toIntOrNull()?.let { found.getOrNull(it - 1) }
+            ?: return ToolResult.Error("No file with id $id: search with find_files first.")
+        val name = file.name.original
+        if (name.substringAfterLast('.', "").lowercase() !in TEXT_EXTENSIONS) {
+            return ToolResult.Error("$name isn't a text file: only .txt and .md can be read. open_file can show it to the user.")
+        }
+        val text = source.read(file, READ_LIMIT + 1) ?: return ToolResult.Error("Couldn't read $name.")
+        return ToolResult.Success(when {
+            text.isBlank() -> "$name is empty."
+            text.length > READ_LIMIT -> text.take(READ_LIMIT) + "\n(first $READ_LIMIT characters; the file goes on)"
+            else -> text
+        })
+    }
+}
+
+// A ranked item; close = its name matches the query only with typos.
+class Match<T>(val item: T, val close: Boolean)
+
+// A file name, normalized once when the folders are walked, so a search only compares.
+class FileName(val original: String) {
+    val normal = normalize(original)
+    val stem = normalize(original.substringBeforeLast('.'))
+    val words = normal.split(" ")
+}
+
+// Items whose name matches the query, best first:
+// 1. the name without its extension is the query;
+// 2. the longest run of query words in the name, as typed;
+// 3. the most query words found, as typed or with a typo; then the fewest typos;
+// 4. the shorter name, which the match covers more of.
+fun <T> rank(query: String, items: List<T>, nameOf: (T) -> FileName): List<Match<T>> {
+    class Scored(val item: T, val exact: Boolean, val run: Int, val words: Int, val edits: Int, val length: Int)
+    val q = normalize(query)
+    val queryWords = q.split(" ").filter { it.isNotEmpty() }
+    return items.mapNotNull { item ->
+        val fileName = nameOf(item)
+        val name = fileName.normal
+        val nameWords = fileName.words
+        val run = longestRun(queryWords, name, nameWords)
+        var words = 0
+        var edits = 0
+        for (word in queryWords) {
+            if (word in nameWords || (word.length >= 3 && word in name)) {
+                words++
+            } else {
+                edits += typo(word, nameWords) ?: continue
+                words++
+            }
+        }
+        if (run == 0 && edits == 0) return@mapNotNull null
+        Scored(item, q == fileName.stem || q == name, run, words, edits, name.length)
+    }.sortedWith(compareBy({ !it.exact }, { -it.run }, { -it.words }, { it.edits }, { it.length }))
+        .map { Match(it.item, close = it.run == 0) }
+}
+
+// Characters in the longest run of consecutive query words found in the name:
+// 13 for "march invoice" in "2026 march invoice final pdf", 7 if only "invoice" is there.
+// A run under 3 letters counts only as a whole name word ("cv" in "lucia cv pdf", not "a" in "data").
+private fun longestRun(words: List<String>, name: String, nameWords: List<String>): Int {
+    var best = 0
+    for (i in words.indices) for (j in i until words.size) {
+        val phrase = words.subList(i, j + 1).joinToString(" ")
+        if (phrase.length > best && phrase in name && (phrase.length >= 3 || phrase in nameWords)) best = phrase.length
+    }
+    return best
+}
+
+// Edits from word to the closest name word, or null if none is close enough: 1 edit for words of
+// 3-5 letters, 2 for longer ones. Never for words with digits: 2025 and 2026 are different years.
+private fun typo(word: String, nameWords: List<String>): Int? {
+    val allowed = when {
+        word.length < 3 || word.any { it.isDigit() } -> return null
+        word.length <= 5 -> 1
+        else -> 2
+    }
+    return nameWords.filter { abs(it.length - word.length) <= allowed }
+        .map { edits(word, it) }
+        .filter { it <= allowed }
+        .minOrNull()
+}
+
+// Damerau-Levenshtein distance: letters added, removed or changed, or two neighbours swapped.
+// "invocie" → "invoice" is 1, "invoce" → "invoice" is 1, "tax" → "fax" is 1.
+fun edits(a: String, b: String): Int {
+    val d = Array(a.length + 1) { i -> IntArray(b.length + 1) { j -> if (i == 0) j else if (j == 0) i else 0 } }
+    for (i in 1..a.length) for (j in 1..b.length) {
+        val change = if (a[i - 1] == b[j - 1]) 0 else 1
+        d[i][j] = minOf(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + change)
+        if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+            d[i][j] = minOf(d[i][j], d[i - 2][j - 2] + 1)
+        }
+    }
+    return d[a.length][b.length]
+}

@@ -17,4 +17,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "hven"
-include(":app")
+include(":app", ":core", ":simulation", ":evaluation")

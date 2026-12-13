@@ -12,8 +12,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import java.time.LocalDateTime
-import java.time.ZoneId
 import java.time.ZonedDateTime
 
 object Reminders {
@@ -34,7 +32,7 @@ object Reminders {
     // One clock reading splits due from upcoming, so none falls in between. Due ones stay saved until they can be
     // shown. Then a repeating one moves to its next time: if it was missed several times, it still rings once.
     @Synchronized
-    fun refresh(context: Context, store: Store) {
+    fun refresh(context: Context, store: Storage) {
         val now = ZonedDateTime.now()
         val due = store.all("reminder").filter { it.isDue(now) }
         if (due.isNotEmpty() && canShow(context)) {
@@ -68,15 +66,11 @@ object Reminders {
     }
 }
 
-// A local time that a clock change skips rings an hour later, on that day only.
-internal fun ringTime(at: LocalDateTime, zone: ZoneId) = at.atZone(zone).toInstant().toEpochMilli()
-
-internal fun Saved.ringTime(zone: ZoneId) = moment?.toEpochMilli() ?: ringTime(at!!, zone)
-
-// These compare real moments. Local times alone are wrong around a clock change.
-internal fun Saved.isDue(now: ZonedDateTime) = ringTime(now.zone) <= now.toInstant().toEpochMilli()
-
-internal fun LocalDateTime.ringsAfter(now: ZonedDateTime) = ringTime(this, now.zone) > now.toInstant().toEpochMilli()
+class PhoneAlarms(private val context: Context, private val store: Storage) : ReminderAlarms {
+    override fun canShow() = Reminders.canShow(context)
+    override fun canBeExact() = Reminders.canBeExact(context)
+    override fun refresh() = Reminders.refresh(context, store)
+}
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = Store(context).use { Reminders.refresh(context, it) }

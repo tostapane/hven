@@ -55,12 +55,28 @@ Everything else gets decided when a milestone needs it.
 
 ## Structure
 
-- `app/`: the Android app (one Gradle module).
+- `core/`: the assistant's logic, shared by the Android app and the laptop (Kotlin Multiplatform). Design:
+  `../documentation/HVEN-ARCHITECTURE.md`.
+  - `src/commonMain/kotlin/`: portable code, no Java or Android. `src/jvmMain/kotlin/`: shared code that needs Java.
+  - `src/commonMain/resources/`: `tools.json`, which Hven owns, and one tool-call grammar per model family (`*.gbnf`), read at
+    model load. Run `python3 scripts/grammar.py` to regenerate all three grammars and `python3 scripts/grammar.py --check` to
+    verify them. Train Tycho will follow Hven after phone evaluation.
+  - `./gradlew -Pportability :core:compileCommonMainKotlinMetadata :core:linuxX64Test` proves that `commonMain` doesn't need Java. Run it
+    after changing `commonMain`. Ordinary builds skip it, because the first run downloads a 1.8 GB compiler.
+  - The agent loop only knows `Model` (`Agent.kt`). Behind it, `LlamaModel.kt` loads the model and gets the system prompt ready,
+    `ModelRun.kt` runs one message, and `LlamaEngine.kt` lists the C++ functions. Nothing else knows llama.cpp.
+- `inference/`: the C++ (`hven.cpp`). `CMakeLists.txt` builds `libhven.so` with llama.cpp, for Android and for the laptop.
+- `simulation/`: the made-up phone that tests and benchmarks use (`simulatedPhone`). The release app doesn't include it.
+  `Phone.kt` in `core/` lists what a phone offers to the tools. The real one is `AndroidPhone.kt` in `app/`. Each chat gets one of the two
+  when it starts (`startChat` in `ChatScreen.kt`), and the tools (`Tools.kt` in `core/`) can't tell which.
+- `evaluation/`: runs the agent on a laptop CPU with the simulated phone, without a screen. `./gradlew :evaluation:installDist` builds
+  it, then `scripts/laptop_test.py` sends it the cases and checks the answers. It measures quality, never the phone's speed.
+- `scripts/parity_test.py`: runs the same scripted chats (`ScriptedChats.kt` in `simulation/`, no model) on the laptop and on the phone, with
+  the simulated storage and with SQLite, and compares every line. Run it after changing the tools or `Store.kt`.
+- `app/`: the Android app.
   - `src/main/kotlin/io/github/tostapane/hven/`: Kotlin sources.
-  - `src/main/cpp/`: native code (`CMakeLists.txt` builds `libhven.so`).
   - `src/main/AndroidManifest.xml`: app name, screens, permissions.
-  - `src/main/assets/*.gbnf`: one tool-call grammar per model family, read at model load. Hven owns `app/src/main/assets/tools.json`. Run `python3 scripts/grammar.py` to regenerate all three grammars and `python3 scripts/grammar.py --check` to verify them. Train Tycho will follow Hven after phone evaluation.
-  - `src/test/`: unit tests that run on the laptop (`./gradlew test`).
+  - `src/test/`: unit tests that run on the laptop (`./gradlew test` runs these and the ones in `core/`).
 - Phone tests, run over adb on the debug app. The scripts are in the repo; everything in `bench/` (case lists, plans,
   results, reports, fingerprints) is local and gitignored, so the test cases stay out of the public repo:
   - `scripts/speed_test.py`: 5 fixed cases (`bench/speed.jsonl`), ~7 min: first piece, tokens/s, heat.
@@ -75,7 +91,7 @@ Everything else gets decided when a milestone needs it.
   kernel speed per format and core mix, heat) with a small program run over adb; results in `bench/fingerprint/`.
   Spec: `../documentation/specs/fingerprint.md`.
 - `gradle/libs.versions.toml`: every dependency version, in one place.
-- `settings.gradle.kts`, `build.gradle.kts`, `app/build.gradle.kts`: build config.
+- `settings.gradle.kts`, `build.gradle.kts` and one `build.gradle.kts` per module: build config.
 - `gradlew`, `gradle/wrapper/`: pinned Gradle; build with `./gradlew installDebug`.
 - `AGENTS.md`: rules, structure and goals. Stable; no progress tracking here.
 - `CLAUDE.md`: points to this file.

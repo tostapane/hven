@@ -76,7 +76,7 @@ dir=/sdcard/Android/data/io.github.tostapane.hven/files
 ```
 
 The debug build also supports Qwen3.5-2B, Gemma 4 E2B and other LFM configurations.
-[ModelConfig.kt](app/src/main/kotlin/io/github/tostapane/hven/ModelConfig.kt) lists the model keys.
+[ModelConfig.kt](core/src/jvmMain/kotlin/io/github/tostapane/hven/ModelConfig.kt) lists the model keys.
 The release model is still open.
 
 **Debug privacy.** The debug build saves test messages sent through adb, their replies and tool results in

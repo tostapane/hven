@@ -1,0 +1,186 @@
+// The loaded model as the agent loop uses it (Agent.kt), for one user message, with the numbers that the screen, the
+// log and the benchmarks show: time, tokens and speed of every step, and how every tool call went.
+package io.github.tostapane.hven
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+// A speed test: the prompt is cut to promptTokens and exactly outputTokens are written. counters: measure CPU and storage too.
+class Probe(val promptTokens: Int, val outputTokens: Int, val counters: Boolean)
+
+// Made by LlamaModel.run. restore: puts back the system prompt. traced: count exact tokens for the benchmark.
+// stepDone: gets the engine's stats after every step.
+class ModelRun internal constructor(
+    private val handle: Long, override val systemTokens: Int, private val restore: () -> Boolean, private val traced: Boolean,
+    private val stepDone: (DoubleArray) -> Unit,
+) : Model {
+    private val start = System.nanoTime()
+    var firstWordSeconds = 0.0 // what the user waits for, 0 until something is written
+        private set
+    var processedPrompt = 0L
+        private set
+    var endTokens = 0L
+        private set
+    private var outputTokens = 0L
+    private val outputs = mutableListOf<JsonPrimitive>()
+    private val steps = mutableListOf<JsonObject>() // the model's, with [tokens, ms] every 50 tokens, and the tools'
+    private val counts = DoubleArray(4) // prompt tokens, prompt ms, answer tokens, answer ms, over every step
+    private val traces = mutableListOf<Trace>() // one per call that ran
+    // For the dashboard, which may not ask the engine while it works: what the model is doing, and the tokens in its
+    // memory before the step in progress, or after the last one.
+    enum class Phase { IDLE, READING, WRITING }
+    @Volatile var phase = Phase.IDLE
+        private set
+    @Volatile var contextUsed = used()
+        private set
+
+    override fun used() = LlamaEngine.used(handle)
+
+    override fun count(turn: ModelConfig.Turn) =
+        LlamaEngine.count(handle, turn.before.toByteArray(), turn.userText.toByteArray(), turn.after.toByteArray()).checked("count")
+
+    override fun read(turn: ModelConfig.Turn) {
+        val begin = System.nanoTime()
+        phase = Phase.READING
+        val tokens = LlamaEngine.prefill(handle, turn.before.toByteArray(), turn.userText.toByteArray(), turn.after.toByteArray()).checked("read")
+        counts[0] += tokens.toDouble()
+        counts[1] += secondsSince(begin) * 1000
+        processedPrompt += tokens
+        settle()
+    }
+
+    override fun restart() {
+        if (!restore()) throw EngineError("restore")
+        settle()
+    }
+
+    private fun settle() {
+        phase = Phase.IDLE
+        contextUsed = used()
+    }
+
+    override fun write(turn: ModelConfig.Turn, limit: Int, show: (String) -> Unit) = write(turn, limit, null, show)
+
+    // A probe ignores the limit.
+    fun write(turn: ModelConfig.Turn, limit: Int, probe: Probe?, show: (String) -> Unit): Reply {
+        val answer = StringBuilder()
+        val curve = mutableListOf<JsonArray>()
+        val stepStart = System.nanoTime()
+        contextUsed = used()
+        phase = Phase.WRITING
+        val result = LlamaEngine.generate(
+            handle, turn.before.toByteArray(), turn.userText.toByteArray(), turn.after.toByteArray(),
+            probe?.promptTokens ?: 0, probe?.outputTokens ?: 0, limit, probe?.counters ?: false,
+        ) { bytes ->
+            if (firstWordSeconds == 0.0) firstWordSeconds = secondsSince(start)
+            val piece = bytes.decodeToString()
+            answer.append(piece)
+            show(piece)
+            if (!traced) {
+                val (_, _, tokens, ms) = LlamaEngine.stats(handle)
+                if (tokens >= 50.0 * (curve.size + 1)) curve += JsonArray(listOf(JsonPrimitive(tokens.toInt()), JsonPrimitive(ms.toInt())))
+            }
+        }
+        settle()
+        val (prompt, output, end) = LlamaEngine.tokenTrace(handle)
+        processedPrompt += prompt
+        outputTokens += output
+        endTokens += end
+        steps += buildJsonObject {
+            put("model_s", secondsSince(stepStart))
+            put("curve", JsonArray(curve))
+            if (traced) {
+                put("processed_prompt_tokens", prompt)
+                put("output_tokens", output)
+                put("end_tokens", end)
+                put("context_used", contextUsed)
+            }
+        }
+        val stats = LlamaEngine.stats(handle)
+        stats.forEachIndexed { i, value -> counts[i] += value }
+        stepDone(stats)
+        outputs += JsonPrimitive(answer.toString())
+        return Reply(answer.toString(), output.toInt(), when (result) {
+            LlamaEngine.DONE -> Ending.DONE
+            LlamaEngine.TOKEN_LIMIT -> Ending.TOKEN_LIMIT
+            LlamaEngine.CONTEXT_FULL -> Ending.CONTEXT_FULL
+            else -> Ending.ERROR
+        })
+    }
+
+    // Runs one call and keeps what happened and how long it took.
+    suspend fun tool(call: ToolCall, tools: Tools): ToolResult.Finished {
+        val trace = Trace().also { traces += it }
+        val begin = System.nanoTime()
+        return tools.run(call, trace).also {
+            steps += buildJsonObject {
+                put("tool", call.name)
+                put("tool_s", secondsSince(begin))
+            }
+        }
+    }
+
+    // What a test message logs, for the Python graders: the answer, the tools and how the agent loop went. It holds the
+    // whole conversation turn, so never write it for a chat with the user's own data.
+    fun record(message: String, report: Report, seconds: Double): JsonObject = buildJsonObject {
+        val ran = traces.iterator()
+        put("message", message)
+        put("outputs", JsonArray(outputs))
+        put("results", JsonArray(report.attempts.map { JsonPrimitive(it.result.line) }))
+        put("tool_calls", buildJsonArray {
+            for (attempt in report.attempts) add(attempt.record(if (attempt.ran && ran.hasNext()) ran.next() else Trace()))
+        })
+        put("seconds", seconds)
+        put("first_word", firstWordSeconds)
+        put("result", when (report.stop) {
+            "answered", "refused", "opened_app" -> "done"
+            "step_tokens", "message_tokens" -> "token_limit"
+            else -> report.stop
+        })
+        put("stop_reason", report.stop)
+        put("tools_closed_by", report.closedBy)
+        put("steps", JsonArray(steps))
+        put("prompt_tokens", counts[0].toLong())
+        put("prompt_ms", counts[1])
+        put("answer_tokens", if (traced) outputTokens else counts[2].toLong())
+        put("answer_ms", counts[3])
+        put("context_used", used())
+        put("context_peak", maxOf(report.contextPeak, used()))
+        put("rebuilds", if (report.rebuild == null) 0 else 1)
+        put("rebuild", report.rebuild?.let {
+            buildJsonObject {
+                put("kept_tokens", it.keptTokens)
+                put("kept_exchanges", it.keptExchanges)
+                put("dropped_exchanges", it.droppedExchanges)
+                put("task_tokens", it.taskTokens)
+                put("ms", it.ms)
+            }
+        } ?: JsonNull)
+        put("final_answer", report.answer)
+        put("processed_prompt_tokens", processedPrompt)
+        put("end_tokens", endTokens)
+    }
+
+    private fun Int.checked(what: String) = also { if (it < 0) throw EngineError(what) }
+}
+
+// One call in the record. Without the fields that don't apply.
+fun Attempt.record(trace: Trace) = buildJsonObject {
+    put("dispatch", trace.dispatch)
+    trace.resolved?.let { put("resolved", it) }
+    trace.event?.let { put("event", it) }
+    put("name", call.name)
+    put("args", call.args)
+    put("result", result.line)
+    put("action", call.tool.action)
+    put("outcome", when (result) {
+        is ToolResult.Success -> "success"
+        is ToolResult.Error -> if (ran) "error" else "repeated"
+        is ToolResult.Final -> result.stop
+    })
+}
