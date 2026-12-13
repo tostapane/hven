@@ -12,6 +12,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import scenario_run
+from bench_cases import repeat_errors, resolved_errors
+from prompt_test import clock_errors
 from scenario_checks import CHECKS, Evidence, amounts, grade, has, only_date, verdict
 from scenario_report import completion
 from scenarios import depths, load, mistakes, replies, SCENARIOS, turns
@@ -388,6 +390,53 @@ class Runs(unittest.TestCase):
                 phone.stop()
                 sent.assert_called_with("shell", command)
                 self.assertFalse(phone.awake.exists())
+
+
+class OldCases(unittest.TestCase):
+    # Events that repeat every week look the same on any Friday, so the day that was searched decides.
+    def test_right_names_on_the_wrong_friday(self):
+        case, names = {"resolved": {"find_events": ["2026-12-04"]}}, "Team standup, repeats weekdays\nGym, repeats weekly"
+        right, wrong = ([{**call("find_events", action=False, result=f"Friday {day}:\n{names}"), "resolved": f"Friday {day}"}] for day in ("2026-12-04", "2027-03-19"))
+        self.assertEqual(resolved_errors(case, right), [])
+        self.assertTrue(resolved_errors(case, wrong))
+
+    # The right haircut every week is still wrong, unless the case asks for a repeat. A refused call repeats nothing.
+    def test_repeats_nobody_asked_for(self):
+        once = [call("add_event", title="Haircut"), call("add_reminder", text="Rent"), call("set_alarm", time="18:40"), call("edit_reminder", id=1, days=[])]
+        again = [call("add_event", title="Haircut", repeat="weekly"), call("add_reminder", text="Rent", days=["friday"]), call("set_alarm", time="18:40", days=["daily"])]
+        self.assertEqual(repeat_errors({}, once), [])
+        self.assertEqual(len(repeat_errors({}, again)), 3)
+        self.assertEqual(repeat_errors({"repeats": True}, again), [])
+        self.assertEqual(repeat_errors({}, [{**c, "outcome": "error"} for c in again]), [])
+
+    # The clock has to be read before the alarm is set, unless Hven counts the delay. A time the model gave itself isn't a clock.
+    def test_clock_before_the_alarm(self):
+        def tried(*calls):
+            return len(clock_errors({"clock_first": True}, calls, "2026-12-02T10:00"))
+        now = "Wednesday 2026-12-02 10:00"
+        clock, here = call("current_datetime", action=False, result=f"{now} Europe/Rome"), call("time_in", action=False, result=f"here: {now}", place="here")
+        given = call("time_in", action=False, result=f"here: {now}", place="here", at="10:00")
+        alarm, delay = call("set_alarm", time="11:15"), call("set_alarm", **{"in": "75m"})
+        self.assertEqual([tried(clock, alarm), tried(here, alarm), tried(delay)], [0, 0, 0])
+        self.assertEqual([tried(alarm, clock), tried(given, alarm), tried()], [1, 1, 1])
+
+
+class Repeats(unittest.TestCase):
+    # New things happen once unless the objective says otherwise. An edit keeps the repeat that was there.
+    def test_once_unless_asked(self):
+        def passed(objective, **kw):
+            return verdict({"id": "x", **objective}, Evidence([record(**kw)]))[0]
+        event, reminder = {"check": "event", "title": "rent"}, {"check": "reminder", "text": "tea"}
+        alarm, tea, weekly = {"check": "opened", "type": "alarm", "time": "06:45"}, {"id": 1, "text": "Tea", "at": "2027-03-28T03:00"}, {**EVENT, "repeat": "weekly"}
+        self.assertTrue(passed(event, events=[EVENT]) and passed(reminder, reminders=[tea]) and passed(alarm, opened=[{"type": "alarm", "time": "06:45", "days": []}]))
+        self.assertFalse(passed(event, events=[weekly]))
+        self.assertFalse(passed(reminder, reminders=[{**tea, "days": ["sunday"]}]))
+        self.assertFalse(passed(alarm, opened=[{"type": "alarm", "time": "06:45", "days": ["monday"]}]))
+        self.assertTrue(passed({**event, "repeat": "weekly"}, events=[weekly]))
+        self.assertTrue(passed({**event, "gone": "true"}, start={"events": [weekly]}, events=[]))
+        move = {"check": "event", "edits": "rent", "start": "12:00"}
+        self.assertTrue(passed(move, start={"events": [weekly]}, events=[{**weekly, "start": "12:00"}]))
+        self.assertFalse(passed(move, start={"events": [EVENT]}, events=[{**weekly, "start": "12:00"}]))
 
 
 if __name__ == "__main__":

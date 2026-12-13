@@ -64,7 +64,11 @@ class CalendarToolsTest {
         // Adds a series, finds one occurrence, edits it, and lists when the series then happens.
         fun dates(start: String, repeat: String, seen: String, change: String): String {
             val title = "Series${++id}"
-            run("add_event(title='$title', date='$start', start='9am', repeat='$repeat')")
+            val add = "add_event(title='$title', date='$start', start='9am', repeat='$repeat')"
+            if ("in the past" in run(add)) {
+                calendar.beginTurn()
+                run(add)
+            }
             val found = run("find_events(date='$seen', query='$title')").substringAfter("id ").substringBefore(":")
             val reply = run("edit_events(ids=[$found], $change)")
             if (!reply.startsWith("Updated")) return reply
@@ -78,6 +82,14 @@ class CalendarToolsTest {
         assertTrue(dates("2027-01-06", "weekly", "2027-02-03", "shift='+1mo'").startsWith("2027-02-03 2027-02-10"))
         // April 30 would need a February 30.
         assertTrue("starts in is shorter" in dates("2027-01-31", "monthly", "2027-03-31", "shift='+1mo'"))
+    }
+
+    // Today at 10:00: what started before is past, what starts now isn't, and today's all-day events never are.
+    @Test
+    fun knowsWhatHasPassed() {
+        fun refused(event: String) = "in the past" in run("add_event(title='x', $event)")
+        for (event in listOf("date='today', start='all day'", "date='today', start='10:00'", "date='today', start='6pm'")) assertEquals(event, false, refused(event))
+        for (event in listOf("date='yesterday', start='all day'", "date='2022-01-25', start='3pm'", "date='today', start='9:59'")) assertEquals(event, true, refused(event))
     }
 
     // The reply names the days it searched, also when they are empty.

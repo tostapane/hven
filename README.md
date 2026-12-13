@@ -3,7 +3,7 @@
 Hven is a private Android assistant. It runs a small language model on your phone, without a cloud service,
 an account or Google services. The goal is to make everyday actions fast and reliable on ordinary phones.
 
-**Early development.** The app streams replies and can use 47 tools for timers, alarms, calendar events, contacts, communication, reminders, notes, lists, memories, notifications, calculations, phone status, settings, music, volume, apps, maps, web searches, files and sharing. You still need to install a model manually.
+**Early development.** The app streams replies and can use 48 tools for timers, alarms, calendar events, contacts, communication, reminders, notes, lists, memories, notifications, calculations, phone status, settings, music, volume, apps, maps, web searches, files and sharing. You still need to install a model manually.
 The models can pick the wrong action or values. Check the result in the app that opens.
 
 ## What works

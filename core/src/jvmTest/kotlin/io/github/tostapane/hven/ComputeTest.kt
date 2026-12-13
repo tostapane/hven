@@ -3,6 +3,7 @@ package io.github.tostapane.hven
 
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -65,6 +66,15 @@ class ComputeTest {
         assertError(run("time_in(place='Tokyo', at='02:30')", now = "2026-03-29T12:00"), "doesn't exist")
         val twice = run("time_in(place='Tokyo', at='02:30')", now = "2026-10-25T12:00").lines()
         assertTrue("09:30" in twice[0] && "first" in twice[0] && "10:30" in twice[1] && "second" in twice[1])
+    }
+
+    // The same instant is two different days in Rome and New York.
+    @Test
+    fun tellsTheDateAndTimeHere() {
+        val call = ToolCall(tools.first { it.name == "current_datetime" }, JsonObject(emptyMap()))
+        val rome = LocalDateTime.parse("2026-12-03T00:30:45").atZone(ZoneId.of("Europe/Rome"))
+        assertEquals("Thursday 2026-12-03 00:30 Europe/Rome", Compute.run(call, rome).line)
+        assertEquals("Wednesday 2026-12-02 18:30 America/New_York", Compute.run(call, rome.withZoneSameInstant(ZoneId.of("America/New_York"))).line)
     }
 
     @Test

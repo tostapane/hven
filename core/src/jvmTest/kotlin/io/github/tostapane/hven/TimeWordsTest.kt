@@ -78,6 +78,27 @@ class TimeWordsTest {
         for (bad in listOf("2w", "+10s", "+", "")) error { resolveShift(bad) }
     }
 
+    // "in" counts from the message and rings once, on the whole minute that isn't early. The clock app has to pick the same day.
+    @Test
+    fun alarmsAfterADelay() {
+        fun alarm(call: String, now: String = "2026-12-02T10:00") =
+            LocalDateTime.parse(now).atZone(rome).let { alarmText(resolveAlarm(args("set_alarm($call)"), it), it) }
+        assertEquals("Alarm: 11:15", alarm("in='75m'"))
+        assertEquals("Alarm: 11:15", alarm("in='1h15m'"))
+        assertEquals("Alarm: 11:16", alarm("in='75m'", "2026-12-02T10:00:01"))
+        assertEquals("Alarm: 10:02", alarm("in='90s'"))
+        assertEquals("Alarm: 00:30 tomorrow", alarm("in='1h'", "2026-12-31T23:30"))
+        assertEquals("Alarm: 09:59 tomorrow", alarm("in='23h59m'"))
+        assertEquals("Alarm: 07:00 tomorrow", alarm("time='7am'"))
+        assertEquals("Alarm: 07:00 every Monday, Friday", alarm("time='7am', days=['monday', 'friday']"))
+        // The clocks skip an hour on 2027-03-28. On 2026-10-25 they show 02:30 twice: the clock app would take the first.
+        assertEquals("Alarm: 03:30", alarm("in='1h'", "2027-03-28T01:30"))
+        assertTrue("clock app" in error { alarm("in='2h'", "2026-10-25T01:30") })
+        for (late in listOf("24h", "23h59m30s", "48h")) assertTrue(late, "less than 24 hours" in error { alarm("in='$late'", "2026-12-02T10:00:40") })
+        assertTrue("not both" in error { alarm("in='75m', time='11:15'") })
+        assertTrue("Leave out days" in error { alarm("in='75m', days='daily'") })
+    }
+
     // The examples of the design, from the call to what is saved.
     @Test
     fun calls() {

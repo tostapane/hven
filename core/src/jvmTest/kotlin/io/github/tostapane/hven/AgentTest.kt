@@ -5,6 +5,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -69,6 +70,7 @@ class AgentTest {
             "set_timer(duration='5m', label='Pasta')" to "set_timer(label='pasta', duration='300s')",
             "set_alarm(time='7am', days='weekdays')" to "set_alarm(time='07:00', days=['monday', 'tuesday', 'wednesday', 'thursday', 'friday'])",
             "add_event(title='Dentist', date='friday', start='3pm')" to "add_event(title='Dentist', date='2026-12-04', start='15:00', duration='1h')",
+            "set_alarm(in='75m')" to "set_alarm(time='11:15')",
             "add_reminder(text='Pizza', in='12m')" to "add_reminder(text='pizza', date='today', time='10:12')",
         )) assertEquals(second, listOf(true, false), ran(first, second))
         for ((first, second) in listOf(
@@ -211,6 +213,43 @@ class AgentTest {
         assertEquals(model.context, context)
     }
 
+    // A and D share every byte of the system turn, so its hash can't tell them apart.
+    @Test
+    fun promptDKeepsTheSystemTurn() {
+        fun system(config: ModelConfig, prompt: PromptVariant): String {
+            ModelConfig.prompt = prompt
+            return config.systemTurn(tools)
+        }
+        try {
+            for (config in listOf(Qwen35, Gemma4, lfm)) {
+                assertEquals(system(config, PromptVariant.A), system(config, PromptVariant.D))
+                assertNotEquals(system(config, PromptVariant.A), system(config, PromptVariant.B))
+            }
+        } finally {
+            ModelConfig.prompt = PromptVariant.A
+        }
+    }
+
+    // E is B with the examples added at the end of the prompt, once, and without a time that a model could take for now.
+    @Test
+    fun promptEOnlyAddsTheExamples() {
+        val examples = PromptVariant.E.system.removePrefix(PromptVariant.B.system)
+        assertTrue(examples.startsWith("\n\nExamples of choosing tools\n“What's the local") && examples.endsWith("directly to add_reminder."))
+        assertFalse(Regex("""\d""").containsMatchIn(examples))
+        try {
+            for (config in listOf(Qwen35, Gemma4, lfm)) {
+                val (b, e) = listOf(PromptVariant.B, PromptVariant.E).map {
+                    ModelConfig.prompt = it
+                    config.systemTurn(tools)
+                }
+                assertEquals(2, e.split(examples).size)
+                assertEquals(b, e.replace(examples, ""))
+            }
+        } finally {
+            ModelConfig.prompt = PromptVariant.A
+        }
+    }
+
     // Rebuilt turns follow the chosen prompt. Without the time line, the rest of the template is the same.
     @Test
     fun promptsDifferOnlyInTheTimeLine() {
@@ -226,7 +265,7 @@ class AgentTest {
             for (config in listOf(Qwen35, Gemma4, lfm)) {
                 val original = chat(config, PromptVariant.A)
                 assertEquals(3, original.split("Now: Wednesday 2026-12-02 10:00\n\n").size)
-                for (prompt in listOf(PromptVariant.B, PromptVariant.C)) {
+                for (prompt in listOf(PromptVariant.B, PromptVariant.C, PromptVariant.D, PromptVariant.E)) {
                     assertEquals(original.replace("Now: Wednesday 2026-12-02 10:00\n\n", ""), chat(config, prompt))
                 }
             }

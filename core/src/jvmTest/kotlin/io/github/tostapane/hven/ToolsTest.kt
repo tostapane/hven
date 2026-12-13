@@ -3,7 +3,9 @@
 package io.github.tostapane.hven
 
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -125,6 +127,64 @@ class ToolsTest {
         onAsk = { now = now.plusMinutes(10) }
         assertEquals("Not saved: that time has passed in the meantime.", run("add_reminder(text='Tea', date='today', time='10:05')").line)
         assertEquals("No reminders found.", run("find_reminders()").line)
+    }
+
+    // After that the clock app would ring tomorrow. A delay that is still ahead keeps counting from the message.
+    @Test
+    fun anAlarmCanExpireInTheDialog() {
+        say("do it", sharedText = true)
+        onAsk = { now = now.plusMinutes(10) }
+        assertEquals("Not set: that time has passed in the meantime.", run("set_alarm(in='10m')").line)
+        assertTrue(opened.isEmpty())
+        now = now.minusMinutes(10)
+        assertTrue(run("set_alarm(in='75m')").line.endsWith("Alarm: 11:15"))
+        assertEquals(listOf<AppRequest>(AppRequest.Alarm(LocalTime.of(11, 15), emptySet())), opened)
+        assertEquals("Set alarm\n\nAlarm: 11:15", (asked.last() as ToolResult.NeedsApproval).summary)
+    }
+
+    // A wrong date is refused with today's. If the user means it, the next message gets one dialog, also with shared text.
+    @Test
+    fun pastEventsNeedOneConfirmation() {
+        val visit = "add_event(title='Dentist', date='2026-11-10', start='3pm')"
+        for (shared in listOf(false, true)) {
+            phone = simulatedPhone { now }
+            asked.clear()
+            newChat()
+            say("add it", shared)
+            assertEquals("Not saved: Dentist, Tuesday 2026-11-10 15:00, 60 min is in the past. Now it is Wednesday 2026-12-02 10:00. " +
+                "Correct the date, or ask the user if they really mean the past.", run(visit).line)
+            assertTrue(run(visit) is ToolResult.Error)
+            assertTrue(asked.isEmpty())
+            say("yes, the past one")
+            assertEquals("Added: id 1: Dentist, Tuesday 2026-11-10 15:00, 60 min", run(visit).line)
+            assertEquals("Add an event in the past\n\nDentist, Tuesday 2026-11-10 15:00, 60 min", (asked.single() as ToolResult.NeedsConfirmation).summary)
+            assertTrue("another day", run(visit.replace("11-10", "11-11")) is ToolResult.Error)
+        }
+    }
+
+    // Only the message right after the refusal counts as its answer.
+    @Test
+    fun aPastDayIsForgottenAfterOneMessage() {
+        val visit = "add_event(title='Dentist', date='2026-11-10', start='3pm')"
+        run(visit)
+        say("what's the weather like?")
+        say("add it again")
+        assertTrue(run(visit) is ToolResult.Error)
+        assertTrue(asked.isEmpty())
+    }
+
+    // Choosing the calendar comes first and doesn't bring the dialog back.
+    @Test
+    fun aPastEventInOneOfTwoCalendars() {
+        val visit = "add_event(title='Dentist', date='2026-11-10', start='3pm')"
+        phone = SimulatedPhone(Json.parseToJsonElement("""{"phone": {"calendars": ["Home", "Work"]}}""") as JsonObject) { now }.phone
+        newChat()
+        onAsk = { (asked.last() as? ToolResult.ChooseCalendar)?.let { it.select(it.calendars.keys.first()) } }
+        say("add it", sharedText = true)
+        run(visit)
+        say("yes")
+        assertTrue(run(visit).line.startsWith("Added: "))
+        assertEquals(listOf("ChooseCalendar", "NeedsConfirmation"), asked.map { it::class.simpleName })
     }
 
     @Test

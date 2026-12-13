@@ -14,6 +14,15 @@ class CalendarTools(private val source: CalendarSource) {
     // Chat-local ids are small and cannot address an arbitrary event.
     private val seen = mutableListOf<Found?>()
     private var destination: Long? = null
+    // Days of past events that were refused: in this message, and in the one before, which the user is answering now.
+    private var refused = setOf<LocalDate>()
+    private var answered = setOf<LocalDate>()
+
+    // A new message from the user.
+    fun beginTurn() {
+        answered = refused
+        refused = emptySet()
+    }
 
     // Reuse the id of the same occurrence on repeated searches.
     private fun remember(found: Found): String {
@@ -37,7 +46,7 @@ class CalendarTools(private val source: CalendarSource) {
         when (call.name) {
             "find_events" -> find(call.args, trace, now)
             "find_free_time" -> freeTime(call.args, trace, now)
-            "add_event" -> add(CalendarEvent.create(call.args, now), trace)
+            "add_event" -> add(create(call.args, now), trace, now)
             else -> change(call, now.toLocalDate())
         }
     } catch (e: DateTimeException) {
@@ -48,8 +57,21 @@ class CalendarTools(private val source: CalendarSource) {
         ToolResult.Error("Cannot access the calendar.")
     }
 
-    // The event add_event would save, for the approval dialog. Null if the request is invalid: execute() says why.
-    private fun proposal(args: JsonObject, now: ZonedDateTime): String? = runCatching { CalendarEvent.create(args, now).also { it.begin }.describe() }.getOrNull()
+    // The event a call describes. One in the past is usually a wrong date, so the model hears what day it is. If the user really
+    // means it, the same day in the very next message gets a confirmation instead.
+    private fun create(args: JsonObject, now: ZonedDateTime): CalendarEvent {
+        val event = CalendarEvent.create(args, now)
+        if (event.hasPassed(now) && event.date !in answered) {
+            refused += event.date
+            throw IllegalArgumentException("Not saved: ${event.describe()} is in the past. Now it is ${dayText(now.toLocalDate())} " +
+                "${now.toLocalTime().truncatedTo(ChronoUnit.MINUTES)}. Correct the date, or ask the user if they really mean the past.")
+        }
+        return event
+    }
+
+    // The event add_event would save, for the approval dialog. Null if the request is invalid: execute() says why. Also null for
+    // an event in the past: its own confirmation is the approval, so the user is asked only once.
+    private fun proposal(args: JsonObject, now: ZonedDateTime): String? = runCatching { create(args, now).takeUnless { it.hasPassed(now) }?.also { it.begin }?.describe() }.getOrNull()
 
     // Match all title words without regard to case or accents.
     private fun fold(text: String) = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD)
@@ -104,7 +126,7 @@ class CalendarTools(private val source: CalendarSource) {
     }
 
     // Ask when there is more than one writable calendar. Keep the choice for this chat.
-    private fun add(event: CalendarEvent, trace: Trace): ToolResult {
+    private fun add(event: CalendarEvent, trace: Trace, now: ZonedDateTime): ToolResult {
         val begin = event.begin
         trace.event = buildJsonObject {
             put("title", event.title)
@@ -118,6 +140,12 @@ class CalendarTools(private val source: CalendarSource) {
         if (calendars.isEmpty()) return ToolResult.Error("No visible writable calendar. Enable one in your calendar app.")
         val calendar = destination?.takeIf { it in calendars } ?: calendars.keys.singleOrNull()
             ?: return ToolResult.ChooseCalendar(calendars) { destination = it }
+        val save = { save(event, begin, calendar, calendars.getValue(calendar)) }
+        return if (event.hasPassed(now)) ToolResult.NeedsConfirmation("Add an event in the past\n\n${event.describe()}", save) else save()
+    }
+
+    // Saves a checked event and gives it an id of this chat.
+    private fun save(event: CalendarEvent, begin: Long, calendar: Long, name: String): ToolResult {
         val id = try {
             source.add(calendar, event)
         } catch (e: SecurityException) {
@@ -127,7 +155,7 @@ class CalendarTools(private val source: CalendarSource) {
         } ?: return unknown() // Android also gives null when the calendar app crashed, maybe after saving
         // Read it back, so a later edit finds exactly the same event. It is saved even if that fails.
         val added = runCatching { source.occurrences(event.date, event.date).find { it.id == id } }.getOrNull()
-            ?: Found(id, calendars.getValue(calendar), event, begin, true, begin, event.end)
+            ?: Found(id, name, event, begin, true, begin, event.end)
         return ToolResult.Success("Added: " + remember(added))
     }
 

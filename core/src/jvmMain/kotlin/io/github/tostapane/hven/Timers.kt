@@ -1,7 +1,14 @@
 // What a timer or alarm call asks for. The host hands it to the clock app (PhoneApps.kt on Android).
 package io.github.tostapane.hven
 
+import java.time.DayOfWeek
+import java.time.Duration
+import java.time.LocalTime
+import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
 import kotlinx.serialization.json.JsonObject
+
+private val everyDay = DayOfWeek.entries.toSet()
 
 // At most 24 h: AlarmClock accepts no more.
 fun timerSeconds(args: JsonObject) = resolveDuration(args.text("duration")).seconds.toInt()
@@ -12,9 +19,30 @@ fun timerLabel(args: JsonObject) = args.find("label")?.trim().orEmpty()
 // "Timer: 1 h 30 min, pasta"
 fun timerText(args: JsonObject) = "Timer: ${durationText(timerSeconds(args))}" + timerLabel(args).let { if (it.isEmpty()) "" else ", $it" }
 
-// "Alarm: 07:00 every weekday"
-fun alarmText(args: JsonObject) =
-    "Alarm: ${resolveTime(args.text("time"))}" + weekdays(args).orEmpty().let { if (it.isEmpty()) "" else " ${repeatText(it)}" }
+// What the clock app gets: a time of day, and the weekdays it repeats on. moment: exactly when "in 75m" has to ring.
+class Alarm(val time: LocalTime, val days: Set<DayOfWeek>, val moment: ZonedDateTime?)
+
+// now: the reference time of the turn, so "in 75m" counts from the user's message. Alarms ring on whole minutes: a delay is
+// rounded up, never early. The clock app picks the day, the next one with that time, so the delay has to end on it.
+fun resolveAlarm(args: JsonObject, now: ZonedDateTime): Alarm {
+    require(("time" in args) != ("in" in args)) { "Give either time or in, not both." }
+    val days = weekdays(args).orEmpty()
+    val delay = args.find("in")?.let(::resolveDuration) ?: return Alarm(resolveTime(args.text("time")), days, null)
+    require(days.isEmpty()) { "A repeating alarm needs a time, not in. Leave out days to ring once." }
+    val moment = now.plus(delay).plusNanos(59_999_999_999).truncatedTo(ChronoUnit.MINUTES)
+    val rings = nextTime(everyDay, moment.toLocalTime(), now).atZone(now.zone)
+    require(delay < Duration.ofDays(1) && rings.isEqual(moment)) {
+        "Not set: the clock app can't ring then. It only takes a time of day, less than 24 hours ahead. Offer a reminder instead."
+    }
+    return Alarm(moment.toLocalTime(), days, moment)
+}
+
+// "Alarm: 07:00 every Monday, Friday", "Alarm: 11:15" or, if it rings after midnight, "Alarm: 00:30 tomorrow"
+fun alarmText(alarm: Alarm, now: ZonedDateTime) = "Alarm: ${alarm.time}" + when {
+    alarm.days.isNotEmpty() -> " ${repeatText(alarm.days)}"
+    nextTime(everyDay, alarm.time, now).toLocalDate() > now.toLocalDate() -> " tomorrow"
+    else -> ""
+}
 
 // e.g. "1 h 30 min", "10 min", "45 s".
 private fun durationText(totalSeconds: Int): String =

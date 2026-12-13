@@ -1,4 +1,4 @@
-// The computation tools: calculate, days_until, convert and time_in. Plain functions of their arguments and the
+// The computation tools: calculate, days_until, convert, time_in and current_datetime. Plain functions of their arguments and the
 // current time, so they also run for real in benchmarks. A request that could mean two things is an error.
 package io.github.tostapane.hven
 
@@ -22,6 +22,7 @@ object Compute {
             "calculate" -> args.text("expression").let { "$it = ${show(Expression(it).value(), 6)}" }
             "days_until" -> daysUntil(resolveDate(args.text("date"), now.toLocalDate()), now.toLocalDate())
             "convert" -> convert(BigDecimal(args.text("value")), args.text("from_unit"), args.text("to_unit"))
+            "current_datetime" -> "${moment(now)} ${now.zone}"
             else -> timeIn(args.text("place").trim(), args.find("at")?.let(::resolveTime),
                 args.find("from")?.trim() ?: HERE, now)
         })
@@ -105,8 +106,11 @@ object Compute {
         val gap = Duration.ofSeconds((there.offset.totalSeconds - time.offset.totalSeconds).toLong())
         val size = gap.abs().let { "${it.toHours()} h" + if (it.toMinutes() % 60 == 0L) "" else " ${it.toMinutes() % 60} min" }
         val difference = if (gap.isZero) "same time as $from" else size + if (gap.isNegative) " behind $from" else " ahead of $from"
-        return "${dayText(there.toLocalDate())} ${there.toLocalTime().truncatedTo(ChronoUnit.MINUTES)}, $difference"
+        return "${moment(there)}, $difference"
     }
+
+    // "Saturday 2026-12-12 17:30"
+    private fun moment(time: ZonedDateTime) = "${dayText(time.toLocalDate())} ${time.toLocalTime().truncatedTo(ChronoUnit.MINUTES)}"
 }
 
 // An exact value, so 1 / 3 * 3 is 1. Rounded only once, when the whole expression is done.

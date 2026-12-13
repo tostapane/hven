@@ -4,6 +4,7 @@ package io.github.tostapane.hven
 
 import java.time.DayOfWeek
 import java.time.LocalTime
+import java.time.ZonedDateTime
 import kotlinx.serialization.json.JsonObject
 
 private const val MAX_APPS = 5
@@ -31,9 +32,10 @@ sealed interface AppRequest {
 }
 
 // line: what the model reads once it's done. details: what the approval dialog shows when the call's arguments don't say
-// it all (see approvalText). silent: the other app shows nothing, so Hven can go on if it does.
+// it all (see approvalText). silent: the other app shows nothing, so Hven can go on if it does. before: too late from then on.
 class AppAction(
     val request: AppRequest, val line: String, val confirmation: String? = null, val details: String? = null, val silent: Boolean = false,
+    val before: ZonedDateTime? = null,
 )
 
 // The clock app keeps the timers: other apps can start one, stop all the ringing ones and open the timers page, but not
@@ -51,8 +53,11 @@ internal object ClockTools {
         details = "The clock app's timers page")
 
     // Rings the next time the clock shows that time, or on the given weekdays.
-    fun alarm(args: JsonObject) = AppAction(AppRequest.Alarm(resolveTime(args.text("time")), weekdays(args).orEmpty()), SENT + alarmText(args),
-        details = alarmText(args), silent = true)
+    fun alarm(args: JsonObject, now: ZonedDateTime): AppAction {
+        val alarm = resolveAlarm(args, now)
+        val text = alarmText(alarm, now)
+        return AppAction(AppRequest.Alarm(alarm.time, alarm.days), SENT + text, details = text, silent = true, before = alarm.moment)
+    }
 }
 
 internal fun openApp(name: String, apps: List<App>): AppAction {

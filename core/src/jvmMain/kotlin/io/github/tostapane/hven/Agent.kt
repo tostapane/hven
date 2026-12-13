@@ -208,7 +208,7 @@ private const val SHORT_RESULT = 200 // characters
 private fun created(call: ToolCall, now: ZonedDateTime): String? = runCatching {
     when (call.name) {
         "set_timer" -> timerText(call.args)
-        "set_alarm" -> alarmText(call.args)
+        "set_alarm" -> alarmText(resolveAlarm(call.args, now), now)
         "add_event" -> CalendarEvent.create(call.args, now).describe()
         "add_reminder" -> schedule(call.args, now, Saved(0, call.args.text("text").trim())).describe(now.zone)
         else -> null

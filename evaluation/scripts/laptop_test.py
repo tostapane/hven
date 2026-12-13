@@ -43,12 +43,14 @@ def git(*args, cwd=ROOT):
     return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True).stdout.strip()
 
 
-# What the runner doesn't know: the code it was built from, and exactly which model file it loaded.
+# What the runner doesn't know: the code it was built from, its built files, and exactly which model file it loaded.
 def identity(model_file):
     with open(model_file, "rb") as f:
         digest = hashlib.file_digest(f, "sha256").hexdigest()
+    built = sorted((BUILD / "install/evaluation/lib").glob("*.jar")) + [BUILD / "native/libhven.so"]
+    build = hashlib.sha256(b"".join(hashlib.sha256(file.read_bytes()).digest() for file in built)).hexdigest()
     return {"app_commit": git("rev-parse", "--short", "HEAD"), "app_changed": bool(git("status", "--porcelain")),
-            "llama_cpp": git("rev-parse", "--short", "HEAD", cwd=ROOT / "third_party/llama.cpp"), "model_sha256": digest}
+            "llama_cpp": git("rev-parse", "--short", "HEAD", cwd=ROOT / "third_party/llama.cpp"), "model_sha256": digest, "build_sha256": build}
 
 
 def main():
@@ -57,8 +59,8 @@ def main():
     parser.add_argument("--models", default=str(Path.home() / "models"), help="the folder with the model files")
     parser.add_argument("--cases", default=str(ROOT / "bench/quality.jsonl"), help="the case file")
     parser.add_argument("--only", default="", help="only cases whose name starts with one of these, comma-separated")
-    parser.add_argument("--prompt", default="A", choices=["A", "B", "C"], help="a prompt of PromptVariant.kt")
-    parser.add_argument("--out", type=Path, help="the result file, a .jsonl (default: a new one in bench/laptop/)")
+    parser.add_argument("--prompt", default="A", choices=list("ABCDE"), help="a prompt of PromptVariant.kt")
+    parser.add_argument("--out", type=Path, help="the result file, a .jsonl (default: a new one in bench/laptop/). An unfinished one is continued")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--clock", default="2026-12-02T10:00", help="the time Hven sees (default: a Wednesday)")
     parser.add_argument("--time-zone", default="Europe/Rome")
@@ -91,14 +93,38 @@ def main():
         runner.kill()
 
 
-# Runs the cases and saves each answer at once. A stopped run keeps what it has: the later cases may depend on the lost one.
+# What a start measures rather than decides: it may differ when a run continues.
+MEASURED = {"time_ms", "load_s", "warm_up_s", "prefix", "battery", "free_ram_mb", "app_changed", "app_commit"}
+
+
+# The answers an earlier run left in this file, without a last line cut by a crash. Anything made differently stops the run.
+def saved(out, setup, cases):
+    if not out.is_file():
+        return []
+    text = out.read_bytes()
+    out.write_bytes(text[:text.rfind(b"\n") + 1])
+    old, *answers = [json.loads(line) for line in text.splitlines(keepends=True) if line.endswith(b"\n")] or [{}]
+    now = json.loads(json.dumps({"kind": "setup", **setup}))
+    if different := sorted(k for k in old.keys() | now.keys() if k not in MEASURED and old.get(k) != now.get(k)):
+        raise RuntimeError(f"{out} was made with another {', '.join(different)}: choose another file")
+    if any(not c.get("new_chat", True) for c in cases):
+        raise RuntimeError(f"{out}: cases that continue a chat can't be resumed")
+    return answers
+
+
+# Runs the cases and saves each answer at once. A stopped run keeps what it has, and the same command continues it.
 def run(runner, cases, setup, timeout, out):
     out.parent.mkdir(parents=True, exist_ok=True)
-    passed, parts = 0, []
-    with out.open("w") as log:
-        log.write(json.dumps({"kind": "setup", **setup}) + "\n")
+    passed, parts, done = 0, [], {a["case"]: a for a in saved(out, setup, cases)}
+    with out.open("a") as log:
+        if not done and not out.stat().st_size:
+            log.write(json.dumps({"kind": "setup", **setup}) + "\n")
         try:
             for case in cases:
+                if case["name"] in done:
+                    passed += not done[case["name"]]["fails"]
+                    parts.append(report(case, done[case["name"]], done[case["name"]]["fails"]))
+                    continue
                 if case.get("text"):
                     case["message"] += "\n\n" + (ROOT / case["text"]).read_text()[:case["chars"]]
                 runner.stdin.write(json.dumps(case) + "\n")

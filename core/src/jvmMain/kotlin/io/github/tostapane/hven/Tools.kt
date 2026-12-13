@@ -26,6 +26,7 @@ class Tools(private val phone: Phone, temporary: Boolean, canPick: Boolean, ask:
     fun beginTurn(message: String, sharedText: Boolean, now: ZonedDateTime) {
         this.now = now
         runner.beginTurn(sharedText)
+        calendar.beginTurn()
         contacts.rememberUserText(message)
     }
 
@@ -68,7 +69,7 @@ class Tools(private val phone: Phone, temporary: Boolean, canPick: Boolean, ask:
             } catch (e: StorageException) {
                 storageError(e)
             }
-            "calculate", "days_until", "convert", "time_in" -> Compute.run(call, now)
+            "calculate", "days_until", "convert", "time_in", "current_datetime" -> Compute.run(call, now)
             "phone_status" -> ToolResult.Success(statusText(phone.device.status(), phone.media))
             "read_notifications" -> phone.notifications.read()
                 ?.let { ToolResult.Success(noticeLines(it, args["app"]?.jsonPrimitive?.content, now.toLocalDate())) }
@@ -87,7 +88,7 @@ class Tools(private val phone: Phone, temporary: Boolean, canPick: Boolean, ask:
         val args = call.args
         return when (call.name) {
             "set_timer" -> ClockTools.timer(args)
-            "set_alarm" -> ClockTools.alarm(args)
+            "set_alarm" -> ClockTools.alarm(args, now)
             "stop_ringing_timers" -> ClockTools.stopRinging()
             "show_timers" -> ClockTools.showTimers()
             "call", "draft_email", "add_contact" -> contacts.prepare(call)
@@ -104,8 +105,10 @@ class Tools(private val phone: Phone, temporary: Boolean, canPick: Boolean, ask:
         }
     }
 
-    // The only place that opens other apps, with exactly the request the user approved.
+    // The only place that opens other apps, with exactly the request the user approved. Sent too late, the clock app would
+    // set an alarm for tomorrow.
     private fun open(action: AppAction, trace: Trace): ToolResult {
+        if (action.before?.isAfter(phone.clock()) == false) return ToolResult.Error("Not set: that time has passed in the meantime.")
         trace.dispatch = "executed"
         phone.apps.open(action.request)?.let { return ToolResult.Error(it) }
         return if (action.silent) ToolResult.Sent(action.line) else ToolResult.Final(action.line, "opened_app")

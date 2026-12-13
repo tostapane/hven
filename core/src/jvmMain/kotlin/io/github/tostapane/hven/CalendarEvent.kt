@@ -3,6 +3,7 @@
 package io.github.tostapane.hven
 
 import java.time.*
+import java.time.temporal.ChronoUnit
 import kotlinx.serialization.json.*
 
 val repeats = mapOf(
@@ -22,6 +23,10 @@ data class CalendarEvent(
         return zoned.toInstant().toEpochMilli()
     }
     val end get() = begin + minutes * 60_000L
+
+    // Whether it started before now. An all-day event has passed only when its day is over.
+    fun hasPassed(now: ZonedDateTime) =
+        if (allDay) date < now.toLocalDate() else begin < now.truncatedTo(ChronoUnit.MINUTES).toInstant().toEpochMilli()
 
     // Show enough detail for the model and the confirmation card to distinguish matches.
     fun describe(): String {

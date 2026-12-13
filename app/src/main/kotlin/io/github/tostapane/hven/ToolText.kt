@@ -36,6 +36,7 @@ private val texts = mapOf(
     "days_until" to ToolText(Icons.calendar, "Counting the days", "Counted the days"),
     "convert" to ToolText(Icons.sum, "Converting", "Converted"),
     "time_in" to ToolText(Icons.clock, "Checking the time", "Checked the time"),
+    "current_datetime" to ToolText(Icons.clock, "Checking the time", "Checked the time"),
     "open_app" to ToolText(Icons.device, "Opening the app", "Opened the app"),
     "navigate" to ToolText(Icons.compass, "Opening the map", "Opened the map"),
     "open_settings" to ToolText(Icons.device, "Opening the settings", "Opened the settings"),

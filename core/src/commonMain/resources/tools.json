@@ -20,10 +20,11 @@
   },
   {
     "name": "set_alarm",
-    "description": "Set an alarm that rings at a time of day.",
+    "description": "Set an alarm that rings at a time of day, or after a delay.",
     "parameters": {"type": "object", "properties": {"time": {"type": "string"},
-      "days": {"type": "array", "items": {"type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "daily", "weekdays", "weekends"]}, "description": "Repeat on these days. Omit to ring once"}}, "required": ["time"]},
-    "hven": {"kind": "action", "formats": {"time": "time"}}
+      "in": {"type": "string", "description": "A delay, instead of time"},
+      "days": {"type": "array", "items": {"type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "daily", "weekdays", "weekends"]}, "description": "Repeat on these days. Omit to ring once"}}, "required": []},
+    "hven": {"kind": "action", "formats": {"time": "time", "in": "duration"}, "requireOne": ["time", "in"]}
   },
   {
     "name": "find_events",
@@ -362,5 +363,11 @@
     "description": "Share text, e.g. a note, list or link, when the user names no app or recipient. Opens the share menu.",
     "parameters": {"type": "object", "properties": {"text": {"type": "string", "maxLength": 1000}}, "required": ["text"]},
     "hven": {"kind": "action"}
+  },
+  {
+    "name": "current_datetime",
+    "description": "Get the current local weekday, date, time and time zone.",
+    "parameters": {"type": "object", "properties": {}, "required": []},
+    "hven": {"kind": "read"}
   }
 ]

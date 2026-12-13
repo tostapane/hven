@@ -16,7 +16,7 @@ from pathlib import Path
 
 import yaml
 
-from laptop_test import BUILD, identity, read, start
+from laptop_test import BUILD, MEASURED, identity, read, start
 from phone import ANSWERS, APP, adb, awake_setting, check_awake, restore_awake
 from scenario_checks import CHECKS, broken, grade, has
 from scenario_report import compare, report
@@ -24,8 +24,6 @@ from scenarios import ROOT, SCENARIOS, Text, load, mistakes, replies, turns
 
 RESULTS, PLANS = ROOT / "evaluation/results", ROOT / "evaluation/plans"
 DEVICE_DIR = os.path.dirname(ANSWERS)
-# What a start measures rather than decides: it may differ when a run continues.
-MEASURED = {"time_ms", "load_s", "warm_up_s", "prefix", "battery", "free_ram_mb", "app_changed", "app_commit"}
 
 
 def digest(data):
@@ -45,8 +43,7 @@ class Laptop:
         if not setup["ready"]:
             raise SystemExit(f"Couldn't start: {setup['error']}")
         texts = setup.pop("texts")
-        code = [digest(f.read_bytes()) for f in sorted((BUILD / "install/evaluation/lib").glob("*.jar")) + [BUILD / "native/libhven.so"]]
-        return {**setup, **identity(self.models / setup["model"]), "build_sha256": digest(code)}, texts
+        return {**setup, **identity(self.models / setup["model"])}, texts
 
     def ask(self, turn):
         self.runner.stdin.write(json.dumps(turn) + "\n")
@@ -283,7 +280,7 @@ def main():
     parser.add_argument("--phone", action="store_true", help="on the phone over adb instead of this computer")
     parser.add_argument("--model", default="qwen", help="a model name of ModelConfig.kt")
     parser.add_argument("--models", default=str(Path.home() / "models"), help="the folder with this computer's model files")
-    parser.add_argument("--prompt", default="A", choices=["A", "B", "C"], help="a prompt of PromptVariant.kt")
+    parser.add_argument("--prompt", default="A", choices=list("ABCDE"), help="a prompt of PromptVariant.kt")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--limit", action="append", default=[], metavar="NAME=VALUE", help="a limit of Limits.kt, e.g. context=8192")
     parser.add_argument("--timeout", type=int, default=900, help="seconds for starting, and for one answer")

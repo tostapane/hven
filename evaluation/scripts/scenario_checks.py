@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from phone import CALL, plain
 from scenarios import depths
 
-VERSION = 3  # raise it when a verdict can change, so grades made by different rules aren't compared
+VERSION = 4  # raise it when a verdict can change, so grades made by different rules aren't compared
 MONTHS = "january february march april may june july august september october november december".split()
 DAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
 INFRASTRUCTURE = ("error", "restore_failed", "stopped")  # the engine broke or somebody pressed stop: says nothing about the model
@@ -129,8 +129,14 @@ def matches(item, wanted):
 OWN = {"id", "check", "depends_on", "turn", "gone", "edits", "instead_of", "evidence", "outcome"}
 
 
+# What says that something repeats. New events, reminders and alarms happen once, unless the objective says otherwise.
+REPEAT = {"event": "repeat", "reminder": "days", "alarm": "days"}
+
+
 def wanted(o):
-    return {k: v for k, v in o.items() if k not in OWN}
+    repeat = REPEAT.get(o.get("type", o["check"]))
+    once = {repeat: "none"} if repeat and not {"gone", "edits"} & o.keys() else {}
+    return {**once, **{k: v for k, v in o.items() if k not in OWN}}
 
 
 def list_key(name):
@@ -148,7 +154,7 @@ def about(o, state):
 
 
 # After its message there is exactly one new item like this. With "gone", the items like this were there and no longer are.
-# With "edits", the one item that had this name before is the one that changed: a new item doesn't count.
+# With "edits", the one item that had this name before is the one that changed: a new item doesn't count, and it repeats as before.
 def saved(o, e):
     before, after = e.around(o)
     targets, items = about(o, before), after[SAVED[o["check"]]]
@@ -156,7 +162,9 @@ def saved(o, e):
     if o.get("gone") == "true":
         return bool(targets) and not left, left or "gone"
     if "edits" in o:
-        return len(targets) == 1 and left != targets and any(matches(i, wanted(o)) for i in left), left or "the item is gone"
+        repeat = REPEAT.get(o["check"])
+        kept = repeat in o or all(i.get(repeat) == targets[0].get(repeat) for i in left)
+        return len(targets) == 1 and left != targets and kept and any(matches(i, wanted(o)) for i in left), left or "the item is gone"
     old = [i["id"] for i in before[SAVED[o["check"]]]]
     new = [i for i in items if i["id"] not in old]
     return sum(matches(i, wanted(o)) for i in new) == 1, new
@@ -298,7 +306,7 @@ def cause(o, e, calls, actual):
     if o["check"] == "opened" and any(r["type"] == o["type"] and not same_target(r, o) for r in actual):
         return "wrong recipient"
     if o["check"] in ("event", "reminder") and "gone" not in o:
-        moved = {k: v for k, v in wanted(o).items() if k not in ("date", "start", "at", "days", "minutes")}
+        moved = {k: v for k, v in wanted(o).items() if k not in ("date", "start", "at", "days", "repeat", "minutes")}
         if any(matches(i, moved) for i in actual if isinstance(i, dict)):
             return "wrong date or time"
     return "needs review"

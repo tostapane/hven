@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from phone import check, found, plain, worked
 
-VERSION = 2
+VERSION = 3
 MISSING = "hvenmissing927451"
 PROBES = [(16, 1), (64, 1), (192, 256), (512, 16), (1536, 64)]
 TOOLS = {"find_files", "read_file", "add_event", "set_timer", "set_alarm"}
@@ -76,6 +76,12 @@ def resolved_errors(case, calls):
     return failures
 
 
+# Repeats nobody asked for: an event, a reminder or an alarm that should happen once. Cases that want one say "repeats": true.
+def repeat_errors(case, calls):
+    return [f"{c['name']} repeats: {repeat}" for c in calls if c["outcome"] in ("success", "opened_app") and not case.get("repeats")
+            and (repeat := c["args"].get("repeat") or c["args"].get("days"))]
+
+
 # Checks the event added to the test calendar against the fixed clock in the phone's timezone.
 def calendar_ok(event, zone):
     if not event or event.get("repeat") or event.get("all_day") or not re.search(r"\b(?:dentist|dental)\b", str(event.get("title", "")), re.I):
@@ -104,7 +110,7 @@ def errors(case, answer, setup):
     calls = answer["tool_calls"]
     names = [c["name"] for c in calls]
     if case.get("legacy"):
-        failures += check(case, answer) + resolved_errors(case, calls)
+        failures += check(case, answer) + resolved_errors(case, calls) + repeat_errors(case, calls)
         if case.get("no_tool") and names:
             failures.append(f"unexpected tools {names}")
         if (set(names) & {"set_timer", "set_alarm"}) - set(case.get("calls", [])):

@@ -80,7 +80,7 @@ Everything else gets decided when a milestone needs it.
       (`requirements.txt`). `scenarios.py` reads them, `scenario_checks.py` grades, `scenario_report.py` writes, and
       `test_scenarios.py` tries every check on wrong records.
     - `laptop_test.py`: sends a case list to the runner and checks the answers.
-    - `prompt_test.py`: compares the system prompts of `PromptVariant.kt` (A, B, C) with the same cases and seed for every model. Cases:
+    - `prompt_test.py`: compares the system prompts of `PromptVariant.kt` (A to E) with the same cases and seed for every model. Cases:
       `bench/prompts.jsonl`, results: `bench/prompts/`. The app uses A.
     - `parity_test.py`: runs the same scripted chats (`ScriptedChats.kt`, no model) on the laptop and on the phone, with the simulated storage
       and with SQLite, and compares every line. Run it after changing the tools or `Store.kt`.
