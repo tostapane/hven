@@ -7,6 +7,5 @@ conversation:
 objectives:
   - {id: moved, check: event, edits: rent review, title: rent review, date: "2027-04-20", start: "12:00", minutes: 45}
 solution:
-  - - find_events: {date: next tuesday}
-    - edit_events: {ids: ["1"], shift: +1h}
+  - - edit_events: {event: rent review, on: next tuesday, shift: +1h}
     - Your rent review call is now at 12:00 on Tuesday.

@@ -1,5 +1,5 @@
-// The file tools: find_files searches the folders the user shared by file name, read_file reads the start of a found
-// text file, open_file and share_file hand a found file to another app. Also how names are ranked.
+// The file tools: find_files searches the folders the user shared by file name, read_file reads the start of a text file, open_file
+// and share_file hand a file to another app. They take a clear name or an #id shown in this chat. Also how names are ranked.
 package io.github.tostapane.hven
 
 import kotlin.math.abs
@@ -9,51 +9,82 @@ private val TEXT_EXTENSIONS = setOf("txt", "md")
 
 // One per chat.
 class FileTools(private val source: FileSource) {
-    // Every file find() has shown in this chat; read_file id N is found[N - 1].
+    // Every file shown in this chat: #N is found[N - 1].
     private val found = mutableListOf<PhoneFile>()
 
-    // The best matches, one per line, e.g. "3: march-invoice.txt (Documents/Invoices/)".
-    // A name that matches only with typos ends in ", close match".
-    fun find(query: String): ToolResult.Finished {
-        if (query.isBlank()) return ToolResult.Error("No file name to search for.")
-        if (!source.shared()) return ToolResult.Error("No folders are shared with Hven yet: the user can add one with the Folders button.")
-        fun ranked(files: List<PhoneFile>) = rank(query, files) { it.name }
-        val ranked = try {
-            ranked(source.files()).ifEmpty { source.newer()?.let(::ranked).orEmpty() }
-        } catch (e: Exception) {
-            return ToolResult.Error("Couldn't list the shared folders.")
-        }
-        if (ranked.isEmpty()) return ToolResult.Success("No file name matches \"$query\".")
-        val lines = ranked.take(MAX_RESULTS).map { match ->
-            found += match.item
-            "${found.size}: ${match.item.name.original} (${match.item.folder})" + if (match.close) ", close match" else ""
-        }
-        val more = ranked.size - MAX_RESULTS
-        return ToolResult.Success(lines.joinToString("\n") + if (more > 0) "\n$more more not shown." else "")
+    // The best matches, one per line, e.g. "#3: march-invoice.txt (Documents/Invoices/)".
+    fun find(query: String): ToolResult.Finished = try {
+        require(query.isNotBlank()) { "No file name to search for." }
+        ToolResult.Success(show(search { rank(query, it) { file -> file.name } }).ifEmpty { "No file name matches \"$query\"." })
+    } catch (e: IllegalArgumentException) {
+        ToolResult.Error(e.message!!)
     }
 
-    fun open(id: String): AppAction {
-        val file = file(id)
+    // What pick takes from the shared files. If that is nothing, looks at the folders again.
+    private fun <T> search(pick: (List<PhoneFile>) -> List<T>): List<T> {
+        require(source.shared()) { "No folders are shared with Hven yet: the user can add one with the Folders button." }
+        return try {
+            pick(source.files()).ifEmpty { source.newer()?.let(pick).orEmpty() }
+        } catch (e: Exception) {
+            throw IllegalArgumentException("Couldn't list the shared folders.")
+        }
+    }
+
+    // The first of these files with their ids, which can be used from now on. A name that matches only with typos ends in ", close match".
+    private fun show(matches: List<Match<PhoneFile>>): String {
+        val lines = matches.take(MAX_RESULTS).map { match ->
+            found += match.item
+            numbered(found.size, match.item.place) + if (match.close) ", close match" else ""
+        }
+        val more = matches.size - MAX_RESULTS
+        return lines.joinToString("\n") + if (more > 0) "\n$more more not shown." else ""
+    }
+
+    // The file a call is about: an #id shown in this chat, or the only file with all these words in its name, as typed. A similar
+    // name is only a suggestion.
+    private fun file(reference: String, trace: Trace): PhoneFile {
+        val id = shownId(reference)
+        val file = if (id != null) requireNotNull(found.getOrNull(id - 1)) { "No file with id #$id: use its name, or search with find_files." } else {
+            val name = normalize(reference)
+            require(name.isNotEmpty()) { "Say which file." }
+            val matches = search { files -> files.filter { file -> name.split(' ').all(file.name::has) } }
+            trace.lookup = Lookup("find_files", matches.joinToString("\n") { it.place }.ifEmpty { "No file name matches \"$reference\"." })
+            require(matches.isNotEmpty()) {
+                val similar = show(search { rank(reference, it) { file -> file.name } })
+                "No file name has all the words '$reference'." + if (similar.isEmpty()) "" else " Similar names:\n$similar\nAsk the user if it isn't clear which one."
+            }
+            requireNotNull(matches.singleOrNull() ?: matches.singleOrNull { name == it.name.stem || name == it.name.normal }) {
+                "Several files match '$reference':\n${show(matches.map { Match(it, close = false) })}\nAsk the user which one, then use its #id."
+            }
+        }
+        trace.target = file.address
+        trace.resolved = file.place
+        return file
+    }
+
+    fun open(reference: String, trace: Trace): AppAction {
+        val file = file(reference, trace)
         val name = file.name.original
         val type = requireNotNull(source.type(file)) { "Couldn't find $name: it may have been moved or deleted." }
-        return AppAction(AppRequest.OpenFile(file, type), "Opening $name.", details = "$name (${file.folder})")
+        return AppAction(AppRequest.OpenFile(file, type), "Opening $name.", details = file.place)
     }
 
-    // Any file can be shared, whatever its type.
-    fun share(id: String): AppAction {
-        val file = file(id)
+    // Any file can be shared, whatever its type. The user sees which one first, unless the chat already showed it.
+    fun share(reference: String, trace: Trace): AppAction {
+        val file = file(reference, trace)
         val name = file.name.original
         require(source.canOpen(file)) { "Couldn't open $name: it may have been moved or deleted, or its folder is no longer shared with Hven." }
-        return AppAction(AppRequest.ShareFile(file), "Opened the share menu for $name. $SHARED", details = "$name (${file.folder})")
+        return AppAction(AppRequest.ShareFile(file), "Opened the share menu for $name. $SHARED",
+            confirmation = if (shownId(reference) == null) "Share:\n${file.place}" else null, details = file.place)
     }
 
-    private fun file(id: String) =
-        requireNotNull(id.toIntOrNull()?.let { found.getOrNull(it - 1) }) { "No file with id $id: search with find_files first." }
-
-    // The start of a found .txt or .md file, at most READ_LIMIT characters.
-    fun read(id: String): ToolResult.Finished {
-        val file = id.toIntOrNull()?.let { found.getOrNull(it - 1) }
-            ?: return ToolResult.Error("No file with id $id: search with find_files first.")
+    // The start of a .txt or .md file, at most READ_LIMIT characters.
+    fun read(reference: String, trace: Trace): ToolResult.Finished {
+        val file = try {
+            file(reference, trace)
+        } catch (e: IllegalArgumentException) {
+            return ToolResult.Error(e.message!!)
+        }
         val name = file.name.original
         if (name.substringAfterLast('.', "").lowercase() !in TEXT_EXTENSIONS) {
             return ToolResult.Error("$name isn't a text file: only .txt and .md can be read. open_file can show it to the user.")
@@ -67,6 +98,9 @@ class FileTools(private val source: FileSource) {
     }
 }
 
+// "march-invoice.txt (Documents/Invoices/)"
+private val PhoneFile.place get() = "${name.original} ($folder)"
+
 // A ranked item; close = its name matches the query only with typos.
 class Match<T>(val item: T, val close: Boolean)
 
@@ -75,6 +109,9 @@ class FileName(val original: String) {
     val normal = normalize(original)
     val stem = normalize(original.substringBeforeLast('.'))
     val words = normal.split(" ")
+
+    // Whether the name has this word, or part of a word if it has at least 3 letters.
+    fun has(word: String) = word in words || word.length >= 3 && word in normal
 }
 
 // Items whose name matches the query, best first:
@@ -94,7 +131,7 @@ fun <T> rank(query: String, items: List<T>, nameOf: (T) -> FileName): List<Match
         var words = 0
         var edits = 0
         for (word in queryWords) {
-            if (word in nameWords || (word.length >= 3 && word in name)) {
+            if (fileName.has(word)) {
                 words++
             } else {
                 edits += typo(word, nameWords) ?: continue

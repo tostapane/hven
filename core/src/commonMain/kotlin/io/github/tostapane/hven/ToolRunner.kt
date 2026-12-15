@@ -2,7 +2,12 @@
 // The same on every host, which only checks permissions, shows the dialogs and runs the tools.
 package io.github.tostapane.hven
 
+import kotlinx.serialization.json.jsonPrimitive
+
 private const val READ_CONTACTS = "android.permission.READ_CONTACTS"
+
+// Whether a recipient is somebody to look up, such as "Marco" or "mum", and not already a number or an address.
+fun isName(recipient: String) = '@' !in recipient && recipient.any(Char::isLetter)
 
 // One per chat. temporary: this chat doesn't read or write memories. canPick: whether the user can tap one of several options.
 // A scripted user can't, so the model has to ask and guessing never works.
@@ -62,10 +67,16 @@ class ToolRunner(
             trace.dispatch = "blocked"
             return ToolResult.Error("Not done: no actions in the same message after reading notifications. The user can ask for it in a new message.")
         }
-        val linksContact = !temporary && call.name == "remember" && call.args.text("kind") == "person"
-        val missing = (call.tool.permissions + if (linksContact) listOf(READ_CONTACTS) else emptyList()).filterNot(granted)
+        val missing = (call.tool.permissions + if (readsContacts(call)) listOf(READ_CONTACTS) else emptyList()).filterNot(granted)
         if (missing.isNotEmpty()) return ToolResult.NeedsPermission(missing)
         if (call.name == "read_notifications") guard.readNotifications = true
         return execute(call, verdict == Guard.Verdict.ASK, trace)
+    }
+
+    // Remembering a person links a contact, and a recipient given by name is looked up. Numbers and addresses need no permission.
+    private fun readsContacts(call: ToolCall) = when (call.name) {
+        "remember" -> !temporary && call.args.text("kind") == "person"
+        "call", "draft_message", "draft_email" -> call.args["to"]?.let { isName(it.jsonPrimitive.content) } ?: false
+        else -> false
     }
 }

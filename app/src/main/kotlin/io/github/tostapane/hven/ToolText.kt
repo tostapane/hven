@@ -61,5 +61,8 @@ private val texts = mapOf(
 internal fun toolText(name: String) = texts[name] ?: name.replace('_', ' ').replaceFirstChar(Char::uppercase)
     .let { ToolText(Icons.device, it, it) }
 
-// What a tool reports without the ids, which only the model needs: "id 11: Move the money" is "Move the money".
-internal fun withoutIds(text: String) = text.replace(Regex("""\bid \d+: """), "")
+// What a tool reports without the ids, which only the model needs: "#11: Move the money" is "Move the money". Hven's ids start a
+// line (numbered in Normalize.kt). The text of a file or a notification stays as it is.
+internal fun withoutIds(tool: String, result: ToolResult.Finished) =
+    if (result is ToolResult.Success && tool in setOf("read_file", "read_notifications")) result.line
+    else result.line.replace(Regex("""^#\d+: """, RegexOption.MULTILINE), "")

@@ -27,6 +27,7 @@ class Tools(private val phone: Phone, temporary: Boolean, canPick: Boolean, ask:
         this.now = now
         runner.beginTurn(sharedText)
         calendar.beginTurn()
+        saved.beginTurn()
         contacts.rememberUserText(message)
     }
 
@@ -40,15 +41,17 @@ class Tools(private val phone: Phone, temporary: Boolean, canPick: Boolean, ask:
         if (call.name in SavedTools.names) {
             if (askFirst) saved.proposal(call, now)?.let { return approval(it) }
             trace.dispatch = "executed"
-            return saved.run(call, now)
+            return saved.run(call, now, trace)
         }
         if (askFirst && call.name in quick) return approval()
         if (call.name in MemoryTools.names || call.name in quick || !call.tool.action) {
             trace.dispatch = "executed"
-            return runHere(call)
+            return runHere(call, trace)
         }
         val action = try {
-            prepare(call)
+            prepare(call, trace)
+        } catch (e: NotPossible) {
+            return ToolResult.Final(e.message!!, "not_possible")
         } catch (e: RuntimeException) {
             return storageError(e)
         }
@@ -60,7 +63,7 @@ class Tools(private val phone: Phone, temporary: Boolean, canPick: Boolean, ask:
     }
 
     // What doesn't need another app.
-    private fun runHere(call: ToolCall): ToolResult {
+    private fun runHere(call: ToolCall, trace: Trace): ToolResult {
         val args = call.args
         return when (call.name) {
             in MemoryTools.names -> memory.run(call)
@@ -75,7 +78,7 @@ class Tools(private val phone: Phone, temporary: Boolean, canPick: Boolean, ask:
                 ?.let { ToolResult.Success(noticeLines(it, args["app"]?.jsonPrimitive?.content, now.toLocalDate())) }
                 ?: ToolResult.Error("Couldn't read the notifications. The user can try again in a moment.")
             "find_files" -> files.find(args.text("query"))
-            "read_file" -> files.read(args.text("id"))
+            "read_file" -> files.read(args.text("file"), trace)
             "flashlight" -> phone.device.switchLight(args.getValue("on").jsonPrimitive.boolean)
             "media_control" -> phone.media.control(args.text("action"))
             "volume" -> phone.media.change(args["direction"]?.jsonPrimitive?.content, args["percent"]?.jsonPrimitive?.int)
@@ -84,20 +87,21 @@ class Tools(private val phone: Phone, temporary: Boolean, canPick: Boolean, ask:
     }
 
     // What another app does. Throws IllegalArgumentException with a message for the model when the request can't be prepared.
-    private fun prepare(call: ToolCall): AppAction {
+    private fun prepare(call: ToolCall, trace: Trace): AppAction {
         val args = call.args
         return when (call.name) {
             "set_timer" -> ClockTools.timer(args)
             "set_alarm" -> ClockTools.alarm(args, now)
             "stop_ringing_timers" -> ClockTools.stopRinging()
             "show_timers" -> ClockTools.showTimers()
-            "call", "draft_email", "add_contact" -> contacts.prepare(call)
-            "draft_message" -> contacts.prepare(call, memory.messagingApp())
+            "call", "draft_email", "draft_message", "add_contact" -> contacts.prepare(
+                call, person = args.find("to")?.takeIf(::isName)?.let { memory.find("person", it) },
+                messagingApp = if (call.name == "draft_message") memory.messagingApp() else null, trace)
             "navigate" -> navigate(args, memory.place(args.text("destination")))
             "open_app" -> openApp(args.text("name"), phone.apps.installed())
             "web_search" -> webSearch(args)
-            "open_file" -> files.open(args.text("id"))
-            "share_file" -> files.share(args.text("id"))
+            "open_file" -> files.open(args.text("file"), trace)
+            "share_file" -> files.share(args.text("file"), trace)
             "share_text" -> shareText(args)
             "play_music" -> playMusic(args)
             "open_settings" -> openSettings(args.text("panel"))

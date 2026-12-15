@@ -6,6 +6,7 @@ class Script(private vararg val replies: String) : Model {
     private var next = 0
     var context = "SYSTEM"
     var restarts = 0
+    val afterActions = mutableListOf<Boolean>() // for each reply, whether it followed an action that worked
     val template = StringBuilder() // the parts where control markers are real
     override val systemTokens = context.length
     override fun used() = context.length
@@ -14,8 +15,9 @@ class Script(private vararg val replies: String) : Model {
         template.append(turn.before).append(turn.after)
         context += turn.before + turn.userText + turn.after
     }
-    override fun write(turn: ModelConfig.Turn, limit: Int, show: (String) -> Unit): Reply {
+    override fun write(turn: ModelConfig.Turn, limit: Int, afterAction: Boolean, show: (String) -> Unit): Reply {
         read(turn)
+        afterActions += afterAction
         val reply = replies[next++]
         context += reply.take(limit)
         return Reply(reply.take(limit), minOf(reply.length, limit), if (reply.length > limit) Ending.TOKEN_LIMIT else Ending.DONE)

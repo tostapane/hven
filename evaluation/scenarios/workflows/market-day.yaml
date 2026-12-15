@@ -24,8 +24,7 @@ objectives:
 solution:
   - - find_events: {date: today}
     - Good morning! You set up the market stall from 7:00 to 10:00.
-  - - find_files: {query: january sales}
-    - read_file: {id: "1"}
+  - - read_file: {file: january}
     - calculate: {expression: 182000 + 164500 + 201000 + 176500}
     - The stall made ₦724,000 in January.
   - - add_note: {text: "January sales: ₦724,000"}
@@ -34,11 +33,9 @@ solution:
     - That's ₦72,400.
   - - calculate: {expression: 72400 / 4}
     - ₦18,100 a week.
-  - - add_reminder: {text: Move the money, date: monday, time: 8am}
+  - - add_reminder: {text: Move the money, when: monday 8am}
     - I'll remind you on Monday at 8:00.
-  - - find_reminders: {query: move the money}
-    - edit_reminder: {id: "11", date: tuesday, time: 8am}
+  - - edit_reminder: {reminder: move the money, when: tuesday 8am}
     - It's on Tuesday at 8:00 now.
-  - - find_contact: {name: sister}
-    - draft_message: {number: "+2348031230001", text: "We made 724,000 in January!"}
+  - - draft_message: {to: sister, text: "We made 724,000 in January!"}
   - - You too!

@@ -356,7 +356,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             else -> {
                 val turn = if (request.raw) ModelConfig.Turn("", passage, "")
                     else model.turn("Continue this passage.\n\n$passage", isFirstTurn = true, now)
-                if (run.write(turn, 0, request.probe, show).ending == Ending.DONE) "answered" else "error"
+                if (run.write(turn, 0, request.probe, show = show).ending == Ending.DONE) "answered" else "error"
             }
         }
     }

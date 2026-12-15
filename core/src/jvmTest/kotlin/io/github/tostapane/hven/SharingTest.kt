@@ -53,6 +53,6 @@ class SharingTest {
         assertEquals("Web search\n\nQuery: weather Milan", approvalText(call("web_search(query='weather Milan')")))
         assertEquals("Add to list\n\nList: shopping\nItems: milk, eggs", approvalText(call("add_to_list(list='shopping', items=['milk', 'eggs'])")))
         assertEquals("Set timer\n\nDuration: 10m\nLabel: pasta", approvalText(call("set_timer(duration='10m', label='pasta')")))
-        assertEquals("Share file\n\nCV.pdf (Documents/)", approvalText(call("share_file(id=2)"), "CV.pdf (Documents/)"))
+        assertEquals("Share file\n\nCV.pdf (Documents/)", approvalText(call("share_file(file='#2')"), "CV.pdf (Documents/)"))
     }
 }

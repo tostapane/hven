@@ -196,16 +196,16 @@ internal class Question(val title: String, val details: String, val button: Stri
 // summary: what the tool shows before acting. approval: it asks only because this chat contains shared text.
 internal fun question(summary: String, approval: Boolean): Question {
     val first = summary.lineSequence().first()
-    val details = withoutIds(summary.substringAfter('\n', "")).trim()
+    val details = summary.substringAfter('\n', "").trim()
     val verb = first.substringBefore(' ').removeSuffix(":")
     return when {
         approval -> Question("$first?", details, "Allow")
         verb == "Call" -> Question("Start this call?", first.removePrefix("Call ").removeSuffix("?"), "Call")
-        verb in setOf("Delete", "Forget", "Change", "Edit", "Remember") -> Question(
+        verb in setOf("Delete", "Forget", "Change", "Edit", "Remember", "Share") -> Question(
             if (first.endsWith(":")) "$verb this?" else "$first?", details,
-            if (verb == "Delete" || verb == "Forget") verb else "Save", destructive = verb == "Delete" || verb == "Forget",
+            if (verb in setOf("Delete", "Forget", "Share")) verb else "Save", destructive = verb == "Delete" || verb == "Forget",
         )
-        else -> Question("Go ahead?", withoutIds(summary), "Confirm")
+        else -> Question("Go ahead?", summary, "Confirm")
     }
 }
 
@@ -224,7 +224,7 @@ internal fun QuestionPage(question: Question, onNo: () -> Unit, onYes: () -> Uni
 internal fun ChoicePage(title: String, summary: String?, options: List<String>, onNo: () -> Unit, onPick: (Int) -> Unit) {
     val opened = remember { SystemClock.uptimeMillis() }
     SheetPage(title) {
-        if (summary != null) Explanation(withoutIds(summary), Modifier.padding(bottom = 8.dp))
+        if (summary != null) Explanation(summary, Modifier.padding(bottom = 8.dp))
         options.forEachIndexed { index, option ->
             Text(option, Modifier.fillMaxWidth().clickable(role = Role.Button) { if (SystemClock.uptimeMillis() - opened > 400) onPick(index) }
                 .padding(vertical = 14.dp))

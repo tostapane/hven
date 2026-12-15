@@ -40,10 +40,12 @@ data class CalendarEvent(
     // Apply either a replacement or a relative shift to each field.
     fun edit(args: JsonObject, today: LocalDate): CalendarEvent {
         val shift = args.find("shift")?.let(::resolveShift) ?: Shift(0, 0, 0)
-        require("shift" !in args || "date" !in args) { "Give a date or a shift, not both." }
-        require(shift.minutes == 0L || "start" !in args) { "Give a start time or a shift in hours and minutes, not both." }
-        val day = args.find("date")?.let { resolveDate(it, today) } ?: date
-        val time = args.find("start")?.let(::resolveTime) ?: start
+        val asked = args.find("when")?.let { resolveWhen(it, today) } ?: When()
+        require(asked.delay == null && !asked.allDay) { "Give the new date, the new time or both." }
+        require("shift" !in args || asked.date == null) { "Give a new date or a shift, not both." }
+        require(shift.minutes == 0L || asked.time == null) { "Give a new time or a shift in hours and minutes, not both." }
+        val day = asked.date ?: date
+        val time = asked.time ?: start
         require(time != null || shift.minutes == 0L && "duration" !in args) { "Specify a start time first." }
         val moved = day.atTime(time ?: LocalTime.MIDNIGHT).plusMonths(shift.months).plusDays(shift.days).plusMinutes(shift.minutes)
         val duration = minutes(args) ?: if (allDay && time != null) 60 else minutes
@@ -67,11 +69,14 @@ data class CalendarEvent(
     companion object {
         // An event without a start is an appointment whose time is missing. All day has to be said.
         fun create(args: JsonObject, now: ZonedDateTime): CalendarEvent {
-            val start = requireNotNull(args.find("start")) { "Not saved: ask the user for the time, or use start: all day." }
-            val time = if (start == "all day") null else resolveTime(start)
+            val asked = resolveWhen(args.text("when"), now.toLocalDate())
+            require(asked.delay == null) { "Not saved: give the date and the time, not a delay." }
+            require(asked.allDay || asked.time != null) { "Not saved: ask the user for the time, or write all day after the date." }
+            val date = requireNotNull(asked.date) { "Not saved: give the date too, e.g. today 3pm." }
+            val time = asked.time
             require(time != null || "duration" !in args) { "A duration needs a start time." }
             val minutes = if (time == null) 1440 else minutes(args) ?: 60
-            return CalendarEvent(args.text("title").trim(), resolveDate(args.text("date"), now.toLocalDate()), time, minutes,
+            return CalendarEvent(args.text("title").trim(), date, time, minutes,
                 args.find("repeat")?.let(repeats::getValue), now.zone, place(args)).checked()
         }
 

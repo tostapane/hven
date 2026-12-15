@@ -79,8 +79,10 @@ Everything else gets decided when a milestone needs it.
       `--check` tries the scenarios themselves without a model: run it after changing a scenario, a tool or a check. It needs PyYAML
       (`requirements.txt`). `scenarios.py` reads them, `scenario_checks.py` grades, `scenario_report.py` writes, and
       `test_scenarios.py` tries every check on wrong records.
+      `--thinking cap:128` or `odds:32` limits the model's reasoning on the laptop (`Thinking.kt`, `inference/thinking.h`), only for experiments.
+      `--after-action` limits only the reply after an action that worked; alone, the other replies stay unrestricted.
     - `laptop_test.py`: sends a case list to the runner and checks the answers.
-    - `prompt_test.py`: compares the system prompts of `PromptVariant.kt` (A to E) with the same cases and seed for every model. Cases:
+    - `prompt_test.py`: compares the system prompts of `PromptVariant.kt` (A, B, C, and the tool lists F, G and I) with the same cases and seed for every model. Cases:
       `bench/prompts.jsonl`, results: `bench/prompts/`. The app uses A.
     - `parity_test.py`: runs the same scripted chats (`ScriptedChats.kt`, no model) on the laptop and on the phone, with the simulated storage
       and with SQLite, and compares every line. Run it after changing the tools or `Store.kt`.

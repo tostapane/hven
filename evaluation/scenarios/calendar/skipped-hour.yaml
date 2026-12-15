@@ -7,5 +7,5 @@ conversation:
 objectives:
   - {id: cooker, check: reminder, text: slow cooker, at: "2027-03-28T03:00", days: none}
 solution:
-  - - add_reminder: {text: Turn the slow cooker off, in: 1h30m}
+  - - add_reminder: {text: Turn the slow cooker off, when: in 90 minutes}
     - I'll remind you at 03:00, because the clocks go forward tonight.

@@ -23,7 +23,7 @@ internal object LlamaEngine {
 
     // Returns the handle, or 0 if the model can't be loaded, the grammar doesn't parse, or triggerText or one of
     // bannedTexts isn't one token. The grammar stays off until the model emits triggerText; the bannedTexts are
-    // never written. A negative seed means a random one.
+    // never written. A negative seed means a random one. reasoningMarkers: what opens and closes the reasoning.
     // The threads stay on the first promptThreads / generationThreads of cores (fastest first, Cpu.cores).
     external fun load(
         path: String,
@@ -45,12 +45,15 @@ internal object LlamaEngine {
         grammar: String,
         triggerText: String,
         bannedTexts: Array<String>,
+        reasoningMarkers: Array<String>,
         seed: Int,
     ): Long
 
     // Feeds before + userText + after, then blocks until the answer is complete, stop() is called,
     // the context is full, or the model wants more than maxOutput tokens (0 = no limit; fixed probes ignore it).
     // Control markers like <|im_start|> only count in before and after: in userText they're plain text.
+    // thinkingMethod and thinkingValue: see Thinking.kt. 0 leaves the reasoning alone; the rest is an ERROR for a model whose
+    // reasoning markers aren't single tokens.
     // Returns DONE, CONTEXT_FULL, ERROR or TOKEN_LIMIT.
     external fun generate(
         handle: Long,
@@ -61,6 +64,8 @@ internal object LlamaEngine {
         fixedOutput: Int = 0,
         maxOutput: Int = 0,
         counters: Boolean = false,
+        thinkingMethod: Int = 0,
+        thinkingValue: Float = 0f,
         listener: PieceListener,
     ): Int
 
@@ -109,6 +114,10 @@ internal object LlamaEngine {
     // Actual prompt, output and end tokens, prefill/decode storage bytes, and prefill/decode CPU ns.
     // Missing phase counters are -1.
     external fun tokenTrace(handle: Long): LongArray
+
+    // The last reply's reasoning: blocks, tokens, then two numbers for every block: its reasoning tokens, and how it ended
+    // (Event in thinking.h).
+    external fun thinkingTrace(handle: Long): DoubleArray
 
     // Fixed-probe wall milliseconds at output tokens 1, 16, 64, 128 and 256. Unreached times are 0.
     external fun checkpoints(handle: Long): DoubleArray

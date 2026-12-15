@@ -7,5 +7,5 @@ conversation:
 objectives:
   - {id: delivery, check: event, title: fabric delivery, date: "2027-02-01", start: "14:00", minutes: 90, location: Balogun Market}
 solution:
-  - - add_event: {title: Fabric delivery, date: monday, start: 2pm, duration: 1h30m, location: Balogun Market}
+  - - add_event: {title: Fabric delivery, when: monday 2pm, duration: 1h30m, location: Balogun Market}
     - The fabric delivery is in your calendar for Monday at 14:00.

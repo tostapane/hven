@@ -31,4 +31,7 @@ else()
     find_package(JNI REQUIRED)
     target_include_directories(hven PRIVATE ${JNI_INCLUDE_DIRS})
     target_link_libraries(hven PRIVATE llama)
+    # Checks thinking.h with a model's vocabulary, without inference: built and run by hand (see the file).
+    add_executable(thinking_test EXCLUDE_FROM_ALL thinking_test.cpp)
+    target_link_libraries(thinking_test PRIVATE llama)
 endif()

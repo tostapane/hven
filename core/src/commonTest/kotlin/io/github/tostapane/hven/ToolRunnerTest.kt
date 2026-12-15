@@ -14,6 +14,7 @@ class ToolRunnerTest {
         {"name":"read_notifications","parameters":{"properties":{},"required":[]},"hven":{"kind":"read"}},
         {"name":"web_search","parameters":{"properties":{},"required":[]},"hven":{"kind":"action"}},
         {"name":"add_event","parameters":{"properties":{},"required":[]},"hven":{"kind":"action","permissions":["$CALENDAR"]}},
+        {"name":"call","parameters":{"properties":{"to":{"type":"string"}},"required":["to"]},"hven":{"kind":"action","confirm":true}},
         {"name":"remember","parameters":{"properties":{"kind":{"type":"string"}},"required":["kind"]},"hven":{"kind":"action","confirm":true}}
     ]""")
     private val allowed = mutableSetOf<String>()
@@ -73,6 +74,15 @@ class ToolRunnerTest {
         runner = runner(temporary = true)
         run("remember(kind='person')")
         assertTrue(asked.isEmpty())
+    }
+
+    // A name is looked up in the contacts. A number isn't.
+    @Test
+    fun onlyNamesReadContacts() {
+        run("call(to='+39 333 1112222')")
+        assertTrue(asked.isEmpty())
+        run("call(to='Marco')")
+        assertEquals(listOf(CONTACTS), (asked.single() as ToolResult.NeedsPermission).permissions)
     }
 
     // Lasts for the whole chat: only New chat lifts it.

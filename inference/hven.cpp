@@ -39,6 +39,7 @@
 #include "gguf.h"
 #include "llama.h"
 #include "llama-model.h"
+#include "thinking.h"
 
 // Dense LFM matrices. The tied token table also serves lookups, so it stays mapped.
 static constexpr char LFM_SHARED_MATRICES[] =
@@ -84,6 +85,7 @@ struct Engine {
     llama_model *model;
     llama_context *ctx;
     llama_sampler *sampler;
+    Thinking *thinking;  // a step of sampler, which owns it
     llama_batch_ext *batch;
     Prefetcher *prefetcher;  // null for models without experts or with prefetching off
     int random_access_ranges;
@@ -181,18 +183,6 @@ static std::string bytes_from_java(JNIEnv *env, jbyteArray array) {
     std::string s(env->GetArrayLength(array), '\0');
     env->GetByteArrayRegion(array, 0, s.size(), reinterpret_cast<jbyte *>(s.data()));
     return s;
-}
-
-// Length of the longest prefix of s that doesn't end halfway through a UTF-8 character.
-// A token can stop in the middle of one (emoji, accented letters); the rest comes with the next token.
-static size_t complete_utf8_len(const std::string &s) {
-    size_t i = s.size();
-    // Step back over continuation bytes (10xxxxxx) to the first byte of the last character.
-    while (i > 0 && s.size() - i < 3 && (static_cast<unsigned char>(s[i - 1]) & 0xC0) == 0x80) i--;
-    if (i == 0) return s.size();
-    unsigned char lead = s[i - 1];
-    size_t needed = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
-    return s.size() - (i - 1) >= needed ? s.size() : i - 1;
 }
 
 // Appends the tokens of text to out. With parse_special, control markers like <|im_start|> become
@@ -481,7 +471,8 @@ Java_io_github_tostapane_hven_LlamaEngine_load(JNIEnv *env, jobject /* this */, 
                                                jfloat repeat_penalty, jboolean repack, jboolean repack_non_experts,
                                                jint prefetch_threads, jint warm_mb,
                                                jint prompt_chunk, jboolean random_access, jstring grammar,
-                                               jstring trigger_text, jobjectArray banned_texts, jint seed) {
+                                               jstring trigger_text, jobjectArray banned_texts, jobjectArray reasoning_markers,
+                                               jint seed) {
     llama_log_set(log_llama, nullptr);
     llama_backend_init();
 
@@ -549,6 +540,17 @@ Java_io_github_tostapane_hven_LlamaEngine_load(JNIEnv *env, jobject /* this */, 
         banned.push_back({tokens[0], -INFINITY});
     }
 
+    // The experiment on reasoning needs the markers as single tokens. Other models load without it.
+    std::array<llama_token, 2> markers{LLAMA_TOKEN_NULL, LLAMA_TOKEN_NULL};
+    for (int i = 0; i < 2; i++) {
+        auto text = (jstring) env->GetObjectArrayElement(reasoning_markers, i);
+        const char *c_text = env->GetStringUTFChars(text, nullptr);
+        std::vector<llama_token> tokens;
+        if (tokenize(vocab, c_text, false, true, tokens) && tokens.size() == 1) markers[i] = tokens[0];
+        env->ReleaseStringUTFChars(text, c_text);
+        env->DeleteLocalRef(text);
+    }
+
     // How the next token is picked from the model's predictions.
     llama_sampler *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
     llama_sampler_chain_add(sampler, grammar_sampler);  // first: later steps see only allowed tokens
@@ -557,13 +559,15 @@ Java_io_github_tostapane_hven_LlamaEngine_load(JNIEnv *env, jobject /* this */, 
     }
     // Penalize tokens seen in the last 64 (llama.cpp's default window), to avoid repetition.
     llama_sampler_chain_add(sampler, llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 64, repeat_penalty, 0.0f, presence_penalty));
+    auto *thinking = new Thinking{vocab, markers[0], markers[1], trigger, temperature};
+    llama_sampler_chain_add(sampler, llama_sampler_init(&thinking_sampler, thinking));
     llama_sampler_chain_add(sampler, llama_sampler_init_top_k(top_k));
     llama_sampler_chain_add(sampler, llama_sampler_init_top_p(top_p, 1));
     llama_sampler_chain_add(sampler, llama_sampler_init_temp(temperature));
     // A negative seed means a random one; the benchmark fixes it so the same build gives the same text.
     llama_sampler_chain_add(sampler, llama_sampler_init_dist(seed < 0 ? LLAMA_DEFAULT_SEED : seed));
 
-    auto *engine = new Engine{model, ctx, sampler, llama_batch_ext_init(ctx), prefetcher, random_access_ranges,
+    auto *engine = new Engine{model, ctx, sampler, thinking, llama_batch_ext_init(ctx), prefetcher, random_access_ranges,
                               nullptr, nullptr, nullptr, nullptr, false};
     engine->cores.resize(env->GetArrayLength(cores));
     env->GetIntArrayRegion(cores, 0, engine->cores.size(), engine->cores.data());
@@ -663,7 +667,8 @@ extern "C" JNIEXPORT jint JNICALL
 Java_io_github_tostapane_hven_LlamaEngine_generate(JNIEnv *env, jobject /* this */, jlong handle,
                                                    jbyteArray before, jbyteArray user_text,
                                                    jbyteArray after, jint fixed_prompt, jint fixed_output,
-                                                   jint max_output, jboolean counters, jobject listener) {
+                                                   jint max_output, jboolean counters, jint thinking_method,
+                                                   jfloat thinking_value, jobject listener) {
     auto *engine = reinterpret_cast<Engine *>(handle);
     pin_threads(engine);
     engine->stop_requested = false;
@@ -674,6 +679,10 @@ Java_io_github_tostapane_hven_LlamaEngine_generate(JNIEnv *env, jobject /* this 
     engine->generate_ms = 0;
     bool fixed = fixed_prompt > 0;
     if (!fixed) llama_sampler_reset(engine->sampler);
+    Thinking *thinking = engine->thinking;
+    if (thinking_method != Thinking::OFF && (thinking->open == LLAMA_TOKEN_NULL || thinking->close == LLAMA_TOKEN_NULL)) return 2;
+    thinking->method = thinking_method;
+    thinking->value = thinking_value;
     const llama_vocab *vocab = llama_model_get_vocab(engine->model);
     llama_memory_t memory = llama_get_memory(engine->ctx);
 
@@ -864,6 +873,17 @@ Java_io_github_tostapane_hven_LlamaEngine_tokenTrace(JNIEnv *env, jobject /* thi
                       delta(trace.first.cpu_ns, trace.finish.cpu_ns)};
     jlongArray array = env->NewLongArray(std::size(values));
     env->SetLongArrayRegion(array, 0, std::size(values), values);
+    return array;
+}
+
+// What the last reply's reasoning did: blocks, tokens, then how each block ended (thinking.h).
+extern "C" JNIEXPORT jdoubleArray JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_thinkingTrace(JNIEnv *env, jobject /* this */, jlong handle) {
+    auto *thinking = reinterpret_cast<Engine *>(handle)->thinking;
+    std::vector<jdouble> values{static_cast<double>(thinking->blocks), static_cast<double>(thinking->tokens)};
+    values.insert(values.end(), thinking->events.begin(), thinking->events.end());
+    jdoubleArray array = env->NewDoubleArray(values.size());
+    env->SetDoubleArrayRegion(array, 0, values.size(), values.data());
     return array;
 }
 

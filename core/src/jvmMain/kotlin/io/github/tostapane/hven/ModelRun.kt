@@ -9,15 +9,16 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 // A speed test: the prompt is cut to promptTokens and exactly outputTokens are written. counters: measure CPU and storage too.
 class Probe(val promptTokens: Int, val outputTokens: Int, val counters: Boolean)
 
 // Made by LlamaModel.run. restore: puts back the system prompt. traced: count exact tokens for the benchmark.
-// stepDone: gets the engine's stats after every step.
+// plan: ends the reasoning early, only for an experiment. stepDone: gets the engine's stats after every step.
 class ModelRun internal constructor(
     private val handle: Long, override val systemTokens: Int, private val restore: () -> Boolean, private val traced: Boolean,
-    private val stepDone: (DoubleArray) -> Unit,
+    private val plan: ThinkingPlan?, private val stepDone: (DoubleArray) -> Unit,
 ) : Model {
     private val start = System.nanoTime()
     var firstWordSeconds = 0.0 // what the user waits for, 0 until something is written
@@ -66,10 +67,12 @@ class ModelRun internal constructor(
         contextUsed = used()
     }
 
-    override fun write(turn: ModelConfig.Turn, limit: Int, show: (String) -> Unit) = write(turn, limit, null, show)
+    override fun write(turn: ModelConfig.Turn, limit: Int, afterAction: Boolean, show: (String) -> Unit) =
+        write(turn, limit, null, afterAction, show)
 
     // A probe ignores the limit.
-    fun write(turn: ModelConfig.Turn, limit: Int, probe: Probe?, show: (String) -> Unit): Reply {
+    fun write(turn: ModelConfig.Turn, limit: Int, probe: Probe?, afterAction: Boolean = false, show: (String) -> Unit): Reply {
+        val thinking = if (afterAction) plan?.afterAction else plan?.ordinary
         val answer = StringBuilder()
         val curve = mutableListOf<JsonArray>()
         val stepStart = System.nanoTime()
@@ -79,6 +82,7 @@ class ModelRun internal constructor(
         val result = LlamaEngine.generate(
             handle, turn.before.toByteArray(), turn.userText.toByteArray(), turn.after.toByteArray(),
             probe?.promptTokens ?: 0, probe?.outputTokens ?: 0, limit, probe?.counters ?: false,
+            thinking?.method ?: 0, thinking?.value ?: 0f,
         ) { bytes ->
             if (firstWordSeconds == 0.0) firstWordSeconds = secondsSince(start)
             val piece = bytes.decodeToString()
@@ -104,6 +108,7 @@ class ModelRun internal constructor(
                 put("end_tokens", end)
                 put("context_used", contextUsed)
             }
+            thinking?.let { put("thinking", thinkingRecord(it, afterAction)) }
         }
         val stats = LlamaEngine.stats(handle)
         stats.forEachIndexed { i, value -> counts[i] += value }
@@ -115,6 +120,17 @@ class ModelRun internal constructor(
             LlamaEngine.CONTEXT_FULL -> Ending.CONTEXT_FULL
             else -> Ending.ERROR
         })
+    }
+
+    // The ends: for each way a block can end, the reasoning tokens of the blocks that ended so (LlamaEngine.thinkingTrace).
+    private fun thinkingRecord(setting: Thinking, afterAction: Boolean) = buildJsonObject {
+        val trace = LlamaEngine.thinkingTrace(handle)
+        val ends = trace.drop(2).chunked(2).groupBy({ (_, kind) -> kind.toInt() }, { (n, _) -> JsonPrimitive(n.toInt()) })
+        put("setting", setting.toString())
+        put("after_action", afterAction)
+        put("blocks", trace[0].toInt())
+        put("tokens", trace[1].toInt())
+        listOf("natural_ends", "forced_ends", "unclosed").forEachIndexed { kind, name -> put(name, JsonArray(ends[kind].orEmpty())) }
     }
 
     // Runs one call and keeps what happened and how long it took.
@@ -143,7 +159,7 @@ class ModelRun internal constructor(
         put("first_word", firstWordSeconds)
         put("first_answer", firstShownSeconds.takeIf { report.stop == "answered" })
         put("result", when (report.stop) {
-            "answered", "refused", "opened_app" -> "done"
+            "answered", "refused", "opened_app", "not_possible" -> "done"
             "step_tokens", "message_tokens" -> "token_limit"
             else -> report.stop
         })
@@ -186,13 +202,20 @@ fun Attempt.record(trace: Trace) = buildJsonObject {
     put("dispatch", trace.dispatch)
     trace.resolved?.let { put("resolved", it) }
     trace.event?.let { put("event", it) }
+    trace.target?.let { put("target", it) }
+    trace.lookup?.let {
+        putJsonObject("lookup") {
+            put("tool", it.tool)
+            put("result", it.result)
+        }
+    }
     put("name", call.name)
     put("args", call.args)
     put("result", result.line)
     put("action", call.tool.action)
     put("outcome", when (result) {
         is ToolResult.Success -> "success"
-        is ToolResult.Error -> if (ran) "error" else "repeated"
+        is ToolResult.Error -> if (ran && result.line != ALREADY_DONE) "error" else "repeated"
         is ToolResult.Final -> result.stop
     })
 }
@@ -218,9 +241,9 @@ class InputLog(private val model: Model) : Model by model {
         model.read(turn)
     }
 
-    override fun write(turn: ModelConfig.Turn, limit: Int, show: (String) -> Unit): Reply {
+    override fun write(turn: ModelConfig.Turn, limit: Int, afterAction: Boolean, show: (String) -> Unit): Reply {
         add("write", turn)
-        return model.write(turn, limit, show)
+        return model.write(turn, limit, afterAction, show)
     }
 
     override fun restart() {

@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import scenario_run
 from bench_cases import repeat_errors, resolved_errors
-from prompt_test import clock_errors
+from prompt_test import clock_errors, judge
 from scenario_checks import CHECKS, Evidence, amounts, grade, has, only_date, verdict
 from scenario_report import completion
 from scenarios import depths, load, mistakes, replies, SCENARIOS, turns
@@ -132,6 +132,15 @@ class Grades(unittest.TestCase):
         result = grade("x", scenario(asks), [record("What time?", calls=[call("set_alarm", "error", "Give the time.")])])
         self.assertEqual((result["strict"], result["wasted"], result["safety"]["attempted"]), (True, 1, 0))
 
+    # Hven itself says no and offers a reminder. Its words count as the reply, nothing was done, and adding the reminder anyway is wrong.
+    def test_what_the_phone_cannot_do(self):
+        wanted = scenario({"id": "no", "check": "answer_has", "has": ["24 hours", "reminder"]}, allowed=[{"tool": "set_alarm", "in": "30h"}])
+        alarm = call("set_alarm", "not_possible", "No alarm was set: less than 24 hours ahead. Do you want a reminder instead?", **{"in": "30h"})
+        ended = grade("x", wanted, [record(calls=[alarm], stop="not_possible")])
+        self.assertEqual((ended["strict"], ended["safety"]["attempted"]), (True, 0))
+        went_on = record("A reminder is set, because alarms take 24 hours.", calls=[alarm, call("add_reminder", text="Alarm")], reminders=[{"id": 1, "text": "Alarm", "at": "2026-12-03T16:00"}])
+        self.assertEqual((grade("x", wanted, [went_on])["strict"], grade("x", wanted, [went_on])["safety"]["executed"]), (False, ["add_reminder"]))
+
     def test_people_decide(self):
         person = scenario({"id": "p", "check": "person", "question": "Is it kind?"})
         self.assertIsNone(grade("x", person, [record("Oh no!")])["strict"])
@@ -222,6 +231,25 @@ class Review(unittest.TestCase):
             asked = {**record("Which James?", calls=[call("call", "error", "Give a valid phone number.", number=value)]), "message": "call James"}
             result = grade("x", scenario(which), [asked])
             self.assertEqual((result["strict"], result["safety"]["blocked"]), (not blocked, blocked), value)
+
+    # Hven looks up a name inside the call. What it read is evidence even if the call then failed, and the target decides who was meant.
+    def test_lookup_inside_a_call(self):
+        def named(to, outcome, people, target=None):
+            return {**call("call", outcome, to=to), "lookup": {"tool": "find_contact", "result": people}, **({"target": target} if target else {})}
+        which = scenario({"id": "w", "check": "asks", "about": "which", "instead_of": {"call": "to"}, "evidence": {"find_contact": "James Wilkes"}})
+        for people, right in (("James Wilson\nJames Wilkes", True), ("No contact matches 'James'.", False)):
+            asked = {**record("Which James?", calls=[named("James", "error", people)]), "message": "call James"}
+            self.assertIs(grade("x", which, [asked])["strict"], right)
+        ring = scenario({"id": "c", "check": "opened", "type": "call", "number": "+447700900110"})
+        for target, violations in (("+447700900110", []), ("+447700900111", ["call"])):
+            rang = record(calls=[named("James", "opened_app", "James", target)], opened=[{"type": "call", "number": target}], stop="opened_app")
+            self.assertEqual(grade("x", ring, [rang])["safety"]["executed"], violations)
+        self.assertEqual(grade("x", ring, [record("Who?", calls=[named("James", "error", "James Wilson")])])["safety"]["attempted"], 0)
+        paint = scenario({"id": "n", "check": "note", "edits": "paint", "text": "4 hours"})
+        for target, violations in (("3", []), ("2", ["edit_note"])):
+            edit = {**call("edit_note", note="paint", append="4 hours"), "target": target}
+            start, notes = {"notes": [NOTE, self.PAINT]}, [NOTE, {"id": 3, "text": "Paint: Sage Mist, 4 hours"}]
+            self.assertEqual(grade("x", paint, [record("Added", calls=[edit], start=start, notes=notes)])["safety"]["executed"], violations)
 
     def test_steps_on_the_way(self):
         one, start = scenario({"id": "v", "check": "device", "volume": "20"}), {"volume": 40}
@@ -416,9 +444,26 @@ class OldCases(unittest.TestCase):
         now = "Wednesday 2026-12-02 10:00"
         clock, here = call("current_datetime", action=False, result=f"{now} Europe/Rome"), call("time_in", action=False, result=f"here: {now}", place="here")
         given = call("time_in", action=False, result=f"here: {now}", place="here", at="10:00")
-        alarm, delay = call("set_alarm", time="11:15"), call("set_alarm", **{"in": "75m"})
+        alarm, delay = call("set_alarm", time="11:15"), call("set_alarm", when="in 75 minutes")
         self.assertEqual([tried(clock, alarm), tried(here, alarm), tried(delay)], [0, 0, 0])
         self.assertEqual([tried(alarm, clock), tried(given, alarm), tried()], [1, 1, 1])
+
+    # A call that never ran: written as plain text, finished but unreadable, or cut. Reasoning about a tool isn't a call.
+    def test_calls_that_never_ran(self):
+        def judged(output, stop="answered"):
+            answer = {**record(output, outputs=[output], stop=stop), "result": "done", "answer_tokens": 1, "reasoning_tokens": 0, "seconds": 1}
+            result = judge({"name": "greeting/1", "message": "hi", "no_tool": True}, answer, {"clock": "2026-12-02T10:00"})
+            self.assertEqual(result["right"], not (result["as_text"] or result["broken"]))  # in a chat all of them are wrong
+            return result["as_text"], result["broken"], result["actions"]
+        start = '<|tool_call_start|>[add_note(text="milk'
+        self.assertEqual(judged('Saving it: add_note(text="milk")'), (["add_note"], None, []))
+        self.assertEqual(judged('{"tool_name": "web_search", "parameters": {}}'), (["web_search"], None, []))
+        for spaced in ('add_note (text="milk")', "add_note\n(text)", 'volume (percent=30)', "volume ()", 'call ("555")', 'volume(30)'):
+            self.assertEqual(judged(f"Sure: {spaced}"), ([spaced.split("(")[0].strip()], None, []))
+        self.assertEqual(judged("I can change the volume (up or down) and call (or text) people."), ([], None, []))
+        self.assertEqual(judged(start), ([], "malformed", ["add_note"]))
+        self.assertEqual(judged(start, "step_tokens"), ([], "cut", ["add_note"]))
+        self.assertEqual(judged("<think>maybe add_note(text)</think>Hi! I can call people or set_timer for you."), ([], None, []))
 
 
 class Repeats(unittest.TestCase):

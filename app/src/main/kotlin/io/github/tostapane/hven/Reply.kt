@@ -50,7 +50,7 @@ class LiveReply(config: ModelConfig) {
             else -> StepState.FAILED
         }
         val last = stop != null && state != StepState.CANCELLED
-        parts += step.copy(state = state, result = if (last) "" else withoutIds(result.line))
+        parts += step.copy(state = state, result = if (last) "" else withoutIds(step.tool, result))
         if (last) parts += Part.Answer(result.line)
     }
 

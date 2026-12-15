@@ -26,9 +26,10 @@ class CalendarToolsTest {
         val search = "find_free_time(duration='1h', date='tomorrow')"
         assertEquals("""Free for at least 60 min, between 09:00 and 18:00:
             |Thursday 2026-12-03 09:45 to 12:30
-            |Thursday 2026-12-03 16:00 to 18:00""".trimMargin(), run(search))
-        assertTrue(run("add_event(title='Dentist', date='2026-12-03', start='4:30pm')").startsWith("Added: id 1: Dentist"))
-        assertEquals("Thursday 2026-12-03 09:45 to 12:30", run(search).lines().drop(1).single())
+            |Thursday 2026-12-03 16:00 to 18:00
+            |Today is Wednesday 2026-12-02.""".trimMargin(), run(search))
+        assertTrue(run("add_event(title='Dentist', when='2026-12-03 4:30pm')").startsWith("Added: #1: Dentist"))
+        assertEquals("Thursday 2026-12-03 09:45 to 12:30", run(search).lines()[1])
         assertTrue(run("find_free_time(duration='30m', date='next monday')").startsWith("No free time"))
         assertTrue("Busy all day Monday 2026-12-07: Conference" in run("find_free_time(duration='30m', date='next monday')"))
         assertTrue("2026-12-05 09:00 to 18:00" in run("find_free_time(duration='9h', date='this weekend')"))
@@ -40,19 +41,19 @@ class CalendarToolsTest {
         run("edit_events(ids=[1], shift='+30m')")
         assertTrue(run("find_events(date='tomorrow', query='lunch')").let { "13:00" in it && "Trattoria" in it })
         run("edit_events(ids=[2], location='')")
-        assertEquals("Thursday 2026-12-03:\nid 3: Lunch with Anna, Thursday 2026-12-03 13:00, 60 min", run("find_events(date='tomorrow', query='lunch')"))
+        assertEquals("Thursday 2026-12-03:\n#3: Lunch with Anna, Thursday 2026-12-03 13:00, 60 min\nToday is Wednesday 2026-12-02.", run("find_events(date='tomorrow', query='lunch')"))
     }
 
     @Test
     fun repeatsLikeARealCalendar() {
-        fun count(query: String, to: String) = run("find_events(date='today', until='$to', query='$query')").lines().count { "id " in it }
+        fun count(query: String, to: String) = run("find_events(date='today', until='$to', query='$query')").lines().count { '#' in it }
         assertEquals(8, count("standup", "2026-12-11"))
-        run("add_event(title='Rent', date='2026-12-31', start='all day', repeat='monthly')")
+        run("add_event(title='Rent', when='2026-12-31 all day', repeat='monthly')")
         assertEquals(3, count("rent", "2027-04-15")) // December, January, March: no 31st in February
         run("delete_events(ids=[2], date='2026-12-03')")
         assertEquals(7, count("standup", "2026-12-11"))
         run("find_events(date='2026-12-11', query='gym')")
-        val gym = run("find_events(date='2026-12-11', query='gym')").substringAfter("id ").substringBefore(":")
+        val gym = run("find_events(date='2026-12-11', query='gym')").substringAfter('#').substringBefore(":")
         run("edit_events(ids=[$gym], shift='+1d')")
         assertTrue("Saturday 2026-12-05" in run("find_events(date='2026-12-05', query='gym')"))
     }
@@ -64,20 +65,20 @@ class CalendarToolsTest {
         // Adds a series, finds one occurrence, edits it, and lists when the series then happens.
         fun dates(start: String, repeat: String, seen: String, change: String): String {
             val title = "Series${++id}"
-            val add = "add_event(title='$title', date='$start', start='9am', repeat='$repeat')"
+            val add = "add_event(title='$title', when='$start 9am', repeat='$repeat')"
             if ("in the past" in run(add)) {
                 calendar.beginTurn()
                 run(add)
             }
-            val found = run("find_events(date='$seen', query='$title')").substringAfter("id ").substringBefore(":")
+            val found = run("find_events(date='$seen', query='$title')").substringAfter('#').substringBefore(":")
             val reply = run("edit_events(ids=[$found], $change)")
             if (!reply.startsWith("Updated")) return reply
-            return Regex("id .*?day (\\S+)").findAll(run("find_events(date='2027-01-01', until='2027-04-30', query='$title')")).joinToString(" ") { it.groupValues[1] }
+            return Regex("#.*?day (\\S+)").findAll(run("find_events(date='2027-01-01', until='2027-04-30', query='$title')")).joinToString(" ") { it.groupValues[1] }
         }
         assertEquals("2027-02-15 2027-03-15 2027-04-15", dates("2027-01-15", "monthly", "2027-02-15", "shift='+1mo'"))
-        assertEquals("2027-01-18 2027-02-18 2027-03-18 2027-04-18", dates("2027-01-15", "monthly", "2027-02-15", "date='2027-02-18'"))
+        assertEquals("2027-01-18 2027-02-18 2027-03-18 2027-04-18", dates("2027-01-15", "monthly", "2027-02-15", "when='2027-02-18'"))
         assertEquals("2027-03-10", dates("2026-02-10", "yearly", "2027-02-10", "shift='+1mo'"))
-        assertEquals("2027-01-31 2027-03-31", dates("2027-01-31", "monthly", "2027-03-31", "start='8am'"))
+        assertEquals("2027-01-31 2027-03-31", dates("2027-01-31", "monthly", "2027-03-31", "when='8am'"))
         // Weekly series keep the weekday the user saw.
         assertTrue(dates("2027-01-06", "weekly", "2027-02-03", "shift='+1mo'").startsWith("2027-02-03 2027-02-10"))
         // April 30 would need a February 30.
@@ -88,8 +89,8 @@ class CalendarToolsTest {
     @Test
     fun knowsWhatHasPassed() {
         fun refused(event: String) = "in the past" in run("add_event(title='x', $event)")
-        for (event in listOf("date='today', start='all day'", "date='today', start='10:00'", "date='today', start='6pm'")) assertEquals(event, false, refused(event))
-        for (event in listOf("date='yesterday', start='all day'", "date='2022-01-25', start='3pm'", "date='today', start='9:59'")) assertEquals(event, true, refused(event))
+        for (event in listOf("when='today all day'", "when='today 10:00'", "when='today 6pm'")) assertEquals(event, false, refused(event))
+        for (event in listOf("when='yesterday all day'", "when='2022-01-25 3pm'", "when='today 9:59'")) assertEquals(event, true, refused(event))
     }
 
     // The reply names the days it searched, also when they are empty.
@@ -98,7 +99,7 @@ class CalendarToolsTest {
         val week = run("find_events(date='next week')").lines()
         assertEquals("Monday 2026-12-07 to Sunday 2026-12-13:", week.first())
         assertTrue(week.any { "Conference, Monday 2026-12-07" in it } && week.any { "standup, Friday 2026-12-11" in it })
-        assertEquals("No events, Sunday 2026-12-06.", run("find_events(date='sunday')"))
+        assertEquals("No events, Sunday 2026-12-06.\nToday is Wednesday 2026-12-02.", run("find_events(date='sunday')"))
         assertTrue("not both" in run("find_events(date='next week', until='12-20')"))
         assertTrue("is before the first" in run("find_events(date='next monday', until='friday')"))
     }
@@ -111,8 +112,8 @@ class CalendarToolsTest {
             override fun occurrences(first: LocalDate, last: LocalDate) = error("Calendar provider unavailable")
             override fun add(calendar: Long, event: CalendarEvent) = 50L.also { saved++ }
         }
-        val call = CallFormat.LFM.parse("<|tool_call_start|>[add_event(title='Dentist', date='2026-12-03', start='all day')]<|tool_call_end|>", tools)!!
-        assertEquals("Added: id 1: Dentist, Thursday 2026-12-03 all day", (CalendarTools(phone).run(call, askFirst = false, Trace(), now) as ToolResult.Success).line)
+        val call = CallFormat.LFM.parse("<|tool_call_start|>[add_event(title='Dentist', when='2026-12-03 all day')]<|tool_call_end|>", tools)!!
+        assertEquals("Added: #1: Dentist, Thursday 2026-12-03 all day", (CalendarTools(phone).run(call, askFirst = false, Trace(), now) as ToolResult.Success).line)
         assertEquals(1, saved)
     }
 

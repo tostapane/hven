@@ -38,6 +38,7 @@ class LlamaModel(
     fun load(): String? {
         if (!Cpu.supported()) return "This phone's processor isn't supported: Hven needs ARM dot product and FP16."
         limits.invalid()?.let { return it }
+        if (ModelConfig.prompt.toolList != ToolList.NATIVE && config !is Lfm25) return "Prompt ${ModelConfig.prompt} is only for LFM."
         val start = System.nanoTime()
         handle = LlamaEngine.load(
             file.path,
@@ -59,6 +60,7 @@ class LlamaModel(
             resource(config.grammarFile),
             config.toolCallStart,
             config.bannedTokens.toTypedArray(),
+            config.reasoning.toList().toTypedArray(),
             ModelConfig.seed,
         )
         loadSeconds = secondsSince(start)
@@ -130,8 +132,9 @@ class LlamaModel(
     // The same for a new chat, which can also read the prompt again.
     fun newChat() = restore() || warmUp()
 
-    // The model for one user message. traced and stepDone: see ModelRun.
-    fun run(traced: Boolean, stepDone: (DoubleArray) -> Unit = {}) = ModelRun(handle, systemTokens, ::restore, traced, stepDone)
+    // The model for one user message. traced, plan and stepDone: see ModelRun.
+    fun run(traced: Boolean, plan: ThinkingPlan? = null, stepDone: (DoubleArray) -> Unit = {}) =
+        ModelRun(handle, systemTokens, ::restore, traced, plan, stepDone)
 
     // Safe from any thread: the answer ends after the current token.
     fun stop() { if (handle != 0L) LlamaEngine.stop(handle) }

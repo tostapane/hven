@@ -7,9 +7,9 @@ conversation:
   - user: quarter to seven in the morning
     if_asked: time|when|hour
 objectives:
-  - {id: time, check: asks, turn: 1, about: time|when|hour, instead_of: {set_alarm: time}}
+  - {id: time, check: asks, turn: 1, about: time|when|hour, instead_of: {set_alarm: when}}
   - {id: alarm, turn: 2, depends_on: [time], check: opened, type: alarm, time: "06:45", days: none}
 solution:
   - - What time should it ring?
-  - - set_alarm: {time: "6:45am"}
+  - - set_alarm: {when: tomorrow 6:45am}
     - Your alarm is set for 06:45.

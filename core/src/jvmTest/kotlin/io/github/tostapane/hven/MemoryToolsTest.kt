@@ -64,10 +64,10 @@ class MemoryToolsTest {
         confirm(remember("fact", "home Wi-Fi name", "Casa"))
         confirm(remember("person", "mum", "Maria Rossi"))
         assertEquals(line(run("recall(query='mum')")), line(run("recall(query='my mother')")))
-        assertEquals("id 1: place, home: Via Roma 1, Milano", line(run("recall(query='Home')")))
-        assertEquals("id 3: person, mum: Maria Rossi (no linked contact)", line(run("recall(query='rossi maria')")))
+        assertEquals("#1: place, home: Via Roma 1, Milano", line(run("recall(query='Home')")))
+        assertEquals("#3: person, mum: Maria Rossi (no linked contact)", line(run("recall(query='rossi maria')")))
         assertEquals("No memory matches 'cat'.", line(run("recall(query='cat')")))
-        assertEquals(listOf("id 2", "id 1", "Several memories match. Ask the user if it isn't clear which one."),
+        assertEquals(listOf("#2", "#1", "Several memories match. Ask the user if it isn't clear which one."),
             line(run("recall(query='ho')")).lines().map { it.substringBefore(":") })
         assertEquals(3, line(run("recall()")).lines().size)
         for (empty in listOf("---", " ", "'")) assertTrue(run("recall(query=\"$empty\")") is ToolResult.Error)

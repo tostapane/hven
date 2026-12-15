@@ -40,7 +40,7 @@ class SimulatedPhoneTest {
     fun scriptedClockKeepsItsZone() {
         val turn = json("""{"phone": {}, "now": "2027-03-28T00:30:00+00:00", "timezone": "Europe/London"}""")
         val phone = SimulatedPhone(turn) { clock }
-        phone.run(turn, "add_reminder(text='Tea', in='1h')")
+        phone.run(turn, "add_reminder(text='Tea', when='in 1h')")
         val reminder = phone.record().getValue("state").jsonObject.getValue("reminders").jsonArray.single().jsonObject
         assertEquals("2027-03-28T02:30", reminder.text("at"))
         phone.run(json("""{"now": "2027-03-29T09:00:00+01:00", "timezone": "Europe/London"}"""))

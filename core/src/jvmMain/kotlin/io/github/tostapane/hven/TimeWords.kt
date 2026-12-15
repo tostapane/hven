@@ -1,4 +1,4 @@
-// Turns the short expressions the model writes ("next friday", "+2w", "7:30pm", "1h30m") into dates, times and
+// Turns the short expressions the model writes ("next friday", "7:30pm", "tomorrow 9am", "in 90 minutes") into dates, times and
 // durations, so the model never computes one. PromptVariant.kt explains them to the model and
 // scripts/grammar.py allows only them. Anything else is an IllegalArgumentException with a message for the model.
 package io.github.tostapane.hven
@@ -26,7 +26,30 @@ private val monthDay = Regex("(\\d{2})-(\\d{2})")
 private val isoDate = Regex("\\d{4}-\\d{2}-\\d{2}")
 private val clockTime = Regex("(\\d{1,2})(?::(\\d{2}))?(?: ?([ap])\\.?m\\.?)?")
 
+private const val CLOCK = """(\d{1,2}(?::\d{2})?(?: ?[ap]\.?m\.?)?|all day)"""
+private val clockFirst = Regex("$CLOCK(?: (.+))?")
+private val dayFirst = Regex("(.+?)(?: at)? $CLOCK")
+private val spokenUnits = mapOf("h(ou)?rs?" to "h", "min(ute)?s?" to "m", "sec(ond)?s?" to "s", "days?" to "d", "weeks?" to "w", "months?" to "mo")
+    .map { (name, unit) -> Regex("(\\d) ?$name\\b") to "$1$unit" }
+
 private fun clean(text: String) = text.trim().lowercase()
+
+// What one "when" says: a delay, or a date, a time or both. Every tool decides which of them it needs.
+class When(val date: LocalDate? = null, val time: LocalTime? = null, val allDay: Boolean = false, val delay: Duration? = null)
+
+// "tomorrow 9am", "9am tomorrow", "friday at 19:30", "friday", "9am", "friday all day", "in 90 minutes" or "in 2 days 9am".
+fun resolveWhen(text: String, today: LocalDate): When {
+    val short = clean(text).replace(Regex("^in an? "), "in 1 ").replace(" and ", " ")
+    val words = spokenUnits.fold(short) { result, (name, unit) -> result.replace(name, unit) }
+    val delay = words.removePrefix("in ")
+    if (delay != words && amounts(delay, "h|m|s") != null) return When(delay = resolveDuration(delay))
+    val (day, clock) = clockFirst.matchEntire(words)?.let { it.groupValues[2] to it.groupValues[1] }
+        ?: dayFirst.matchEntire(words)?.let { it.groupValues[1] to it.groupValues[2] } ?: (words to "")
+    return When(
+        date = if (day.isEmpty() && clock.isNotEmpty()) null else resolveDate(day.replace(Regex("^in (?=\\d)"), "+"), today),
+        time = if (clock.isEmpty() || clock == "all day") null else resolveTime(clock), allDay = clock == "all day",
+    )
+}
 
 // One date. "friday" is the first one from today on, "this friday" is in this Monday-Sunday week even if it is
 // over, "next friday" is in the week after. "12-25" is the next one from today on.
@@ -95,7 +118,7 @@ fun resolveDuration(text: String): Duration {
 }
 
 // How far to move something: whole calendar days and months, then minutes on the clock.
-internal class Shift(val months: Long, val days: Long, val minutes: Long)
+internal data class Shift(val months: Long, val days: Long, val minutes: Long)
 
 // "+2w", "-30m", "+1d2h" or "+1mo": m is minutes, mo is months.
 internal fun resolveShift(text: String): Shift {

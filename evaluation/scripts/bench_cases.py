@@ -118,6 +118,9 @@ def errors(case, answer, setup):
         return failures
     wanted = {"tool/find": ["find_files"], "tool/read": ["find_files", "read_file"],
               "tool/calendar": ["add_event"], "tool/miss": ["find_files"]}.get(name, [])
+    if name == "tool/read" and calls and "lookup" in calls[-1]:  # it named the file itself, maybe after seeing similar names
+        calls = [c for c in calls if c["outcome"] != "error" or "lookup" not in c]
+        wanted, names = ["read_file"], [c["name"] for c in calls]
     if names != wanted:
         return failures + [f"expected {wanted}, got {names}"]
     if not all(worked(c, case) for c in calls):
@@ -134,16 +137,16 @@ def errors(case, answer, setup):
         if not re.fullmatch(rf"{number}[.!]?", reply):
             failures.append(f"expected just {number}")
     elif name == "tool/find":
-        if not re.search(r"^\d+: Lucía CV\.md \(Documents/hven-test/Personal/\)", calls[0]["result"], re.M | re.I):
+        if not re.search(r"^#?\d+: Lucía CV\.md \(Documents/hven-test/Personal/\)", calls[0]["result"], re.M | re.I):
             failures.append("search did not return the fixture CV")
         if not re.search(r"\bpersonal\b", reply):
             failures.append("reply lacks the Personal folder")
     elif name == "tool/read":
-        ids = re.findall(r"^(\d+): march-invoice\.txt \(Documents/hven-test/Invoices/2026/\)", calls[0]["result"], re.M | re.I)
-        if str(calls[1]["args"].get("id")) not in ids:
-            failures.append("read ID does not point to the 2026 invoice")
+        ids = re.findall(r"^#?(\d+): march-invoice\.txt \(Documents/hven-test/Invoices/2026/\)", calls[0]["result"], re.M | re.I)
+        if str(calls[-1]["args"].get("id")) not in ids and calls[-1].get("resolved") != "march-invoice.txt (Documents/hven-test/Invoices/2026/)":
+            failures.append("it didn't read the 2026 invoice")
         amount = r"(?<![\d.,])412[,.]50?(?!\d)"
-        if not re.search(amount, calls[1]["result"]) or not re.search(amount, reply) or not re.search(r"€|\beur(?:os?)?\b", reply):
+        if not re.search(amount, calls[-1]["result"]) or not re.search(amount, reply) or not re.search(r"€|\beur(?:os?)?\b", reply):
             failures.append("invoice result or reply lacks the expected amount in EUR")
     elif name == "tool/calendar":
         if not calendar_ok(calls[0].get("event"), setup["time_zone"]):

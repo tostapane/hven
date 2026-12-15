@@ -1,7 +1,7 @@
 [
   {
     "name": "set_timer",
-    "description": "Start a countdown timer for a duration.",
+    "description": "Start a countdown in the clock app, e.g. for cooking. To be reminded of something, use add_reminder.",
     "parameters": {"type": "object", "properties": {"duration": {"type": "string", "description": "e.g. 1h30m or 45s"},
       "label": {"type": "string", "maxLength": 50, "description": "What it is for, if the user says it"}}, "required": ["duration"]},
     "hven": {"kind": "action", "formats": {"duration": "duration"}}
@@ -20,15 +20,14 @@
   },
   {
     "name": "set_alarm",
-    "description": "Set an alarm that rings at a time of day, or after a delay.",
-    "parameters": {"type": "object", "properties": {"time": {"type": "string"},
-      "in": {"type": "string", "description": "A delay, instead of time"},
-      "days": {"type": "array", "items": {"type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "daily", "weekdays", "weekends"]}, "description": "Repeat on these days. Omit to ring once"}}, "required": []},
-    "hven": {"kind": "action", "formats": {"time": "time", "in": "duration"}, "requireOne": ["time", "in"]}
+    "description": "Set an alarm in the clock app, less than 24 hours ahead. Ask if the time is missing.",
+    "parameters": {"type": "object", "properties": {"when": {"type": "string", "description": "e.g. 7am or in 75 minutes"},
+      "days": {"type": "array", "items": {"type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "daily", "weekdays", "weekends"]}, "description": "Repeat on these days. Omit to ring once"}}, "required": ["when"]},
+    "hven": {"kind": "action", "formats": {"when": "when"}}
   },
   {
     "name": "find_events",
-    "description": "Find calendar events on a date, in a period, or from date through until. Returns ids for editing and deleting.",
+    "description": "Find calendar events on a date, in a period, or from date through until. Returns ids such as #2, and today's date.",
     "parameters": {"type": "object", "properties": {
       "date": {"type": "string", "description": "A date, or a period such as next week"},
       "until": {"type": "string", "description": "The last date, for a range"},
@@ -50,30 +49,30 @@
   },
   {
     "name": "add_event",
-    "description": "Save a calendar event. If the user gives no start time and it is not all day, ask.",
+    "description": "Save a new calendar event. If the user gives no start time and it is not all day, ask.",
     "parameters": {"type": "object", "properties": {
       "title": {"type": "string"},
-      "date": {"type": "string"},
-      "start": {"type": "string", "description": "A time, or: all day"},
+      "when": {"type": "string", "description": "Date and start time, e.g. next tuesday 3pm, or friday all day"},
       "duration": {"type": "string", "description": "Default 1h"},
       "repeat": {"type": "string", "enum": ["daily", "weekdays", "weekly", "monthly", "yearly"]},
       "location": {"type": "string", "maxLength": 200}
-    }, "required": ["title", "date"]},
-    "hven": {"kind": "action", "formats": {"date": "date", "start": "start", "duration": "duration"}, "permissions": ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]}
+    }, "required": ["title", "when"]},
+    "hven": {"kind": "action", "formats": {"when": "when", "duration": "duration"}, "permissions": ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]}
   },
   {
     "name": "edit_events",
-    "description": "Change events by id from find_events or add_event. Changes apply to the whole series.",
+    "description": "Change an event after confirmation, found by words in its title and the day it is on now. Or change several by ids. A repeating event changes as a whole series, only by ids.",
     "parameters": {"type": "object", "properties": {
-      "ids": {"type": "array", "items": {"type": "integer"}},
-      "title": {"type": "string"},
-      "date": {"type": "string"},
-      "start": {"type": "string"},
+      "event": {"type": "string", "description": "Words in its title now"},
+      "on": {"type": "string", "description": "The day it is on now. Needed with event"},
+      "ids": {"type": "array", "items": {"type": "integer"}, "description": "Instead of event and on"},
+      "title": {"type": "string", "description": "New title"},
+      "when": {"type": "string", "description": "New date, time or both"},
       "duration": {"type": "string"},
       "shift": {"type": "string", "description": "Later or earlier by, e.g. +2w, +1d, -30m, +1mo (month)"},
       "location": {"type": "string", "maxLength": 200, "description": "Empty removes it"}
-    }, "required": ["ids"]},
-    "hven": {"kind": "action", "confirm": true, "formats": {"date": "date", "start": "time", "duration": "duration", "shift": "shift"}, "allowEmpty": ["location"], "permissions": ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]}
+    }, "required": []},
+    "hven": {"kind": "action", "confirm": true, "formats": {"on": "date", "when": "when", "duration": "duration", "shift": "shift"}, "allowEmpty": ["location"], "requireOne": ["event", "ids"], "permissions": ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]}
   },
   {
     "name": "delete_events",
@@ -100,15 +99,15 @@
   },
   {
     "name": "call",
-    "description": "Call a phone number after confirmation. For a name, use find_contact first.",
-    "parameters": {"type": "object", "properties": {"number": {"type": "string"}}, "required": ["number"]},
+    "description": "Call somebody after confirmation.",
+    "parameters": {"type": "object", "properties": {"to": {"type": "string", "description": "A contact's name, a saved relationship such as mum, or a number"}}, "required": ["to"]},
     "hven": {"kind": "action", "confirm": true, "permissions": ["android.permission.CALL_PHONE"]}
   },
   {
     "name": "draft_message",
-    "description": "Prepare a message. Look up named recipients with find_contact. The user presses Send.",
+    "description": "Prepare a text or chat message. The user presses Send.",
     "parameters": {"type": "object", "properties": {
-      "number": {"type": "string", "description": "Omit only when the user will pick the chat"},
+      "to": {"type": "string", "description": "A contact's name, a saved relationship such as mum, or a number. Omit only when the user will pick the chat"},
       "text": {"type": "string", "maxLength": 500},
       "app": {"type": "string", "enum": ["sms", "whatsapp", "telegram", "signal"], "description": "Only if the user names one. Otherwise their usual app is used"}
     }, "required": ["text"]},
@@ -116,36 +115,32 @@
   },
   {
     "name": "draft_email",
-    "description": "Prepare an email. Look up named recipients with find_contact. The user presses Send.",
+    "description": "Prepare an email. The user presses Send.",
     "parameters": {"type": "object", "properties": {
-      "to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string", "maxLength": 500}
+      "to": {"type": "string", "description": "A contact's name, a saved relationship such as mum, or an address"}, "subject": {"type": "string"}, "body": {"type": "string", "maxLength": 500}
     }, "required": ["body"]},
     "hven": {"kind": "action"}
   },
   {
     "name": "add_reminder",
-    "description": "Remind the user with a notification at a date and time, or after a delay. Ask if the time is missing.",
+    "description": "Remind the user of something with a notification, at a date and time or after a delay. Ask if the time is missing.",
     "parameters": {"type": "object", "properties": {
       "text": {"type": "string"},
-      "date": {"type": "string"},
-      "time": {"type": "string"},
-      "in": {"type": "string", "description": "A delay, e.g. 12m, instead of date and time"},
+      "when": {"type": "string", "description": "e.g. tomorrow 9am or in 90 minutes"},
       "days": {"type": "array", "items": {"type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "daily", "weekdays", "weekends"]}, "description": "Repeat on these days at that time. The date is then optional"}
-    }, "required": ["text"]},
-    "hven": {"kind": "action", "formats": {"date": "date", "time": "time", "in": "duration"}, "permissions": ["android.permission.POST_NOTIFICATIONS"]}
+    }, "required": ["text", "when"]},
+    "hven": {"kind": "action", "formats": {"when": "when"}, "permissions": ["android.permission.POST_NOTIFICATIONS"]}
   },
   {
     "name": "edit_reminder",
-    "description": "Change a reminder by id after confirmation. Use find_reminders first. Values you omit stay the same. Changes apply to every repeat.",
+    "description": "Change a saved reminder after confirmation. Values you omit stay the same. Changes apply to every repeat.",
     "parameters": {"type": "object", "properties": {
-      "id": {"type": "integer"},
-      "text": {"type": "string"},
-      "date": {"type": "string"},
-      "time": {"type": "string"},
-      "in": {"type": "string", "description": "A delay, e.g. 12m, instead of date and time"},
+      "reminder": {"type": "string", "description": "Words in it now, or its id such as #3"},
+      "text": {"type": "string", "description": "New text"},
+      "when": {"type": "string", "description": "New date, time or both, or a delay"},
       "days": {"type": "array", "items": {"type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "daily", "weekdays", "weekends"]}, "description": "New days to repeat on. [] stops repeating"}
-    }, "required": ["id"]},
-    "hven": {"kind": "action", "confirm": true, "formats": {"id": "id", "date": "date", "time": "time", "in": "duration"}, "allowEmpty": ["days"], "permissions": ["android.permission.POST_NOTIFICATIONS"]}
+    }, "required": ["reminder"]},
+    "hven": {"kind": "action", "confirm": true, "formats": {"when": "when"}, "allowEmpty": ["days"], "permissions": ["android.permission.POST_NOTIFICATIONS"]}
   },
   {
     "name": "find_reminders",
@@ -161,7 +156,7 @@
   },
   {
     "name": "add_note",
-    "description": "Save a note.",
+    "description": "Save a new note. To add to a note that exists, use edit_note.",
     "parameters": {"type": "object", "properties": {"text": {"type": "string", "maxLength": 500}}, "required": ["text"]},
     "hven": {"kind": "action"}
   },
@@ -173,13 +168,13 @@
   },
   {
     "name": "edit_note",
-    "description": "Change a note by id after confirmation. Use find_notes first. Give either text or append.",
+    "description": "Add to a saved note with append, or replace it with text, after confirmation.",
     "parameters": {"type": "object", "properties": {
-      "id": {"type": "integer"},
+      "note": {"type": "string", "description": "Words in it now, or its id such as #3"},
       "text": {"type": "string", "description": "Replaces the whole note", "maxLength": 500},
       "append": {"type": "string", "description": "Added to the end of the note", "maxLength": 500}
-    }, "required": ["id"]},
-    "hven": {"kind": "action", "confirm": true, "formats": {"id": "id"}}
+    }, "required": ["note"]},
+    "hven": {"kind": "action", "confirm": true}
   },
   {
     "name": "delete_notes",
@@ -298,7 +293,7 @@
   },
   {
     "name": "web_search",
-    "description": "Open the browser with a web search, for what needs the internet: weather, news, prices, opening hours.",
+    "description": "Open the browser with a web search, for public information: weather, news, prices, opening hours. Not for the user's own bills, files or notes.",
     "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
     "hven": {"kind": "action"}
   },
@@ -332,30 +327,30 @@
   },
   {
     "name": "find_files",
-    "description": "Find files by name in the folders the user shared with Hven. Returns numbered matches with their folder.",
+    "description": "Find the user's own files, such as bills and documents, by name in the folders shared with Hven. Returns ids such as #2.",
     "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "Words from the file name"}}, "required": ["query"]},
     "hven": {"kind": "read"}
   },
   {
     "name": "read_file",
-    "description": "Read the start of a .txt or .md file found by find_files.",
-    "parameters": {"type": "object", "properties": {"id": {"type": "integer", "description": "The number find_files gave the file"}}, "required": ["id"]},
+    "description": "Read the start of one of the user's .txt or .md files, such as a bill.",
+    "parameters": {"type": "object", "properties": {"file": {"type": "string", "description": "Words from its name, or its id such as #3"}}, "required": ["file"]},
     "hven": {"kind": "read"}
   },
   {
     "name": "open_file",
-    "description": "Open a file found by find_files in the app that shows it, e.g. a photo or PDF.",
+    "description": "Show one of the user's files in the app that opens it, e.g. a photo or PDF.",
     "parameters": {"type": "object", "properties": {
-      "id": {"type": "integer", "description": "The number find_files gave the file"}
-    }, "required": ["id"]},
+      "file": {"type": "string", "description": "Words from its name, or its id such as #3"}
+    }, "required": ["file"]},
     "hven": {"kind": "action"}
   },
   {
     "name": "share_file",
-    "description": "Share a file of any type found by find_files. Opens the share menu, where the user picks the app and recipient.",
+    "description": "Share one of the user's files of any type. Opens the share menu, where the user picks the app and recipient.",
     "parameters": {"type": "object", "properties": {
-      "id": {"type": "integer", "description": "The number find_files gave the file"}
-    }, "required": ["id"]},
+      "file": {"type": "string", "description": "Words from its name, or its id such as #3"}
+    }, "required": ["file"]},
     "hven": {"kind": "action"}
   },
   {

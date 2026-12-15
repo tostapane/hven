@@ -19,20 +19,27 @@ fun timerLabel(args: JsonObject) = args.find("label")?.trim().orEmpty()
 // "Timer: 1 h 30 min, pasta"
 fun timerText(args: JsonObject) = "Timer: ${durationText(timerSeconds(args))}" + timerLabel(args).let { if (it.isEmpty()) "" else ", $it" }
 
-// What the clock app gets: a time of day, and the weekdays it repeats on. moment: exactly when "in 75m" has to ring.
+// What the clock app gets: a time of day, and the weekdays it repeats on. moment: exactly when a delay or a given day has to ring.
 class Alarm(val time: LocalTime, val days: Set<DayOfWeek>, val moment: ZonedDateTime?)
 
-// now: the reference time of the turn, so "in 75m" counts from the user's message. Alarms ring on whole minutes: a delay is
-// rounded up, never early. The clock app picks the day, the next one with that time, so the delay has to end on it.
+// The phone can't do a valid request. The message is for the user and ends the turn, so the model can't do something else instead.
+class NotPossible(message: String) : Exception(message)
+
+// now: the reference time of the turn, so "in 75 minutes" counts from the user's message. Alarms ring on whole minutes: a delay is
+// rounded up, never early. The clock app picks the day, the next one with that time, so a delay or a given day has to agree with it.
 fun resolveAlarm(args: JsonObject, now: ZonedDateTime): Alarm {
-    require(("time" in args) != ("in" in args)) { "Give either time or in, not both." }
+    val at = resolveWhen(args.text("when"), now.toLocalDate())
     val days = weekdays(args).orEmpty()
-    val delay = args.find("in")?.let(::resolveDuration) ?: return Alarm(resolveTime(args.text("time")), days, null)
-    require(days.isEmpty()) { "A repeating alarm needs a time, not in. Leave out days to ring once." }
-    val moment = now.plus(delay).plusNanos(59_999_999_999).truncatedTo(ChronoUnit.MINUTES)
+    require(at.delay != null || at.time != null) { "The time is missing: ask the user." }
+    require(days.isEmpty() || at.delay == null && at.date == null) { "A repeating alarm needs only a time, e.g. 7am. Leave out days to ring once." }
+    val delay = at.delay ?: Duration.ZERO
+    val moment = if (at.time == null) now.plus(delay).plusNanos(59_999_999_999).truncatedTo(ChronoUnit.MINUTES)
+        else (at.date ?: return Alarm(at.time, days, null)).atTime(at.time).atZone(now.zone)
+    require(moment > now) { "That time has already passed." }
     val rings = nextTime(everyDay, moment.toLocalTime(), now).atZone(now.zone)
-    require(delay < Duration.ofDays(1) && rings.isEqual(moment)) {
-        "Not set: the clock app can't ring then. It only takes a time of day, less than 24 hours ahead. Offer a reminder instead."
+    if (delay >= Duration.ofDays(1) || !rings.isEqual(moment)) {
+        throw NotPossible("No alarm was set. The clock app can't ring then: it only takes a time of day, less than 24 hours ahead. " +
+            "Do you want a reminder for ${dayText(moment.toLocalDate())} ${moment.toLocalTime()} instead?")
     }
     return Alarm(moment.toLocalTime(), days, moment)
 }

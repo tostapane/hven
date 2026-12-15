@@ -91,8 +91,8 @@ def check(case, answer):
     calls = plain(" ".join(out[re.search(CALL, out).start():] for out in answer["outputs"] if re.search(CALL, out)))
     # The reply without a thinking model's reasoning (<think>...</think>).
     reply = plain(answer["outputs"][-1].split("</think>")[-1]).strip() if answer["outputs"] else ""
-    # After a refusal or opening another app the model doesn't speak: the user reads the tool's result.
-    if answer.get("stop_reason") in ("refused", "opened_app", "unknown_outcome"):
+    # After a refusal, opening another app or something the phone can't do, the model doesn't speak: the user reads the tool's result.
+    if answer.get("stop_reason") in ("refused", "opened_app", "unknown_outcome", "not_possible"):
         reply = plain(answer["results"][-1])
     done = [c for c in answer["tool_calls"] if worked(c, case)]
     fails = [f"{t} didn't run" if t in called else f"didn't call {t}"

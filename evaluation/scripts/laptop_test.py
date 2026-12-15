@@ -59,7 +59,7 @@ def main():
     parser.add_argument("--models", default=str(Path.home() / "models"), help="the folder with the model files")
     parser.add_argument("--cases", default=str(ROOT / "bench/quality.jsonl"), help="the case file")
     parser.add_argument("--only", default="", help="only cases whose name starts with one of these, comma-separated")
-    parser.add_argument("--prompt", default="A", choices=list("ABCDE"), help="a prompt of PromptVariant.kt")
+    parser.add_argument("--prompt", default="A", choices=list("ABCFGI"), help="a prompt of PromptVariant.kt")
     parser.add_argument("--out", type=Path, help="the result file, a .jsonl (default: a new one in bench/laptop/). An unfinished one is continued")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--clock", default="2026-12-02T10:00", help="the time Hven sees (default: a Wednesday)")

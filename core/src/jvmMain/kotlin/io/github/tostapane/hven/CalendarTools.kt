@@ -1,5 +1,5 @@
 // Finds, adds, changes and deletes calendar events, and finds free time between them.
-// Only events seen in this chat can be changed. A batch gets one preview and one confirmation.
+// An edit names an event and its day, or uses ids seen in this chat. Deleting needs ids. A batch gets one preview and one confirmation.
 package io.github.tostapane.hven
 
 import java.text.Normalizer
@@ -8,20 +8,23 @@ import java.time.temporal.ChronoUnit
 import kotlinx.serialization.json.*
 
 private const val MAX_GAPS = 5
+private const val MAX_EVENTS = 20
 
 // One per chat: the ids and the chosen calendar end with it.
 class CalendarTools(private val source: CalendarSource) {
     // Chat-local ids are small and cannot address an arbitrary event.
     private val seen = mutableListOf<Found?>()
     private var destination: Long? = null
-    // Days of past events that were refused: in this message, and in the one before, which the user is answering now.
-    private var refused = setOf<LocalDate>()
-    private var answered = setOf<LocalDate>()
+    // Whether an event in the past was refused: in this message, and in the one before, which the user is answering now.
+    private var refused = false
+    private var answering = false
+    private val shifted = mutableSetOf<Pair<Long, Shift>>() // in this message: the same shift must not move an event twice
 
     // A new message from the user.
     fun beginTurn() {
-        answered = refused
-        refused = emptySet()
+        shifted.clear()
+        answering = refused
+        refused = false
     }
 
     // Reuse the id of the same occurrence on repeated searches.
@@ -31,7 +34,7 @@ class CalendarTools(private val source: CalendarSource) {
             index = seen.size
             seen.add(found)
         }
-        return "id ${index + 1}: ${found.event.describe()}"
+        return numbered(index + 1, found.event.describe())
     }
 
     // now: the reference time of the turn. askFirst: the user has to approve the event before it is saved (ToolRunner.kt).
@@ -47,7 +50,7 @@ class CalendarTools(private val source: CalendarSource) {
             "find_events" -> find(call.args, trace, now)
             "find_free_time" -> freeTime(call.args, trace, now)
             "add_event" -> add(create(call.args, now), trace, now)
-            else -> change(call, now.toLocalDate())
+            else -> change(call, trace, now.toLocalDate())
         }
     } catch (e: DateTimeException) {
         ToolResult.Error("Invalid calendar date or time.")
@@ -58,13 +61,14 @@ class CalendarTools(private val source: CalendarSource) {
     }
 
     // The event a call describes. One in the past is usually a wrong date, so the model hears what day it is. If the user really
-    // means it, the same day in the very next message gets a confirmation instead.
+    // means the past, the very next message gets a confirmation instead. Its date can differ: the first one may have been wrong.
     private fun create(args: JsonObject, now: ZonedDateTime): CalendarEvent {
         val event = CalendarEvent.create(args, now)
-        if (event.hasPassed(now) && event.date !in answered) {
-            refused += event.date
-            throw IllegalArgumentException("Not saved: ${event.describe()} is in the past. Now it is ${dayText(now.toLocalDate())} " +
-                "${now.toLocalTime().truncatedTo(ChronoUnit.MINUTES)}. Correct the date, or ask the user if they really mean the past.")
+        if (event.hasPassed(now) && !answering) {
+            refused = true
+            throw IllegalArgumentException("Nothing was saved: ${event.describe()} is in the past. Now it is ${dayText(now.toLocalDate())} " +
+                "${now.toLocalTime().truncatedTo(ChronoUnit.MINUTES)}. If the date is wrong, correct it and try again. If the user means a past " +
+                "event, ask them to confirm. After they say yes, call add_event again with the past date they mean, and it can be saved.")
         }
         return event
     }
@@ -96,12 +100,22 @@ class CalendarTools(private val source: CalendarSource) {
         val (first, last) = days.start to days.endInclusive
         trace.resolved = text(days)
         require(ChronoUnit.DAYS.between(first, last) <= 400) { "Search up to 400 days ahead of the start date." }
-        val words = fold(args["query"]?.jsonPrimitive?.content.orEmpty()).trim().split(Regex("\\s+"))
-        val matches = source.occurrences(first, last).filter { found -> words.all { it in fold(found.event.title) } }.take(21)
-        val lines = matches.take(20).map(::remember)
-        val more = if (matches.size > 20) "\nMore events exist. Narrow the search." else ""
-        return ToolResult.Success((if (lines.isEmpty()) "No events, ${text(days)}." else "${text(days)}:\n" + lines.joinToString("\n")) + more)
+        val matches = titled(days, args.find("query").orEmpty())
+        return ToolResult.Success((if (matches.isEmpty()) "No events, ${text(days)}." else "${text(days)}:\n${show(matches)}") + "\n" + todayText(now.toLocalDate()))
     }
+
+    // The events of these days with every word in the title.
+    private fun titled(days: ClosedRange<LocalDate>, query: String): List<Found> {
+        val words = fold(query).trim().split(Regex("\\s+"))
+        return source.occurrences(days.start, days.endInclusive).filter { found -> words.all { it in fold(found.event.title) } }
+    }
+
+    // The first of these events with their ids, which can be used from now on.
+    private fun show(events: List<Found>) = events.take(MAX_EVENTS).joinToString("\n", transform = ::remember) +
+        if (events.size > MAX_EVENTS) "\nMore events exist. Narrow the search." else ""
+
+    // The model doesn't know the date: this shows it when it searched the wrong days.
+    private fun todayText(today: LocalDate) = "Today is ${dayText(today)}."
 
     // The first gaps that are long enough. Says which hours it searched, and which days an all-day event blocks.
     private fun freeTime(args: JsonObject, trace: Trace, now: ZonedDateTime): ToolResult {
@@ -122,7 +136,7 @@ class CalendarTools(private val source: CalendarSource) {
         val found = if (gaps.isEmpty()) "No free time of at least $minutes min $window, ${text(days)}." else "Free for at least $minutes min, $window:"
         val blocked = events.filter { it.busy && it.event.allDay }.take(MAX_GAPS).map { "Busy all day ${dayText(it.event.date)}: ${it.event.title}" }
         val more = if (gaps.size > MAX_GAPS) listOf("More free time exists after these.") else emptyList()
-        return ToolResult.Success((listOf(found) + lines + more + blocked).joinToString("\n"))
+        return ToolResult.Success((listOf(found) + lines + more + blocked + todayText(now.toLocalDate())).joinToString("\n"))
     }
 
     // Ask when there is more than one writable calendar. Keep the choice for this chat.
@@ -153,6 +167,7 @@ class CalendarTools(private val source: CalendarSource) {
         } catch (e: RuntimeException) {
             null
         } ?: return unknown() // Android also gives null when the calendar app crashed, maybe after saving
+        refused = false // the date was corrected: the next message answers nothing
         // Read it back, so a later edit finds exactly the same event. It is saved even if that fails.
         val added = runCatching { source.occurrences(event.date, event.date).find { it.id == id } }.getOrNull()
             ?: Found(id, name, event, begin, true, begin, event.end)
@@ -160,12 +175,16 @@ class CalendarTools(private val source: CalendarSource) {
     }
 
     // Build the exact changes shown to the user. Reject a mixed or ambiguous batch before writing.
-    private fun change(call: ToolCall, today: LocalDate): ToolResult {
+    private fun change(call: ToolCall, trace: Trace, today: LocalDate): ToolResult {
         val args = call.args
-        val selected = args.getValue("ids").jsonArray.map {
-            seen.getOrNull(it.jsonPrimitive.int - 1) ?: return ToolResult.Error("Unknown event id. Use find_events first.")
+        val selected = if ("ids" !in args) listOf(named(args, trace, today)) else {
+            require("event" !in args && "on" !in args) { "Give ids, or an event and the day it is on, not both. A new day goes in when." }
+            args.getValue("ids").jsonArray.map { requireNotNull(seen.getOrNull(it.jsonPrimitive.int - 1)) { "Unknown event id. Use find_events first." } }
         }
         val ids = selected.map { it.id }.toSet()
+        trace.target = ids.joinToString()
+        val shift = args.find("shift")?.let(::resolveShift)
+        require(shift == null || ids.none { it to shift in shifted }) { ALREADY_DONE }
         require(ids.size == selected.size) { "Use each event or series only once." }
         val lines = mutableListOf<String>()
         val changes = selected.map { found ->
@@ -198,10 +217,31 @@ class CalendarTools(private val source: CalendarSource) {
             when {
                 fresh.isFailure -> ToolResult.Error("Cannot access the calendar.")
                 !fresh.getOrThrow() -> ToolResult.Error("The calendar changed. Search again before making changes.")
-                else -> apply(changes).also { if (it is ToolResult.Success) for (i in seen.indices) if (seen[i]?.id in ids) seen[i] = null }
+                else -> apply(changes).also {
+                    if (it is ToolResult.Success) {
+                        for (i in seen.indices) if (seen[i]?.id in ids) seen[i] = null
+                        if (shift != null) shifted += ids.map { id -> id to shift }
+                    }
+                }
             }
         }
         return ToolResult.NeedsConfirmation(lines.joinToString("\n\n"), execute)
+    }
+
+    // The one event with these words in its title on the day it is on now. Finding it doesn't show its id, so it can't be deleted with it.
+    // Only an id can change a whole series: the words name a single day.
+    private fun named(args: JsonObject, trace: Trace, today: LocalDate): Found {
+        val title = args.text("event")
+        val day = resolveDate(requireNotNull(args.find("on")) { "Give the day the event is on now, in on." }, today)
+        require(fold(title).isNotBlank()) { "Say which event." }
+        val found = titled(day..day, title)
+        trace.lookup = Lookup("find_events", found.joinToString("\n") { it.event.describe() }.ifEmpty { "No events, ${dayText(day)}." })
+        require(found.isNotEmpty()) { "No event called '$title' on ${dayText(day)}. Nothing was changed. ${todayText(today)} Check the day with find_events, or ask the user." }
+        require(found.size == 1) { "Several events match '$title' on ${dayText(day)}:\n${show(found)}\nNothing was changed. Ask the user which one, then use ids." }
+        require(found[0].event.rule == null) {
+            "This event repeats, and a change applies to the whole series:\n${show(found)}\nNothing was changed. Ask the user. If they want that, use ids."
+        }
+        return found[0]
     }
 
     private fun apply(changes: List<CalendarChange>) = try {

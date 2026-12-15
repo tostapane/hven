@@ -5,10 +5,9 @@ set-timer-label ::= "label=" ("\"" [^\"\\<\n]{1,50} "\"" | "'" [^'\\<\n]{1,50} "
 set-timer ::= "set_timer(" (set-timer-duration (", " set-timer-label)?)
 stop-ringing-timers ::= "stop_ringing_timers("
 show-timers ::= "show_timers("
-set-alarm-time ::= "time=" ("\"" time "\"" | "'" time "'")
-set-alarm-in ::= "in=" ("\"" duration "\"" | "'" duration "'")
+set-alarm-when ::= "when=" ("\"" when "\"" | "'" when "'")
 set-alarm-days ::= "days=" ("[" ("\"" ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "daily" | "weekdays" | "weekends") "\"" | "'" ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "daily" | "weekdays" | "weekends") "'") ("," " "? ("\"" ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "daily" | "weekdays" | "weekends") "\"" | "'" ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "daily" | "weekdays" | "weekends") "'"))* "]" | ("\"" ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "daily" | "weekdays" | "weekends") "\"" | "'" ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "daily" | "weekdays" | "weekends") "'"))
-set-alarm ::= "set_alarm(" (set-alarm-time (", " set-alarm-in)? (", " set-alarm-days)? | set-alarm-in (", " set-alarm-days)?)
+set-alarm ::= "set_alarm(" (set-alarm-when (", " set-alarm-days)?)
 find-events-date ::= "date=" ("\"" period "\"" | "'" period "'")
 find-events-until ::= "until=" ("\"" date "\"" | "'" date "'")
 find-events-query ::= "query=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
@@ -20,20 +19,20 @@ find-free-time-after ::= "after=" ("\"" time "\"" | "'" time "'")
 find-free-time-before ::= "before=" ("\"" time "\"" | "'" time "'")
 find-free-time ::= "find_free_time(" (find-free-time-duration ", " find-free-time-date (", " find-free-time-until)? (", " find-free-time-after)? (", " find-free-time-before)?)
 add-event-title ::= "title=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
-add-event-date ::= "date=" ("\"" date "\"" | "'" date "'")
-add-event-start ::= "start=" ("\"" start "\"" | "'" start "'")
+add-event-when ::= "when=" ("\"" when "\"" | "'" when "'")
 add-event-duration ::= "duration=" ("\"" duration "\"" | "'" duration "'")
 add-event-repeat ::= "repeat=" ("\"" ("daily" | "weekdays" | "weekly" | "monthly" | "yearly") "\"" | "'" ("daily" | "weekdays" | "weekly" | "monthly" | "yearly") "'")
 add-event-location ::= "location=" ("\"" [^\"\\<\n]{1,200} "\"" | "'" [^'\\<\n]{1,200} "'")
-add-event ::= "add_event(" (add-event-title ", " add-event-date (", " add-event-start)? (", " add-event-duration)? (", " add-event-repeat)? (", " add-event-location)?)
+add-event ::= "add_event(" (add-event-title ", " add-event-when (", " add-event-duration)? (", " add-event-repeat)? (", " add-event-location)?)
+edit-events-event ::= "event=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
+edit-events-on ::= "on=" ("\"" date "\"" | "'" date "'")
 edit-events-ids ::= "ids=" "[" [0-9]{1,9} ("," " "? [0-9]{1,9})* "]"
 edit-events-title ::= "title=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
-edit-events-date ::= "date=" ("\"" date "\"" | "'" date "'")
-edit-events-start ::= "start=" ("\"" time "\"" | "'" time "'")
+edit-events-when ::= "when=" ("\"" when "\"" | "'" when "'")
 edit-events-duration ::= "duration=" ("\"" duration "\"" | "'" duration "'")
 edit-events-shift ::= "shift=" ("\"" shift "\"" | "'" shift "'")
 edit-events-location ::= "location=" ("\"" [^\"\\<\n]{0,200} "\"" | "'" [^'\\<\n]{0,200} "'")
-edit-events ::= "edit_events(" (edit-events-ids (", " edit-events-title)? (", " edit-events-date)? (", " edit-events-start)? (", " edit-events-duration)? (", " edit-events-shift)? (", " edit-events-location)?)
+edit-events ::= "edit_events(" (edit-events-event (", " edit-events-on)? (", " edit-events-ids)? (", " edit-events-title)? (", " edit-events-when)? (", " edit-events-duration)? (", " edit-events-shift)? (", " edit-events-location)? | edit-events-on ", " (edit-events-ids (", " edit-events-title)? (", " edit-events-when)? (", " edit-events-duration)? (", " edit-events-shift)? (", " edit-events-location)?) | edit-events-ids (", " edit-events-title)? (", " edit-events-when)? (", " edit-events-duration)? (", " edit-events-shift)? (", " edit-events-location)?)
 delete-events-ids ::= "ids=" "[" [0-9]{1,9} ("," " "? [0-9]{1,9})* "]"
 delete-events-date ::= "date=" ("\"" date "\"" | "'" date "'")
 delete-events ::= "delete_events(" (delete-events-ids (", " delete-events-date)?)
@@ -43,29 +42,25 @@ add-contact-name ::= "name=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100}
 add-contact-number ::= "number=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
 add-contact-email ::= "email=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
 add-contact ::= "add_contact(" (add-contact-name ", " add-contact-number (", " add-contact-email)?)
-call-number ::= "number=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
-call ::= "call(" (call-number)
-draft-message-number ::= "number=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
+call-to ::= "to=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
+call ::= "call(" (call-to)
+draft-message-to ::= "to=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
 draft-message-text ::= "text=" ("\"" [^\"\\<\n]{1,500} "\"" | "'" [^'\\<\n]{1,500} "'")
 draft-message-app ::= "app=" ("\"" ("sms" | "whatsapp" | "telegram" | "signal") "\"" | "'" ("sms" | "whatsapp" | "telegram" | "signal") "'")
-draft-message ::= "draft_message(" (draft-message-number ", " draft-message-text (", " draft-message-app)? | draft-message-text (", " draft-message-app)?)
+draft-message ::= "draft_message(" (draft-message-to ", " draft-message-text (", " draft-message-app)? | draft-message-text (", " draft-message-app)?)
 draft-email-to ::= "to=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
 draft-email-subject ::= "subject=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
 draft-email-body ::= "body=" ("\"" [^\"\\<\n]{1,500} "\"" | "'" [^'\\<\n]{1,500} "'")
 draft-email ::= "draft_email(" (draft-email-to (", " draft-email-subject)? ", " draft-email-body | draft-email-subject ", " draft-email-body | draft-email-body)
 add-reminder-text ::= "text=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
-add-reminder-date ::= "date=" ("\"" date "\"" | "'" date "'")
-add-reminder-time ::= "time=" ("\"" time "\"" | "'" time "'")
-add-reminder-in ::= "in=" ("\"" duration "\"" | "'" duration "'")
+add-reminder-when ::= "when=" ("\"" when "\"" | "'" when "'")
 add-reminder-days ::= "days=" ("[" ("\"" ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "daily" | "weekdays" | "weekends") "\"" | "'" ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "daily" | "weekdays" | "weekends") "'") ("," " "? ("\"" ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "daily" | "weekdays" | "weekends") "\"" | "'" ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "daily" | "weekdays" | "weekends") "'"))* "]" | ("\"" ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "daily" | "weekdays" | "weekends") "\"" | "'" ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "daily" | "weekdays" | "weekends") "'"))
-add-reminder ::= "add_reminder(" (add-reminder-text (", " add-reminder-date)? (", " add-reminder-time)? (", " add-reminder-in)? (", " add-reminder-days)?)
-edit-reminder-id ::= "id=" [0-9]{1,9}
+add-reminder ::= "add_reminder(" (add-reminder-text ", " add-reminder-when (", " add-reminder-days)?)
+edit-reminder-reminder ::= "reminder=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
 edit-reminder-text ::= "text=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
-edit-reminder-date ::= "date=" ("\"" date "\"" | "'" date "'")
-edit-reminder-time ::= "time=" ("\"" time "\"" | "'" time "'")
-edit-reminder-in ::= "in=" ("\"" duration "\"" | "'" duration "'")
+edit-reminder-when ::= "when=" ("\"" when "\"" | "'" when "'")
 edit-reminder-days ::= "days=" ("[" (("\"" ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "daily" | "weekdays" | "weekends") "\"" | "'" ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "daily" | "weekdays" | "weekends") "'") ("," " "? ("\"" ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "daily" | "weekdays" | "weekends") "\"" | "'" ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "daily" | "weekdays" | "weekends") "'"))*)? "]" | ("\"" ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "daily" | "weekdays" | "weekends") "\"" | "'" ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "daily" | "weekdays" | "weekends") "'"))
-edit-reminder ::= "edit_reminder(" (edit-reminder-id (", " edit-reminder-text)? (", " edit-reminder-date)? (", " edit-reminder-time)? (", " edit-reminder-in)? (", " edit-reminder-days)?)
+edit-reminder ::= "edit_reminder(" (edit-reminder-reminder (", " edit-reminder-text)? (", " edit-reminder-when)? (", " edit-reminder-days)?)
 find-reminders-query ::= "query=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
 find-reminders ::= "find_reminders(" (find-reminders-query)?
 delete-reminders-ids ::= "ids=" "[" [0-9]{1,9} ("," " "? [0-9]{1,9})* "]"
@@ -74,10 +69,10 @@ add-note-text ::= "text=" ("\"" [^\"\\<\n]{1,500} "\"" | "'" [^'\\<\n]{1,500} "'
 add-note ::= "add_note(" (add-note-text)
 find-notes-query ::= "query=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
 find-notes ::= "find_notes(" (find-notes-query)?
-edit-note-id ::= "id=" [0-9]{1,9}
+edit-note-note ::= "note=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
 edit-note-text ::= "text=" ("\"" [^\"\\<\n]{1,500} "\"" | "'" [^'\\<\n]{1,500} "'")
 edit-note-append ::= "append=" ("\"" [^\"\\<\n]{1,500} "\"" | "'" [^'\\<\n]{1,500} "'")
-edit-note ::= "edit_note(" (edit-note-id (", " edit-note-text)? (", " edit-note-append)?)
+edit-note ::= "edit_note(" (edit-note-note (", " edit-note-text)? (", " edit-note-append)?)
 delete-notes-ids ::= "ids=" "[" [0-9]{1,9} ("," " "? [0-9]{1,9})* "]"
 delete-notes ::= "delete_notes(" (delete-notes-ids)
 add-to-list-list ::= "list=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
@@ -130,12 +125,12 @@ forget-memory-ids ::= "ids=" "[" [0-9]{1,9} ("," " "? [0-9]{1,9})* "]"
 forget-memory ::= "forget_memory(" (forget-memory-ids)
 find-files-query ::= "query=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
 find-files ::= "find_files(" (find-files-query)
-read-file-id ::= "id=" [0-9]{1,4}
-read-file ::= "read_file(" (read-file-id)
-open-file-id ::= "id=" [0-9]{1,4}
-open-file ::= "open_file(" (open-file-id)
-share-file-id ::= "id=" [0-9]{1,4}
-share-file ::= "share_file(" (share-file-id)
+read-file-file ::= "file=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
+read-file ::= "read_file(" (read-file-file)
+open-file-file ::= "file=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
+open-file ::= "open_file(" (open-file-file)
+share-file-file ::= "file=" ("\"" [^\"\\<\n]{1,100} "\"" | "'" [^'\\<\n]{1,100} "'")
+share-file ::= "share_file(" (share-file-file)
 share-text-text ::= "text=" ("\"" [^\"\\<\n]{1,1000} "\"" | "'" [^'\\<\n]{1,1000} "'")
 share-text ::= "share_text(" (share-text-text)
 current-datetime ::= "current_datetime("
@@ -143,6 +138,13 @@ weekday ::= "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturd
 date ::= "today" | "tomorrow" | "yesterday" | (("this" | "next") " ")? weekday | [+-] ([0-9]{1,4} "d" | [0-9]{1,4} "w" (" "? [0-9]{1,4} "d")? | [0-9]{1,4} "mo") | ([0-9]{4} "-")? [0-9]{2} "-" [0-9]{2}
 period ::= date | ("this" | "next") " " ("week" | "weekend" | "month")
 time ::= ([01]? [0-9] | "2" [0-3]) ":" [0-5] [0-9] | ("1" [0-2] | "0"? [1-9]) (":" [0-5] [0-9])? " "? [aApP] "."? [mM] "."?
-start ::= time | "all day"
+unit ::= "d" | " "? ("day" | "week" | "month") "s"?
+hours ::= [0-9]{1,4} ("h" | " "? "hour" "s"?) | "an hour"
+minutes ::= [0-9]{1,4} ("m" | " "? "min" ("ute")? "s"?)
+seconds ::= [0-9]{1,4} ("s" | " "? "sec" ("ond")? "s"?)
+delay ::= "in " (hours ((" and " | " "?) minutes)? | minutes ((" and " | " "?) seconds)? | seconds)
+day ::= date | "in " [0-9]{1,4} unit
+clock ::= time | "all day"
+when ::= delay | day ((" at")? " " clock)? | clock (" " day)?
 duration ::= [0-9]{1,4} "h" (" "? [0-9]{1,4} "m")? (" "? [0-9]{1,4} "s")? | [0-9]{1,4} "m" (" "? [0-9]{1,4} "s")? | [0-9]{1,4} "s"
 shift ::= [+-] ([0-9]{1,4} "mo" | [0-9]{1,4} "w" (" "? [0-9]{1,4} "d")? | [0-9]{1,4} "d" (" "? [0-9]{1,4} "h")? (" "? [0-9]{1,4} "m")? | [0-9]{1,4} "h" (" "? [0-9]{1,4} "m")? | [0-9]{1,4} "m")

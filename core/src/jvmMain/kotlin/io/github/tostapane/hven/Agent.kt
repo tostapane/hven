@@ -11,7 +11,8 @@ interface Model {
     fun used(): Int // tokens in the context now
     fun count(turn: Turn): Int
     fun read(turn: Turn) // without answering
-    fun write(turn: Turn, limit: Int, show: (String) -> Unit): Reply // reads the turn, then writes up to limit tokens
+    // Reads the turn, then writes up to limit tokens. afterAction: the turn is the result of an action that worked.
+    fun write(turn: Turn, limit: Int, afterAction: Boolean, show: (String) -> Unit): Reply
     fun restart() // back to only the system prompt
 }
 
@@ -87,6 +88,7 @@ class Agent(private val config: ModelConfig, private val catalog: List<Tool>, pr
     ): String {
         val repeats = Repeats(exchange.now)
         var failures = 0
+        var afterAction = false
         while (true) {
             val room = makeRoom(model, exchange, report)
             if (room < limits.answerTokens) return "context_full"
@@ -97,7 +99,7 @@ class Agent(private val config: ModelConfig, private val catalog: List<Tool>, pr
             if (stopped()) return "stopped"
             val left = limits.messageTokens - report.writtenTokens - if (report.closedBy == null) limits.answerTokens else 0
             val limit = minOf(limits.stepTokens, left, room)
-            val reply = model.write(unread.removeAt(0), limit, show)
+            val reply = model.write(unread.removeAt(0), limit, afterAction, show)
             report.writtenTokens += reply.tokens
             report.contextPeak = maxOf(report.contextPeak, model.used())
             if (stopped()) return "stopped"
@@ -123,6 +125,7 @@ class Agent(private val config: ModelConfig, private val catalog: List<Tool>, pr
             val result = refusal ?: runTool(call)
             report.attempts += Attempt(call, result, ran = refusal == null)
             repeats.add(call, result)
+            afterAction = refusal == null && call.tool.action && result is ToolResult.Success
 
             failures = if (result is ToolResult.Success) 0 else failures + 1
             if (report.closedBy == null) report.closedBy = when {
@@ -225,7 +228,7 @@ internal class Repeats(private val now: ZonedDateTime) {
 
     // Null: the call can run.
     fun check(call: ToolCall): ToolResult.Error? = when (key(call)) {
-        in done -> ToolResult.Error("Already done for this message, so it wasn't repeated.")
+        in done -> ToolResult.Error(ALREADY_DONE)
         in read -> ToolResult.Error("Nothing changed since the same call above: use that result.")
         in failed -> ToolResult.Error("The same call just failed. Change the arguments or tell the user.")
         else -> null

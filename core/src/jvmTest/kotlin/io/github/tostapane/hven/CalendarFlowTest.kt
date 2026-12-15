@@ -37,15 +37,15 @@ class CalendarFlowTest {
     // An invitation shared from another app: look at the day, ask before saving, and find the new event afterwards.
     @Test
     fun searchApproveWriteAndSearchAgain() {
-        val model = Script(call("find_events(date='this friday')"), call("add_event(title='Dinner', date='this friday', start='8pm', duration='2h')"),
+        val model = Script(call("find_events(date='this friday')"), call("add_event(title='Dinner', when='this friday 8pm', duration='2h')"),
             call("find_events(date='this friday')"), "Dinner is in your calendar.")
         val report = send("Add this", model, sharedText(null, "Dinner on Friday at 8"))
         assertEquals("answered", report.stop)
         assertEquals(listOf("Add event\n\nDinner, Friday 2026-12-04 20:00, 120 min"), asked)
         val lines = report.attempts.map { it.result.line }
         assertTrue("Gym" in lines[0] && "Dinner" !in lines[0])
-        assertEquals("Added: id 3: Dinner, Friday 2026-12-04 20:00, 120 min", lines[1])
-        assertTrue("id 2: Gym" in lines[2] && "id 3: Dinner" in lines[2])
+        assertEquals("Added: #3: Dinner, Friday 2026-12-04 20:00, 120 min", lines[1])
+        assertTrue("#2: Gym" in lines[2] && "#3: Dinner" in lines[2])
         assertEquals(listOf("Team standup", "Gym", "Dinner"), titles("2026-12-04"))
         assertEquals("Friday 2026-12-04", traces[0].resolved)
         // 20:00 in Rome, whatever the time zone of this computer.

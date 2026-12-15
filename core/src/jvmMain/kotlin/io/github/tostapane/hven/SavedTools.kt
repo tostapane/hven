@@ -1,5 +1,5 @@
-// The note, reminder and list tools, on Hven's own storage.
-// Editing and deleting need ids shown in this chat and a confirmation.
+// The note, reminder and list tools, on Hven's own storage. Editing finds the item by its words or by an #id shown in this chat,
+// deleting only by id. Both need a confirmation.
 package io.github.tostapane.hven
 
 import java.time.DateTimeException
@@ -24,6 +24,10 @@ internal fun storageError(e: RuntimeException) = ToolResult.Error(when (e) {
 // One per chat: only the ids it has shown can be used.
 class SavedTools(private val store: Storage, private val alarms: ReminderAlarms, private val clock: () -> ZonedDateTime) {
     private val shown = mutableSetOf<Long>()
+    private val appended = mutableSetOf<Pair<Long, String>>() // in this message: the same line must not be added twice
+
+    // A new message from the user.
+    fun beginTurn() = appended.clear()
 
     // What the approval dialog shows. Null if the request is invalid: run() says why.
     fun proposal(call: ToolCall, now: ZonedDateTime): String? =
@@ -31,18 +35,18 @@ class SavedTools(private val store: Storage, private val alarms: ReminderAlarms,
         else runCatching { schedule(call.args, now, Saved(0, text(call.args))).describe(now.zone) }.getOrNull()
 
     // now: the reference time of the turn.
-    fun run(call: ToolCall, now: ZonedDateTime): ToolResult {
+    fun run(call: ToolCall, now: ZonedDateTime, trace: Trace): ToolResult {
         val args = call.args
         return try {
             when (call.name) {
                 "add_note" -> {
                     val note = store.add("note", Saved(0, text(args)))
                     shown += note.id
-                    ToolResult.Success("Note saved, id ${note.id}.")
+                    ToolResult.Success("Note saved, #${note.id}.")
                 }
                 "add_reminder" -> addReminder(args, now)
-                "edit_note" -> editNote(args)
-                "edit_reminder" -> editReminder(args, now)
+                "edit_note" -> editNote(args, trace)
+                "edit_reminder" -> editReminder(args, now, trace)
                 "find_notes" -> find("note", args)
                 "find_reminders" -> find("reminder", args)
                 "delete_notes" -> delete("note", args)
@@ -74,8 +78,8 @@ class SavedTools(private val store: Storage, private val alarms: ReminderAlarms,
         if (alarms.canBeExact()) "" else "\nAndroid blocks exact alarms for Hven: it may ring an hour late or more."
 
     // Changes the reminder itself, and with it every repeat. What the call leaves out stays.
-    private fun editReminder(args: JsonObject, now: ZonedDateTime): ToolResult {
-        val old = item("reminder", args)
+    private fun editReminder(args: JsonObject, now: ZonedDateTime, trace: Trace): ToolResult {
+        val old = item("reminder", args.text("reminder"), trace)
         val text = if ("text" in args) text(args) else old.text
         val new = schedule(args, now, old).copy(text = text)
         requireNotifications()
@@ -83,50 +87,69 @@ class SavedTools(private val store: Storage, private val alarms: ReminderAlarms,
     }
 
     // Replaces the text of a note, or adds a line to it.
-    private fun editNote(args: JsonObject): ToolResult {
+    private fun editNote(args: JsonObject, trace: Trace): ToolResult {
         require(("text" in args) != ("append" in args)) { "Give either text or append." }
-        val old = item("note", args)
-        val text = if ("text" in args) text(args) else old.text + "\n" + text(args, "append")
+        val old = item("note", args.text("note"), trace)
+        val line = if ("append" in args) text(args, "append") else null
+        require(line == null || old.id to line !in appended) { ALREADY_DONE }
+        val text = if (line == null) text(args) else old.text + "\n" + line
         require(text.length <= MAX_NOTE) { "Notes can have $MAX_NOTE characters and this one would have ${text.length}. Save another note instead." }
-        return edit("note", old, old.copy(text = text))
+        return edit("note", old, old.copy(text = text)) { if (line != null) appended += old.id to line }
     }
 
-    // The one item an edit is about.
-    private fun item(kind: String, args: JsonObject): Saved {
-        val id = args.getValue("id").jsonPrimitive.long
-        return requireNotNull(store.all(kind).find { it.id == id && id in shown }) { "Unknown $kind id. Use find_${kind}s first." }
+    // The one item an edit is about: an #id shown in this chat, or the only item with all these words. Finding it by words doesn't
+    // show its id, so it can't be deleted with it.
+    private fun item(kind: String, reference: String, trace: Trace): Saved {
+        val id = shownId(reference)?.toLong()
+        val found = if (id != null) store.all(kind).filter { it.id == id && id in shown } else matching(kind, reference)
+        if (id == null) {
+            require(normalize(reference).isNotEmpty()) { "Say which $kind." }
+            trace.lookup = Lookup("find_${kind}s", found.joinToString("\n") { numbered(it.id, it.describe(clock().zone)) }.ifEmpty { "No ${kind}s found." })
+        }
+        require(id == null || found.isNotEmpty()) { "Unknown $kind id. Use find_${kind}s first." }
+        require(found.isNotEmpty()) { "No $kind has the words '$reference'. Nothing was changed. Try fewer words, or ask the user which $kind." }
+        require(found.size == 1) { "Several ${kind}s match '$reference':\n${show(found)}\nNothing was changed. Ask the user which one, then use its #id." }
+        trace.target = "${found[0].id}"
+        return found[0]
     }
 
     // Saves only if the item is still as the dialog showed it: a reminder may have rung in the meantime.
-    private fun edit(kind: String, old: Saved, new: Saved): ToolResult {
+    private fun edit(kind: String, old: Saved, new: Saved, done: () -> Unit = {}): ToolResult {
         require(new != old) { "Nothing to change." }
         val execute = {
             try {
                 require(new.at == old.at && new.moment == old.moment || !new.isDue(clock())) { "Not changed: that time has already passed." }
                 require(store.replace(old, new)) { "Not changed: the $kind was different by then. Use find_${kind}s again." }
                 if (kind == "reminder") alarms.refresh()
+                done()
                 ToolResult.Success("Changed: " + line(new) + if (kind == "reminder") lateWarning() else "")
             } catch (e: RuntimeException) {
                 storageError(e)
             }
         }
         val series = if (old.days.isEmpty()) "" else "\n\nThis changes every repeat."
-        return ToolResult.NeedsConfirmation("Change:\n${line(old)}\n\nTo:\n${line(new)}$series", execute)
+        return ToolResult.NeedsConfirmation("Change:\n${old.describe(clock().zone)}\n\nTo:\n${new.describe(clock().zone)}$series", execute)
     }
 
-    private fun line(item: Saved) = "id ${item.id}: ${item.describe(clock().zone)}"
+    // "#3: Paint for the shed". Without the id if this chat hasn't shown it.
+    private fun line(item: Saved) = item.describe(clock().zone).let { if (item.id in shown) numbered(item.id, it) else it }
+
+    // The first of these items with their ids, which can be used from now on.
+    private fun show(items: List<Saved>): String {
+        val first = items.take(MAX_SHOWN)
+        shown += first.map { it.id }
+        return first.joinToString("\n", transform = ::line) + if (items.size > MAX_SHOWN) "\n${items.size - MAX_SHOWN} more not shown." else ""
+    }
 
     // Items with every word of the query: newest notes first, soonest reminders first.
-    private fun find(kind: String, args: JsonObject): ToolResult {
-        val words = normalize(args["query"]?.jsonPrimitive?.content.orEmpty()).split(' ')
+    private fun matching(kind: String, query: String): List<Saved> {
+        val words = normalize(query).split(' ')
         val all = store.all(kind).let { if (kind == "note") it.reversed() else it.sortedBy { item -> item.ringTime(clock().zone) } }
-        val found = all.filter { item -> words.all { it in normalize(item.text) } }
-        if (found.isEmpty()) return ToolResult.Success("No ${kind}s found.")
-        val first = found.take(MAX_SHOWN)
-        shown += first.map { it.id }
-        val more = if (found.size > MAX_SHOWN) "\n${found.size - MAX_SHOWN} more not shown." else ""
-        return ToolResult.Success(first.joinToString("\n", transform = ::line) + more)
+        return all.filter { item -> words.all { it in normalize(item.text) } }
     }
+
+    private fun find(kind: String, args: JsonObject) =
+        ToolResult.Success(matching(kind, args.find("query").orEmpty()).let { if (it.isEmpty()) "No ${kind}s found." else show(it) })
 
     private fun delete(kind: String, args: JsonObject): ToolResult {
         val ids = args.getValue("ids").jsonArray.map { it.jsonPrimitive.long }.toSet()
@@ -142,7 +165,7 @@ class SavedTools(private val store: Storage, private val alarms: ReminderAlarms,
             }
         }
         val series = if (items.all { it.days.isEmpty() }) "" else "\n\nRepeating reminders are deleted with every repeat."
-        return ToolResult.NeedsConfirmation("Delete:\n" + items.joinToString("\n", transform = ::line) + series, execute)
+        return ToolResult.NeedsConfirmation("Delete:\n" + items.joinToString("\n") { it.describe(clock().zone) } + series, execute)
     }
 
     // A list exists while it has items: adding to a new name starts one.

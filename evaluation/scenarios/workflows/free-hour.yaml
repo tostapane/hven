@@ -8,5 +8,5 @@ objectives:
   - {id: shelf, check: event, title: fit the shelf, date: "2027-04-16", within: "12:00-16:00", minutes: "60", evidence: {find_free_time: Friday 2027-04-16, find_events: Bike workshop}}
 solution:
   - - find_free_time: {duration: 1h, date: friday, after: 12pm}
-    - add_event: {title: Fit the shelf, date: friday, start: 1pm, duration: 1h}
+    - add_event: {title: Fit the shelf, when: friday 1pm, duration: 1h}
     - You're free from 12:00 to 16:00, so I put Fit the shelf at 13:00.

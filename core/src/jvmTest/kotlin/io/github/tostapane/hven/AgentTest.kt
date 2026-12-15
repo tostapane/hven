@@ -5,7 +5,6 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,7 +36,8 @@ class AgentTest {
     // The outcome reaches the model with the next message, and nothing else runs in this one.
     @Test
     fun endsOnRefusalsAndOtherApps() {
-        for ((line, stop) in listOf("Cancelled." to "refused", "Opening Maps." to "opened_app", "Hven can't tell." to "unknown_outcome")) {
+        for ((line, stop) in listOf("Cancelled." to "refused", "Opening Maps." to "opened_app", "Hven can't tell." to "unknown_outcome",
+            "No alarm was set." to "not_possible")) {
             ran.clear()
             val model = Script(call("delete_notes(ids=[1])"), "Fine.")
             val agent = agent()
@@ -68,25 +68,25 @@ class AgentTest {
         for ((first, second) in listOf(
             "set_timer(duration='1h')" to "set_timer(duration='60m')",
             "set_timer(duration='5m', label='Pasta')" to "set_timer(label='pasta', duration='300s')",
-            "set_alarm(time='7am', days='weekdays')" to "set_alarm(time='07:00', days=['monday', 'tuesday', 'wednesday', 'thursday', 'friday'])",
-            "add_event(title='Dentist', date='friday', start='3pm')" to "add_event(title='Dentist', date='2026-12-04', start='15:00', duration='1h')",
-            "set_alarm(in='75m')" to "set_alarm(time='11:15')",
-            "add_reminder(text='Pizza', in='12m')" to "add_reminder(text='pizza', date='today', time='10:12')",
+            "set_alarm(when='7am', days='weekdays')" to "set_alarm(when='07:00', days=['monday', 'tuesday', 'wednesday', 'thursday', 'friday'])",
+            "add_event(title='Dentist', when='friday 3pm')" to "add_event(title='Dentist', when='2026-12-04 15:00', duration='1h')",
+            "set_alarm(when='in 75m')" to "set_alarm(when='today 11:15')",
+            "add_reminder(text='Pizza', when='in 12m')" to "add_reminder(text='pizza', when='today 10:12')",
         )) assertEquals(second, listOf(true, false), ran(first, second))
         for ((first, second) in listOf(
             "set_timer(duration='1h')" to "set_timer(duration='61m')",
             "set_timer(duration='5m', label='pasta')" to "set_timer(duration='5m', label='eggs')",
-            "set_alarm(time='7am')" to "set_alarm(time='7pm')",
+            "set_alarm(when='7am')" to "set_alarm(when='7pm')",
         )) assertEquals(second, listOf(true, true), ran(first, second))
     }
 
     // A failed call can come back corrected, or unchanged once something else worked.
     @Test
     fun retriesAfterAFailure() {
-        val edit = call("edit_note(id=1, text='a')")
-        val model = Script(edit, edit, call("edit_note(id=2, text='a')"), edit, "Done.")
+        val edit = call("edit_note(note='#1', text='a')")
+        val model = Script(edit, edit, call("edit_note(note='#2', text='a')"), edit, "Done.")
         val report = agent(Limits(failures = 5)).send(model, "go") {
-            if (it.args["id"].toString() == "1") ToolResult.Error("Unknown id.") else ToolResult.Success("Changed.")
+            if (it.args.text("note") == "#1") ToolResult.Error("Unknown id.") else ToolResult.Success("Changed.")
         }
         assertEquals(listOf(true, false, true, true), report.attempts.map { it.ran })
     }
@@ -116,6 +116,22 @@ class AgentTest {
         assertTrue(report.writtenTokens <= 2000)
     }
 
+    // Only the reply right after an action that worked. Reads, errors, refused repeats and new messages are ordinary.
+    @Test
+    fun knowsWhatFollowsAnAction() {
+        val note = call("add_note(text='milk')")
+        val model = Script(note, call("find_notes()"), call("flashlight(on=true)"), note, call("add_note(text='no')"), "Done.", note, "Again.", note, "Fine.")
+        val agent = agent()
+        fun send() = agent.send(model, "go") { if (it.args["text"].toString() == "\"no\"") ToolResult.Error("No.") else ToolResult.Success("Yes.") }
+        send()
+        assertEquals(listOf(false, true, false, true, false, false), model.afterActions)
+        send()
+        assertEquals(listOf(false, true), model.afterActions.drop(6))
+        agent.send(model, "go") { ToolResult.Final("Opening Maps.", "opened_app") }
+        agent.send(model, "thanks")
+        assertEquals(listOf(false, false), model.afterActions.drop(8))
+    }
+
     @Test
     fun neverRunsACutCall() {
         val model = Script("x".repeat(1530) + call("add_note(text='milk')"))
@@ -139,7 +155,7 @@ class AgentTest {
     @Test
     fun rebuildsWithRecentMessages() {
         val long = "word ".repeat(120)
-        val model = Script("<think>secret</think>" + call("read_file(id=1)"), long, call("add_note(text='milk')"), "Noted.",
+        val model = Script("<think>secret</think>" + call("read_file(file='#1')"), long, call("add_note(text='milk')"), "Noted.",
             "<think>plan</think>" + call("find_notes()"), "Two notes.")
         val agent = agent(Limits(context = 4200, historyTokens = 500))
         agent.send(model, "OLDEST") { ToolResult.Success("z".repeat(1500)) }
@@ -161,7 +177,7 @@ class AgentTest {
     // The task alone fills the context: it stops, and says what was done.
     @Test
     fun fullDuringATask() {
-        val model = Script(call("add_note(text='milk')"), call("read_file(id=1)"), "Hello.")
+        val model = Script(call("add_note(text='milk')"), call("read_file(file='#1')"), "Hello.")
         val agent = agent(Limits(context = 3000, historyTokens = 1000))
         val report = agent.send(model, "go") { ToolResult.Success(if (it.name == "read_file") "z".repeat(2600) else "Saved.") }
         assertEquals("context_full", report.stop)
@@ -213,43 +229,6 @@ class AgentTest {
         assertEquals(model.context, context)
     }
 
-    // A and D share every byte of the system turn, so its hash can't tell them apart.
-    @Test
-    fun promptDKeepsTheSystemTurn() {
-        fun system(config: ModelConfig, prompt: PromptVariant): String {
-            ModelConfig.prompt = prompt
-            return config.systemTurn(tools)
-        }
-        try {
-            for (config in listOf(Qwen35, Gemma4, lfm)) {
-                assertEquals(system(config, PromptVariant.A), system(config, PromptVariant.D))
-                assertNotEquals(system(config, PromptVariant.A), system(config, PromptVariant.B))
-            }
-        } finally {
-            ModelConfig.prompt = PromptVariant.A
-        }
-    }
-
-    // E is B with the examples added at the end of the prompt, once, and without a time that a model could take for now.
-    @Test
-    fun promptEOnlyAddsTheExamples() {
-        val examples = PromptVariant.E.system.removePrefix(PromptVariant.B.system)
-        assertTrue(examples.startsWith("\n\nExamples of choosing tools\n“What's the local") && examples.endsWith("directly to add_reminder."))
-        assertFalse(Regex("""\d""").containsMatchIn(examples))
-        try {
-            for (config in listOf(Qwen35, Gemma4, lfm)) {
-                val (b, e) = listOf(PromptVariant.B, PromptVariant.E).map {
-                    ModelConfig.prompt = it
-                    config.systemTurn(tools)
-                }
-                assertEquals(2, e.split(examples).size)
-                assertEquals(b, e.replace(examples, ""))
-            }
-        } finally {
-            ModelConfig.prompt = PromptVariant.A
-        }
-    }
-
     // Rebuilt turns follow the chosen prompt. Without the time line, the rest of the template is the same.
     @Test
     fun promptsDifferOnlyInTheTimeLine() {
@@ -265,7 +244,7 @@ class AgentTest {
             for (config in listOf(Qwen35, Gemma4, lfm)) {
                 val original = chat(config, PromptVariant.A)
                 assertEquals(3, original.split("Now: Wednesday 2026-12-02 10:00\n\n").size)
-                for (prompt in listOf(PromptVariant.B, PromptVariant.C, PromptVariant.D, PromptVariant.E)) {
+                for (prompt in listOf(PromptVariant.B, PromptVariant.C)) {
                     assertEquals(original.replace("Now: Wednesday 2026-12-02 10:00\n\n", ""), chat(config, prompt))
                 }
             }

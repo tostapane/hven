@@ -34,21 +34,20 @@ fun nextTime(days: Set<DayOfWeek>, time: LocalTime, now: ZonedDateTime, start: L
 fun Saved.localTime(zone: ZoneId) = moment?.atZone(zone)?.toLocalDateTime() ?: at
 
 // Sets when a new or edited reminder rings, and the days it repeats on. An edit keeps what the call leaves out.
-// now: the reference time of the turn, so "in 12m" counts from the user's message.
+// now: the reference time of the turn, so "in 12 minutes" counts from the user's message.
 fun schedule(args: JsonObject, now: ZonedDateTime, item: Saved): Saved {
-    val delay = args.find("in")?.let(::resolveDuration)
-    val date = args.find("date")?.let { resolveDate(it, now.toLocalDate()) }
-    val time = args.find("time")?.let(::resolveTime)
+    val asked = args.find("when")?.let { resolveWhen(it, now.toLocalDate()) } ?: When()
+    require(!asked.allDay) { "A reminder needs a time, not all day: ask the user." }
+    val (delay, date, time) = Triple(asked.delay, asked.date, asked.time)
     val days = weekdays(args) ?: item.days
     val old = item.localTime(now.zone)
     if (old != null && delay == null && date == null && time == null && days == item.days) return item
-    require(delay == null || date == null && time == null) { "Give in, or a date and time, not both." }
-    require(delay == null || days.isEmpty()) { "A repeating reminder needs a time, not in." }
+    require(delay == null || days.isEmpty()) { "A repeating reminder needs a time, not a delay." }
     // The exact moment: a clock change or a trip to another time zone must not change how long it takes.
     val new = if (delay != null) item.copy(at = null, days = days, moment = now.plus(delay).truncatedTo(ChronoUnit.SECONDS).toInstant())
     else {
         val clock = requireNotNull(time ?: old?.toLocalTime()) { "The time is missing: ask the user." }
-        val at = if (days.isEmpty()) requireNotNull(date ?: old?.toLocalDate()) { "Give the date too, e.g. today." }.atTime(clock)
+        val at = if (days.isEmpty()) requireNotNull(date ?: old?.toLocalDate()) { "Give the date too, e.g. today 9pm." }.atTime(clock)
         else {
             // Keep the date of a one-time reminder, and of a series that starts later, as the earliest day.
             val start = old?.takeIf { item.days.isEmpty() || it > nextTime(item.days, it.toLocalTime(), now) }?.toLocalDate()

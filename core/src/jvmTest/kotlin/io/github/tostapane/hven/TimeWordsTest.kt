@@ -78,25 +78,46 @@ class TimeWordsTest {
         for (bad in listOf("2w", "+10s", "+", "")) error { resolveShift(bad) }
     }
 
-    // "in" counts from the message and rings once, on the whole minute that isn't early. The clock app has to pick the same day.
+    // One "when" holds a date, a time, both, or a delay. The clock can come first, and units can be whole words.
+    @Test
+    fun whenWords() {
+        val today = LocalDate.of(2026, 12, 2) // a Wednesday
+        fun read(text: String) = resolveWhen(text, today).run { delay?.toString() ?: listOfNotNull(date, time, "all day".takeIf { allDay }).joinToString(" ") }
+        for ((text, expected) in mapOf(
+            "tomorrow 9am" to "2026-12-03 09:00", "9am tomorrow" to "2026-12-03 09:00", "Friday at 7:30 PM" to "2026-12-04 19:30",
+            "next tuesday 3pm" to "2026-12-08 15:00", "12-25" to "2026-12-25", "2027-03-15 10:30" to "2027-03-15 10:30", "+2w 18:00" to "2026-12-16 18:00",
+            "friday" to "2026-12-04", "19:30" to "19:30", "friday all day" to "2026-12-04 all day",
+            "in 90 minutes" to "PT1H30M", "in 1h30m" to "PT1H30M", "in 2 hours and 5 min" to "PT2H5M", "in an hour" to "PT1H",
+            "in 2 days 9am" to "2026-12-04 09:00", "in a week" to "2026-12-09", "in 1 month" to "2027-01-02",
+        )) assertEquals(text, expected, read(text))
+        assertTrue("morning or in the evening" in error { read("friday 7") })
+        for (bad in listOf("", "soon", "next week 9am", "9am 10am", "90 minutes", "in 0 minutes", "tomorrow 25:00")) error { read(bad) }
+    }
+
+    // A delay counts from the message and rings once, on the whole minute that isn't early. The clock app has to pick the same day.
     @Test
     fun alarmsAfterADelay() {
         fun alarm(call: String, now: String = "2026-12-02T10:00") =
             LocalDateTime.parse(now).atZone(rome).let { alarmText(resolveAlarm(args("set_alarm($call)"), it), it) }
-        assertEquals("Alarm: 11:15", alarm("in='75m'"))
-        assertEquals("Alarm: 11:15", alarm("in='1h15m'"))
-        assertEquals("Alarm: 11:16", alarm("in='75m'", "2026-12-02T10:00:01"))
-        assertEquals("Alarm: 10:02", alarm("in='90s'"))
-        assertEquals("Alarm: 00:30 tomorrow", alarm("in='1h'", "2026-12-31T23:30"))
-        assertEquals("Alarm: 09:59 tomorrow", alarm("in='23h59m'"))
-        assertEquals("Alarm: 07:00 tomorrow", alarm("time='7am'"))
-        assertEquals("Alarm: 07:00 every Monday, Friday", alarm("time='7am', days=['monday', 'friday']"))
+        assertEquals("Alarm: 11:15", alarm("when='in 75m'"))
+        assertEquals("Alarm: 11:15", alarm("when='in 1h15m'"))
+        assertEquals("Alarm: 11:16", alarm("when='in 75m'", "2026-12-02T10:00:01"))
+        assertEquals("Alarm: 10:02", alarm("when='in 90s'"))
+        assertEquals("Alarm: 00:30 tomorrow", alarm("when='in 1h'", "2026-12-31T23:30"))
+        assertEquals("Alarm: 09:59 tomorrow", alarm("when='in 23h59m'"))
+        assertEquals("Alarm: 07:00 tomorrow", alarm("when='7am'"))
+        assertEquals("Alarm: 07:00 every Monday, Friday", alarm("when='7am', days=['monday', 'friday']"))
         // The clocks skip an hour on 2027-03-28. On 2026-10-25 they show 02:30 twice: the clock app would take the first.
-        assertEquals("Alarm: 03:30", alarm("in='1h'", "2027-03-28T01:30"))
-        assertTrue("clock app" in error { alarm("in='2h'", "2026-10-25T01:30") })
-        for (late in listOf("24h", "23h59m30s", "48h")) assertTrue(late, "less than 24 hours" in error { alarm("in='$late'", "2026-12-02T10:00:40") })
-        assertTrue("not both" in error { alarm("in='75m', time='11:15'") })
-        assertTrue("Leave out days" in error { alarm("in='75m', days='daily'") })
+        assertEquals("Alarm: 03:30", alarm("when='in 1h'", "2027-03-28T01:30"))
+        fun impossible(call: String, now: String) = runCatching { alarm(call, now) }.exceptionOrNull() is NotPossible
+        assertTrue(impossible("when='in 2h'", "2026-10-25T01:30"))
+        for (late in listOf("24h", "23h59m30s", "48h")) assertTrue(late, impossible("when='in $late'", "2026-12-02T10:00:40"))
+        // A day can be given if the clock app would ring on it.
+        assertEquals("Alarm: 07:00 tomorrow", alarm("when='tomorrow 7am'"))
+        for (late in listOf("tomorrow 11am", "friday 7am")) assertTrue(late, impossible("when='$late'", "2026-12-02T10:00"))
+        assertTrue("already passed" in error { alarm("when='today 9am'") })
+        for (missing in listOf("tomorrow", "all day")) assertTrue("time is missing" in error { alarm("when='$missing'") })
+        assertTrue("Leave out days" in error { alarm("when='in 75m', days='daily'") })
     }
 
     // The examples of the design, from the call to what is saved.
@@ -104,24 +125,24 @@ class TimeWordsTest {
     fun calls() {
         val now = LocalDateTime.of(2026, 12, 12, 14, 30).atZone(rome) // a Saturday
         fun reminder(call: String) = schedule(args(call), now, Saved(0, "x")).let { "${it.localTime(rome)} ${it.days.size}" }
-        assertEquals("2026-12-12T14:42 0", reminder("add_reminder(text='Pizza', in='12m')"))
-        assertEquals("2026-12-14T18:00 5", reminder("add_reminder(text='Gym', time='6pm', days='weekdays')"))
-        assertEquals("2026-12-12T18:00 2", reminder("add_reminder(text='Run', time='6pm', days=['weekends'])"))
-        for (bad in listOf("date='tomorrow'", "in='12m', time='6pm'", "date='today', time='2pm'", "in='5m', days='daily'"))
+        assertEquals("2026-12-12T14:42 0", reminder("add_reminder(text='Pizza', when='in 12m')"))
+        assertEquals("2026-12-14T18:00 5", reminder("add_reminder(text='Gym', when='6pm', days='weekdays')"))
+        assertEquals("2026-12-12T18:00 2", reminder("add_reminder(text='Run', when='6pm', days=['weekends'])"))
+        for (bad in listOf("when='tomorrow'", "when='6pm'", "when='today 2pm'", "when='in 5m', days='daily'"))
             error { reminder("add_reminder(text='x', $bad)") }
 
         fun event(call: String) = CalendarEvent.create(args(call), now)
-        val dentist = event("add_event(title='Dentist', date='next friday', start='3pm', duration='45m')")
+        val dentist = event("add_event(title='Dentist', when='next friday 3pm', duration='45m')")
         assertEquals("Dentist, Friday 2026-12-18 15:00, 45 min", dentist.describe())
-        assertEquals("Trip, Sunday 2026-12-13 all day", event("add_event(title='Trip', date='tomorrow', start='all day')").describe())
-        assertTrue("ask the user for the time" in error { event("add_event(title='Dentist', date='tomorrow')") })
-        for (bad in listOf("duration='90s', start='3pm'", "start='all day', duration='1h'")) error { event("add_event(title='x', date='today', $bad)") }
+        assertEquals("Trip, Sunday 2026-12-13 all day", event("add_event(title='Trip', when='tomorrow all day')").describe())
+        assertTrue("ask the user for the time" in error { event("add_event(title='Dentist', when='tomorrow')") })
+        for (bad in listOf("when='today 3pm', duration='90s'", "when='today all day', duration='1h'", "when='3pm'", "when='in 2h'")) error { event("add_event(title='x', $bad)") }
         // The hour after 02:00 doesn't exist on 2027-03-28.
-        error { event("add_event(title='x', date='2027-03-28', start='2:30')").begin }
+        error { event("add_event(title='x', when='2027-03-28 2:30')").begin }
 
         fun edit(change: String) = dentist.edit(args("edit_events(ids=[1], $change)"), now.toLocalDate()).describe()
         assertEquals("Dentist, Friday 2027-01-01 15:00, 45 min", edit("shift='+2w'"))
-        assertEquals("Dentist, Saturday 2026-12-19 09:00, 45 min", edit("start='9am', shift='+1d'"))
-        for (bad in listOf("date='today', shift='+1d'", "start='9am', shift='+1h'")) error { edit(bad) }
+        assertEquals("Dentist, Saturday 2026-12-19 09:00, 45 min", edit("when='9am', shift='+1d'"))
+        for (bad in listOf("when='today', shift='+1d'", "when='9am', shift='+1h'", "when='in 2h'", "when='friday all day'")) error { edit(bad) }
     }
 }

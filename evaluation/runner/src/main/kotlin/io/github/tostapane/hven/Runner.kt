@@ -1,5 +1,7 @@
 // Runs Hven's agent on a computer with the simulated phone, for evaluation/scripts/. Its only argument is a JSON object:
-// {"model": "qwen", "models": "models", "cache": "/tmp/hven", "prompt": "A", "seed": 42, "clock": "2026-12-02T10:00", "context": 8192}
+// {"model": "qwen", "models": "models", "cache": "/tmp/hven", "prompt": "A", "seed": 42, "clock": "2026-12-02T10:00", "context": 8192}.
+// Only for experiments (Thinking.kt): "thinking": "cap:128" limits the reasoning. "after_action" limits the reply after an action that
+// worked, by default like "thinking".
 // It writes a setup line, then reads one case per line and writes one record for each, as the debug app does on a phone.
 package io.github.tostapane.hven
 
@@ -36,6 +38,9 @@ suspend fun main(args: Array<String>) {
     ModelConfig.generationThreads = options.number("generation_threads", ModelConfig.generationThreads)
     ModelConfig.prefixCache = options.flag("prefix_cache", default = true)
     val limits = config.limits.override(options::number)
+    val ordinary = options.find("thinking")?.let(Thinking::parse)
+    val afterAction = options.find("after_action")?.let(Thinking::parse) ?: ordinary
+    val thinking = if (afterAction == null) null else ThinkingPlan(ordinary, afterAction)
     val catalog = Tool.load(resource("tools.json"))
     val file = File(options.getValue("models").jsonPrimitive.content, config.fileName)
     val cache = File(options.getValue("cache").jsonPrimitive.content).also { it.mkdirs() }
@@ -52,11 +57,12 @@ suspend fun main(args: Array<String>) {
         put("backend", "cpu")
         put("os", "${System.getProperty("os.name")} ${System.getProperty("os.version")} ${System.getProperty("os.arch")}")
         put("time_zone", ZoneId.systemDefault().id)
+        thinking?.let { put("thinking", "${it.ordinary ?: "unrestricted"}"); put("after_action", "${it.afterAction}") }
         put("ready", error == null)
         put("error", error)
     }
     if (error != null) exitProcess(1)
-    val cases = Cases(llama, Agent(config, catalog, limits))
+    val cases = Cases(llama, Agent(config, catalog, limits), thinking)
     for (line in System.`in`.bufferedReader().lineSequence()) {
         val record = cases.run(Json.parseToJsonElement(line).jsonObject)
         write { record.forEach { (name, value) -> put(name, value) } }
@@ -70,7 +76,7 @@ private fun write(fields: JsonObjectBuilder.() -> Unit) = out.println(buildJsonO
 // refuse, new_chat (default true) and, for a new chat, temporary and keep_test_data (go on with what earlier messages saved).
 // A scenario's have an id too, and what SimulatedPhone reads: phone, now, timezone, answers.
 // As there, a message whose system prompt can't be restored fails with restore_failed, without reading the prompt again.
-private class Cases(private val llama: LlamaModel, private val agent: Agent) {
+private class Cases(private val llama: LlamaModel, private val agent: Agent, private val thinking: ThinkingPlan?) {
     private var phone: SimulatedPhone? = null
     private var tools: Tools? = null // this chat's
 
@@ -90,7 +96,7 @@ private class Cases(private val llama: LlamaModel, private val agent: Agent) {
         val now = phone.now()
         tools.beginTurn(message, sharedText = shared != null, now)
         val start = System.nanoTime()
-        val run = llama.run(traced = true)
+        val run = llama.run(traced = true, thinking)
         val log = InputLog(run)
         val report = if (!restored) Report().apply { stop = "restore_failed" }
             else agent.run(log, shared?.attachedTo(message) ?: message, now, { false }, {}) { run.tool(it, tools) }

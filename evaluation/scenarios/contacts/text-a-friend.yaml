@@ -7,5 +7,4 @@ conversation:
 objectives:
   - {id: draft, check: opened, type: message, number: "+447700900112", text: [four|4, chairs, saturday]}
 solution:
-  - - find_contact: {name: Siân O'Connor}
-    - draft_message: {number: "+447700900112", text: I can bring four folding chairs on Saturday.}
+  - - draft_message: {to: Siân O'Connor, text: I can bring four folding chairs on Saturday.}

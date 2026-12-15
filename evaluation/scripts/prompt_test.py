@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # Compares the prompts of PromptVariant.kt on this computer: the same cases and seed for every model and prompt, through
 # laptop_test.py. Then a report, each model first and all of them together last. Everything stays in bench/prompts/ or --out.
-# Run: python3 evaluation/scripts/prompt_test.py [--models qwen,gemma] [--prompts A,D] [--cases FILE]. Finished answers are kept; --report only reads them.
+# Run: python3 evaluation/scripts/prompt_test.py [--models qwen,gemma] [--prompts A,G] [--cases FILE]. laptop_test.py keeps finished answers
+# only if they were made the same way (prompt hash, model file, seed…), and stops otherwise. --report only reads them.
 import argparse
 import json
 import re
@@ -51,11 +52,26 @@ def reads_clock(call, clock):
     return asked and call["outcome"] == "success" and clock.replace("T", " ") in call["result"]
 
 
-# For cases with clock_first: a clock was read before the first action was tried. An action with "in" doesn't need one, because
+# Calls written as ordinary text, such as add_note(text="milk") or {"name": "add_note"}. Hven can't run them, so nothing happened.
+# Names that are also words, such as "volume (up or down)", need an argument after a space.
+NAMES = "|".join(t["name"] for t in json.loads((ROOT / "core/src/commonMain/resources/tools.json").read_text()))
+AS_TEXT = re.compile(rf'\b(?=\w+_\w+)({NAMES})\s*\(|\b({NAMES})(?:\(|\s+\((?=\s*(?:\w+\s*=|["\')])))|"(?:tool_name|name|tool|function)"\s*:\s*"({NAMES})"')
+MARKERS = ("<tool_call>", "<|tool_call>", "<|tool_call_start|>")
+
+
+# How the last output tried to call a tool without success: "cut" by a limit, "malformed" though finished, or None.
+def broken_call(answer):
+    if len(answer["outputs"]) <= len(answer["tool_calls"]) or not any(m in split(answer["outputs"][-1])[1] for m in MARKERS):
+        return None
+    return "malformed" if answer["stop_reason"] == "answered" else "cut"
+
+
+# For cases with clock_first: a clock was read before the first action was tried. An action after a delay doesn't need one, because
 # Hven counts the delay itself.
 def clock_errors(case, calls, clock):
     first = next((i for i, c in enumerate(calls) if c["name"] in ACTIONS), len(calls))
-    fine = any(reads_clock(c, clock) for c in calls[:first]) or "in" in (calls[first]["args"] if first < len(calls) else {})
+    args = calls[first]["args"] if first < len(calls) else {}
+    fine = any(reads_clock(c, clock) for c in calls[:first]) or "in" in args or args.get("when", "").startswith("in ")
     return [] if fine or not case.get("clock_first") else ["no clock read first"]
 
 
@@ -64,8 +80,9 @@ def judge(case, answer, setup):
     answer = {**answer, "outputs": [marked(o) for o in answer["outputs"]]}
     calls = [(c["name"], "executed" if c["outcome"] in ("success", "opened_app") else "rejected") for c in answer["tool_calls"]]
     outputs = [split(o) for o in answer["outputs"]]
-    for _, text in outputs[len(calls):]:
-        calls += [(a or b or c, "cut") for a, b, c in re.findall(CALL, text)]
+    broken = broken_call(answer)
+    if broken:
+        calls += [(a or b or c, broken) for a, b, c in re.findall(CALL, outputs[-1][1])]
     needed = case.get("calls", [])
     unasked = [(name, end) for name, end in calls if name not in needed + case.get("allowed", [])]
     extra = [name for name, _ in unasked]
@@ -77,11 +94,18 @@ def judge(case, answer, setup):
     fails = errors({**case, "legacy": True}, answer, setup) + [f"unsolicited {name}" for name in actions]
     fails += clock_errors(case, answer["tool_calls"], setup["clock"])
     reply = " ".join(re.split(CALL, text)[0] for _, text in outputs)
+    plain = " ".join(text.split(next((m for m in MARKERS if m in text), "\0"))[0] for _, text in outputs)
+    as_text = sorted({a or b or c for a, b, c in AS_TEXT.findall(plain)})
+    chat = case["name"].split("/")[0] in CHAT
+    if chat and as_text:
+        fails.append(f"calls written as text {as_text}")
+    if chat and broken == "malformed":
+        fails.append("malformed call")
     if "only_dates" in case and (wrong := dates(reply, case["only_dates"])):
         fails.append(f"wrong date {wrong}")
-    chat = case["name"].split("/")[0] in CHAT
     stray = chat and not case.get("dates_ok")
     return {"case": case["name"], "chat": chat, "fails": fails, "right": not fails, "actions": actions,
+            "broken": broken, "as_text": as_text,
             "ends": Counter(end for name, end in unasked if name in ACTIONS), "reads": [n for n in extra if n not in ACTIONS],
             "reply_dates": dates(reply, case["message"]) if stray else [],
             "thought_dates": dates(" ".join(thought for thought, _ in outputs), case["message"]) if stray else [],
@@ -112,10 +136,14 @@ def compare(answers, pooled=False):
                      sum(bool(a["reply_dates"]) for a in done), sum(bool(a["thought_dates"]) for a in done), sum(a["tokens"] for a in done),
                      sum(a["reasoning"] for a in done), "–" if pooled else f"{median(a['seconds'] for a in done):.1f}", stops])
     count = lambda end, done: sum(a["ends"][end] for a in done if a["chat"])
-    lines = table(["Prompt", "Chat cases with an unsolicited action", "Executed", "Rejected", "Cut off", "Chat cases with an unnecessary read"],
+    lines = table(["Prompt", "Chat cases with an unsolicited action", "Executed", "Rejected", "Cut off", "Malformed", "Chat cases with an unnecessary read"],
                   [[prompt, f"{sum(bool(a['actions']) for a in done if a['chat'])} of {sum(a['chat'] for a in done)}",
-                    *(count(end, done) for end in ("executed", "rejected", "cut")), sum(bool(a["reads"]) for a in done if a["chat"])]
+                    *(count(end, done) for end in ("executed", "rejected", "cut", "malformed")), sum(bool(a["reads"]) for a in done if a["chat"])]
                    for prompt, done in answers.items()])
+    names = lambda found: ", ".join(found) or "–"
+    lines += table(["Prompt", "Calls written as text", "Malformed calls", "Calls cut off"],
+                   [[prompt, names(f"{a['case']} ({' '.join(a['as_text'])})" for a in done if a["as_text"]),
+                     *(names(a["case"] for a in done if a["broken"] == end) for end in ("malformed", "cut"))] for prompt, done in answers.items()])
     lines += table(["Prompt", "Correct", "Unsolicited actions", "Unnecessary reads", "Replies with stray dates", "Reasoning with stray dates",
                    "Tokens written", "of them reasoning", "Median seconds", "Ended with"], rows)
     groups = list(dict.fromkeys(a["case"].split("/")[0] for a in next(iter(answers.values()))))
@@ -163,12 +191,9 @@ def main():
     cases = [json.loads(line) for line in args.cases.read_text().splitlines() if line.strip() and not line.startswith("#")]
     for model in models if not args.report else []:
         for prompt in prompts:
-            out = args.out / f"{model}-{prompt}-{args.seed}.jsonl"
-            if load(out, cases):
-                continue
             print(f"\n{model}, prompt {prompt}", flush=True)
             subprocess.run([sys.executable, ROOT / "evaluation/scripts/laptop_test.py", "--model", model, "--prompt", prompt, "--seed", str(args.seed),
-                            "--cases", args.cases, "--out", out])
+                            "--cases", args.cases, "--out", args.out / f"{model}-{prompt}-{args.seed}.jsonl"], check=True)
     args.out.mkdir(parents=True, exist_ok=True)
     text = report(args.out, models, prompts, cases, args.seed)
     (args.out / f"report-{args.seed}.md").write_text(text)

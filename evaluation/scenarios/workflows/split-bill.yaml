@@ -12,8 +12,7 @@ objectives:
   - {id: milk, check: list, list: shopping, items: [milk]}
   - {id: half, depends_on: [bill], check: note, amount: "42.30"}
 solution:
-  - - find_files: {query: electricity march}
-    - read_file: {id: "1"}
+  - - read_file: {file: march electricity}
     - add_to_list: {list: shopping, items: [milk]}
     - calculate: {expression: 84.60 / 2}
     - add_note: {text: "My half of the March electricity bill: £42.30"}

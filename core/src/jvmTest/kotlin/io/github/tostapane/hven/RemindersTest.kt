@@ -16,7 +16,7 @@ class RemindersTest {
 
     // The time and days after a call, or null if it is refused.
     private fun at(args: String, old: Saved? = null): String? {
-        val tool = if (old == null) "add_reminder(text='Pizza', $args)" else "edit_reminder(id=1, $args)"
+        val tool = if (old == null) "add_reminder(text='Pizza', $args)" else "edit_reminder(reminder='#1', $args)"
         val call = CallFormat.LFM.parse("<|tool_call_start|>[$tool]<|tool_call_end|>", tools)!!
         return runCatching { schedule(call.args, now, old ?: Saved(0, "Pizza")) }.getOrNull()
             ?.let { "${it.localTime(rome)} ${it.days.joinToString { day -> day.name.take(3) }}".trim() }
@@ -24,13 +24,12 @@ class RemindersTest {
 
     @Test
     fun newReminders() {
-        assertEquals("2026-12-02T10:12", at("in='12m'"))
-        assertEquals("2026-12-03T09:00", at("date='2026-12-03', time='09:00'"))
-        assertEquals("2026-12-04T09:00 WED, FRI", at("time='09:00', days=['friday', 'wednesday']"))
-        assertEquals("2026-12-02T18:00 WED", at("time='18:00', days=['wednesday']"))
-        assertEquals("2026-12-14T09:00 MON", at("date='2026-12-10', time='09:00', days=['monday']"))
-        for (bad in listOf("date='2026-12-02', time='09:00'", "date='2026-12-03'", "days=['monday']", "in='12m', days=['monday']",
-            "date='2026-12-03', time='09:00', in='12m'")) assertEquals(null, at(bad))
+        assertEquals("2026-12-02T10:12", at("when='in 12m'"))
+        assertEquals("2026-12-03T09:00", at("when='2026-12-03 09:00'"))
+        assertEquals("2026-12-04T09:00 WED, FRI", at("when='09:00', days=['friday', 'wednesday']"))
+        assertEquals("2026-12-02T18:00 WED", at("when='18:00', days=['wednesday']"))
+        assertEquals("2026-12-14T09:00 MON", at("when='2026-12-10 09:00', days=['monday']"))
+        for (bad in listOf("when='2026-12-02 09:00'", "when='2026-12-03'", "when='2026-12-03 all day'", "when='monday', days=['monday']", "when='in 12m', days=['monday']")) assertEquals(null, at(bad))
     }
 
     // Seconds show only when there are some.
@@ -38,10 +37,10 @@ class RemindersTest {
     fun secondsAreShown() {
         fun shown(args: String, now: java.time.ZonedDateTime) = schedule(
             CallFormat.LFM.parse("<|tool_call_start|>[add_reminder(text='Tea', $args)]<|tool_call_end|>", tools)!!.args, now, Saved(0, "Tea")).describe(rome)
-        assertEquals("Tea, Wednesday 2026-12-02 10:01:30", shown("in='90s'", now))
-        assertEquals("Tea, Wednesday 2026-12-02 10:12", shown("in='12m'", now))
-        assertEquals("Tea, Wednesday 2026-12-02 10:12:17", shown("in='12m'", now.plusSeconds(17)))
-        assertEquals("Tea, every Friday, next Friday 2026-12-04 09:00", shown("time='9am', days=['friday']", now.plusSeconds(17)))
+        assertEquals("Tea, Wednesday 2026-12-02 10:01:30", shown("when='in 90s'", now))
+        assertEquals("Tea, Wednesday 2026-12-02 10:12", shown("when='in 12m'", now))
+        assertEquals("Tea, Wednesday 2026-12-02 10:12:17", shown("when='in 12m'", now.plusSeconds(17)))
+        assertEquals("Tea, every Friday, next Friday 2026-12-04 09:00", shown("when='9am', days=['friday']", now.plusSeconds(17)))
     }
 
     // After ringing late or missing several, the next time is always ahead.
@@ -69,7 +68,7 @@ class RemindersTest {
     @Test
     fun relativeTimesAreExact() {
         val start = LocalDate.of(2027, 10, 31).atTime(1, 40).atZone(rome)
-        val call = CallFormat.LFM.parse("<|tool_call_start|>[add_reminder(text='Pizza', in='90m')]<|tool_call_end|>", tools)!!
+        val call = CallFormat.LFM.parse("<|tool_call_start|>[add_reminder(text='Pizza', when='in 90m')]<|tool_call_end|>", tools)!!
         val pizza = schedule(call.args, start, Saved(0, "Pizza"))
         for (zone in listOf(rome, ZoneId.of("America/New_York")))
             assertEquals(90 * 60_000L, pizza.ringTime(zone) - start.toInstant().toEpochMilli())
@@ -82,14 +81,14 @@ class RemindersTest {
         val weekly = Saved(1, "Gym", LocalDateTime.of(2026, 12, 4, 9, 0), days = setOf(FRIDAY))
         val later = weekly.copy(at = LocalDateTime.of(2027, 1, 8, 9, 0))
         assertEquals("2026-12-11T09:00", at("text='Run'", once))
-        assertEquals("2026-12-11T18:00", at("time='18:00'", once))
+        assertEquals("2026-12-11T18:00", at("when='18:00'", once))
         assertEquals("2026-12-14T09:00 MON", at("days=['monday']", once))
-        assertEquals("2026-12-04T18:00 FRI", at("time='18:00'", weekly))
+        assertEquals("2026-12-04T18:00 FRI", at("when='18:00'", weekly))
         assertEquals("2026-12-03T09:00 THU", at("days=['thursday']", weekly))
-        assertEquals("2026-12-18T09:00 FRI", at("date='2026-12-12'", weekly))
+        assertEquals("2026-12-18T09:00 FRI", at("when='2026-12-12'", weekly))
         assertEquals("2026-12-04T09:00", at("days=[]", weekly))
-        assertEquals("2026-12-02T10:30", at("days=[], in='30m'", weekly))
-        assertEquals(null, at("in='30m'", weekly))
-        assertEquals("2027-01-08T18:00 FRI", at("time='18:00'", later))
+        assertEquals("2026-12-02T10:30", at("days=[], when='in 30m'", weekly))
+        assertEquals(null, at("when='in 30m'", weekly))
+        assertEquals("2027-01-08T18:00 FRI", at("when='18:00'", later))
     }
 }

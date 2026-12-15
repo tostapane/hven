@@ -18,7 +18,7 @@ import yaml
 
 from laptop_test import BUILD, MEASURED, identity, read, start
 from phone import ANSWERS, APP, adb, awake_setting, check_awake, restore_awake
-from scenario_checks import CHECKS, broken, grade, has
+from scenario_checks import CHECKS, broken, grade, has, spoken
 from scenario_report import compare, report
 from scenarios import ROOT, SCENARIOS, Text, load, mistakes, replies, turns
 
@@ -34,7 +34,8 @@ def digest(data):
 class Laptop:
     def __init__(self, args):
         limits = {name: int(value) for name, value in (limit.split("=") for limit in args.limit)}
-        self.options = {"model": args.model, "models": args.models, "cache": str(BUILD / "prefix"), "prompt": args.prompt, "seed": args.seed, **limits}
+        thinking = {name: value for name, value in (("thinking", args.thinking), ("after_action", args.after_action)) if value}
+        self.options = {"model": args.model, "models": args.models, "cache": str(BUILD / "prefix"), "prompt": args.prompt, "seed": args.seed, **limits, **thinking}
         self.timeout, self.models, self.runner = args.timeout, Path(args.models), None
 
     def start(self):
@@ -125,7 +126,7 @@ def play(ask, name, scenario):
             yield {"kind": "not_sent", "id": turn["id"]}
             continue
         record = ask(turn)
-        answer = record["final_answer"] or ""
+        answer = spoken(record)
         yield {"kind": "turn", **record}
 
 
@@ -280,10 +281,12 @@ def main():
     parser.add_argument("--phone", action="store_true", help="on the phone over adb instead of this computer")
     parser.add_argument("--model", default="qwen", help="a model name of ModelConfig.kt")
     parser.add_argument("--models", default=str(Path.home() / "models"), help="the folder with this computer's model files")
-    parser.add_argument("--prompt", default="A", choices=list("ABCDE"), help="a prompt of PromptVariant.kt")
+    parser.add_argument("--prompt", default="A", choices=list("ABCFGI"), help="a prompt of PromptVariant.kt")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--limit", action="append", default=[], metavar="NAME=VALUE", help="a limit of Limits.kt, e.g. context=8192")
     parser.add_argument("--timeout", type=int, default=900, help="seconds for starting, and for one answer")
+    parser.add_argument("--thinking", metavar="LIMIT", help="experiment on this computer: limit the reasoning, e.g. cap:128 or odds:32 (Thinking.kt)")
+    parser.add_argument("--after-action", metavar="LIMIT", help="a limit only for the reply after an action that worked (default: --thinking's)")
     args = parser.parse_args()
     if args.compare:
         return print(compare([(name, json.loads((RESULTS / name / "run.json").read_text()), lines(RESULTS / name / "grades.jsonl")) for name in args.compare]))
@@ -303,6 +306,8 @@ def main():
         sys.exit(not check_all(scenarios))
     if bad := {name: found for name, s in scenarios.items() if (found := mistakes(s, CHECKS))}:
         raise SystemExit(f"Fix these scenarios first: {json.dumps(bad, indent=1)}")
+    if args.phone and (args.thinking or args.after_action):
+        raise SystemExit("--thinking is only for this computer")
     host = Phone(args) if args.phone else Laptop(args)
     try:
         folder = run(host, scenarios)

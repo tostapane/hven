@@ -137,7 +137,7 @@ class MemoryTools(private val store: Memories?, private val people: ContactSourc
         shown += first.map { it.id }
         val more = if (found.size > MAX_MEMORIES) "\n${found.size - MAX_MEMORIES} more not shown. Give a query." else ""
         val several = if (query != null && found.size > 1) "\nSeveral memories match. Ask the user if it isn't clear which one." else ""
-        return ToolResult.Success(first.joinToString("\n") { "id ${it.id}: ${it.line}" } + more + several)
+        return ToolResult.Success(first.joinToString("\n") { numbered(it.id, it.line) } + more + several)
     }
 
     private fun forget(args: JsonObject): ToolResult {
