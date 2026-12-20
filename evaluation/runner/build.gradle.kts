@@ -30,7 +30,7 @@ dependencies {
 val cuda = providers.gradleProperty("cuda").orNull
 val configureNative = tasks.register<Exec>("configureNative") {
     val backend = if (cuda == null) listOf("-DGGML_CUDA=OFF", "-DGGML_NATIVE=ON")
-        else listOf("-DGGML_CUDA=ON", "-DGGML_NATIVE=OFF", "-DCMAKE_CUDA_ARCHITECTURES=$cuda")
+        else listOf("-DGGML_CUDA=ON", "-DGGML_CUDA_NO_VMM=ON", "-DGGML_NATIVE=OFF", "-DCMAKE_CUDA_ARCHITECTURES=$cuda")
     commandLine(listOf("cmake", "-S", file("../../inference").path, "-B", file("build/native").path, "-DCMAKE_BUILD_TYPE=Release") + backend)
 }
 val buildNative = tasks.register<Exec>("buildNative") {
