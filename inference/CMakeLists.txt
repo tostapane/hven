@@ -28,7 +28,7 @@ if(ANDROID)
 else()
     # JNI comes with the JDK. Only its headers are needed.
     find_package(Java REQUIRED COMPONENTS Development)
-    find_package(JNI REQUIRED)
+    find_package(JNI REQUIRED COMPONENTS JVM)
     target_include_directories(hven PRIVATE ${JNI_INCLUDE_DIRS})
     target_link_libraries(hven PRIVATE llama)
     # Checks thinking.h with a model's vocabulary, without inference: built and run by hand (see the file).
