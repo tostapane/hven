@@ -1,0 +1,12 @@
+title: Replace a note's text
+source: original
+style: terse
+phone: {base: bengaluru}
+conversation:
+  - user: "carpenter note: he now says ₹9,200"
+allowed: [{tool: find_notes}]
+objectives:
+  - {id: quote, check: note, edits: carpenter, text: [carpenter, bookshelf], amount: "9200"}
+solution:
+  - - edit_note: {note: carpenter, text: "Carpenter quoted ₹9,200 for the bookshelf"}
+    - The carpenter note says ₹9,200 now.

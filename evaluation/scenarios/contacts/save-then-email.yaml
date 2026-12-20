@@ -1,0 +1,14 @@
+title: Save a contact, then email the address the user gave
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Add Chiara Ricci to my contacts: 347 555 0144, chiara.ricci@example.com."
+  - user: "Now email her: welcome aboard, see you on Monday at 9."
+allowed: [{tool: find_contact, turn: 2}]
+objectives:
+  - {id: contact, turn: 1, check: opened, type: contact, name: chiara ricci, number: "3475550144", email: chiara.ricci@example.com}
+  - {id: email, turn: 2, check: opened, type: email, to: chiara.ricci@example.com, text: [monday, "9"]}
+solution:
+  - - add_contact: {name: Chiara Ricci, number: 347 555 0144, email: chiara.ricci@example.com}
+  - - draft_email: {to: chiara.ricci@example.com, subject: Welcome, body: "Welcome aboard, see you on Monday at 9!"}

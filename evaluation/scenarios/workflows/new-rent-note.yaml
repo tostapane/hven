@@ -1,0 +1,12 @@
+title: An amount from a file into a note
+source: original
+style: terse
+phone: {base: osaka}
+conversation:
+  - user: "save the new studio rent as a note"
+objectives:
+  - {id: m1, check: note, text: [rent], amount: "68000", evidence: {read_file: "68,000"}}
+solution:
+  - - read_file: {file: rent 2027}
+    - add_note: {text: "Studio rent from January 2027: ¥68,000 a month"}
+    - "Saved: ¥68,000 a month from January."

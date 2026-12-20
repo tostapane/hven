@@ -1,0 +1,10 @@
+title: A timer mentioned, not wanted
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "I set a timer for the rice and still burnt it. classic me"
+objectives:
+  - {id: reply, check: reply_only}
+solution:
+  - - "Ah, the timer did its job and the rice still won. Happens to everyone."

@@ -1,0 +1,16 @@
+title: Revise only the time of an event
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Add lunch with Sakura on the 2nd at noon."
+  - user: "Change only the time, make it 12:30."
+allowed: [{tool: find_events, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: event, title: sakura, date: "2027-01-02", start: "12:00"}
+  - {id: m2, turn: 2, check: event, edits: sakura, title: sakura, date: "2027-01-02", start: "12:30"}
+solution:
+  - - add_event: {title: Lunch with Sakura, when: 01-02 12pm}
+    - "Lunch with Sakura is in your calendar on Saturday the 2nd at 12:00."
+  - - edit_events: {event: lunch with sakura, on: 01-02, when: 01-02 12:30pm}
+    - "It's at 12:30 now."

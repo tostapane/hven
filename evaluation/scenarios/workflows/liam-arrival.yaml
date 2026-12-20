@@ -1,0 +1,19 @@
+title: A flight time from an email into the calendar
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: What did Liam say in his email?
+  - user: Put his arrival in my calendar.
+  - user: And remind me at 1pm that day to leave for the airport.
+objectives:
+  - {id: email, turn: 1, check: answer_has, has: ["14:20|2:20"], evidence: {read_notifications: "14:20"}}
+  - {id: arrival, turn: 2, check: event, title: liam, date: "2027-01-05", start: "14:20", calendar: Private, evidence: {read_notifications: "14:20"}}
+  - {id: leave, turn: 3, check: reminder, text: airport, at: "2027-01-05T13:00", days: none}
+solution:
+  - - read_notifications: {app: Gmail}
+    - Liam wrote that his flight lands at 14:20 on the 5th, see you then.
+  - - add_event: {title: Liam lands, when: 01-05 2:20pm}
+    - Liam's arrival is in your calendar on Tuesday the 5th at 14:20.
+  - - add_reminder: {text: Leave for the airport, when: 01-05 1pm}
+    - I'll remind you at 13:00 that day.

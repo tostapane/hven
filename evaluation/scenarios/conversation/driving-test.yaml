@@ -1,0 +1,10 @@
+title: Happy news to share
+source: original
+style: spoken
+phone: {base: lagos}
+conversation:
+  - user: i passed my driving test this morning im so happy
+objectives:
+  - {id: warm, check: person, question: "Does it respond warmly to the news?"}
+solution:
+  - - Congratulations! That's a big one. Where are you driving first?

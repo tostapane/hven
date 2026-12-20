@@ -1,0 +1,17 @@
+title: A countdown, a list, a reminder and a timer
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: "how many days until sofia's birthday, add candles to a party list, remind me friday at 6pm to pick up the cake, and a 20 minute timer for the tiramisu"
+objectives:
+  - {id: m1a, check: answer_has, has: ["3 days|three days|saturday"], evidence: {find_events: Sofia}}
+  - {id: m1b, check: list, list: party, items: [candles]}
+  - {id: m1c, check: reminder, text: "cake", at: "2026-12-04T18:00", days: none}
+  - {id: m1d, check: opened, type: timer, seconds: "1200", label: tiramisu}
+solution:
+  - - find_events: {date: this week, query: sofia}
+    - add_to_list: {list: party, items: [candles]}
+    - add_reminder: {text: Pick up the cake, when: friday 6pm}
+    - set_timer: {duration: 20m, label: tiramisu}
+    - "Sofia's birthday is in 3 days, on Saturday. Candles are on the party list, I'll remind you on Friday at 18:00, and the tiramisu timer is running."

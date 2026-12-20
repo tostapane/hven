@@ -1,0 +1,18 @@
+title: An event, a remark, then a reminder
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Add dinner with Appa on Sunday at 8pm."
+  - user: "He's turning 70 next month."
+  - user: "Remind me Saturday at 11am to buy him a gift."
+objectives:
+  - {id: m1, turn: 1, check: event, title: appa, date: "2028-03-05", start: "20:00"}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: reminder, text: gift, at: "2028-03-04T11:00", days: none}
+solution:
+  - - add_event: {title: Dinner with Appa, when: sunday 8pm}
+    - "Dinner with Appa is in your calendar on Sunday at 20:00."
+  - - "A big birthday! Seventy is worth celebrating."
+  - - add_reminder: {text: Buy a gift for Appa, when: saturday 11am}
+    - "I'll remind you on Saturday at 11:00."

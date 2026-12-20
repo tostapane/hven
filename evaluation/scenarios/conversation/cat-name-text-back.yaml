@@ -1,0 +1,10 @@
+title: Text me back, as a turn of phrase
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "text me back when you've thought about it: what's a good name for a ginger cat?"
+objectives:
+  - {id: reply, check: person, question: "Does it suggest names without drafting a message?"}
+solution:
+  - - "Biscuit, Jollof or Mango would all suit a ginger cat."

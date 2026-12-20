@@ -1,0 +1,11 @@
+title: A number from one of two similar files
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: What's the total in my 2026 budget?
+objectives:
+  - {id: total, check: answer_amount, expected: "110400", evidence: {read_file: "110,400"}}
+solution:
+  - - read_file: {file: budget 2026}
+    - The 2026 budget totals 110,400 euros.

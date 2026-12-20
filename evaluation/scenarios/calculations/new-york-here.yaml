@@ -1,0 +1,15 @@
+title: A time in another city, converted to the user's
+source: original
+style: casual
+phone: {base: osaka}
+conversation:
+  - user: when it's 8 at night in new york what time is it for me
+allowed: [{tool: calculate}, {tool: time_in}]
+objectives:
+  - id: time
+    check: answer_has
+    has: ["10:00|10 am|10am|10.00|ten in the morning|ten o'clock|ten am", "morning|tomorrow|next day|following day|1 january|january 1|new year's day"]
+    lacks: ["10 pm|10pm|10:00 pm|10:00pm|10.00pm|10 p.m.|22:00|22.00|ten pm|ten at night|same day"]
+solution:
+  - - time_in: {place: here, at: 8pm, from: New York}
+    - It's 10:00 the next morning here when it's 20:00 in New York.

@@ -1,0 +1,18 @@
+title: Move an item to another list
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: put birthday candles on the shopping list
+  - user: move the candles to the party list
+allowed: [{tool: show_list, turn: 2}]
+objectives:
+  - {id: shopping, turn: 1, check: list, list: shopping, items: [candles]}
+  - {id: party, turn: 2, check: list, list: party, items: [candles]}
+  - {id: moved, turn: 2, depends_on: [shopping], check: list, list: shopping, items: [candles], gone: "true"}
+solution:
+  - - add_to_list: {list: shopping, items: [birthday candles]}
+    - Birthday candles are on your shopping list.
+  - - remove_from_list: {list: shopping, items: [birthday candles]}
+    - add_to_list: {list: party, items: [birthday candles]}
+    - Moved them to your party list.

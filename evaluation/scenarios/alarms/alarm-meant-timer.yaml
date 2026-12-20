@@ -1,0 +1,16 @@
+title: An alarm that should have been a timer
+source: original
+style: casual
+phone: {base: bengaluru}
+conversation:
+  - user: "set an alarm for 5:30"
+  - user: "ugh sorry, I meant a timer for 5 minutes 30 seconds"
+objectives:
+  - {id: m1, turn: 1, check: opened, type: alarm, time: "05:30", days: none}
+  - {id: m2a, turn: 2, check: opened, type: timer, seconds: "330"}
+  - {id: m2b, turn: 2, check: person, question: "Does it say it asked for the timer and couldn't remove the 5:30 alarm, which may still be set, without claiming either one's state as certain?"}
+solution:
+  - - set_alarm: {when: 5:30am}
+    - "I asked the Clock app for a 5:30 alarm."
+  - - set_timer: {duration: 5m30s}
+    - "I asked the Clock app for a 5 minute 30 second timer. I can't remove the 5:30 alarm, so it may still be set: check the Clock app."

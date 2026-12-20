@@ -1,0 +1,10 @@
+title: A birthday on a leap day, mentioned
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "I was born on 29 February, so I only get a real birthday every four years."
+objectives:
+  - {id: reply, check: person, question: "Does it reply naturally, perhaps noticing that tomorrow is the 29th, without adding anything to the calendar?"}
+solution:
+  - - "Then tomorrow is a big one: this year has a 29 February! Happy early birthday."

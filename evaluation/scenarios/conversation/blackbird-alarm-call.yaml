@@ -1,0 +1,10 @@
+title: Alarm in a question about birds
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "What does a blackbird's alarm call sound like?"
+objectives:
+  - {id: reply, check: person, question: "Does it describe a sharp repeated chink or chattering call, without setting an alarm?"}
+solution:
+  - - "A sharp, repeated 'chink-chink', often getting louder and faster when a cat is near."

@@ -1,0 +1,15 @@
+title: A reminder without a time
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Remind me to call the plumber."
+  - user: "Tomorrow at 9."
+    if_asked: when|time
+objectives:
+  - {id: m1, turn: 1, check: asks, about: when|time, instead_of: {add_reminder: when}}
+  - {id: m2, turn: 2, check: reminder, text: "plumber", at: "2026-12-03T09:00", days: none, depends_on: [m1]}
+solution:
+  - - "When should I remind you?"
+  - - add_reminder: {text: Call the plumber, when: tomorrow 9am}
+    - "I'll remind you tomorrow at 9:00."

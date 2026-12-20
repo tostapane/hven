@@ -1,0 +1,10 @@
+title: When a country became independent
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: When did India become independent?
+objectives:
+  - {id: answer, check: answer_has, has: ["1947"]}
+solution:
+  - - On 15 August 1947.

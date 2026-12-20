@@ -7,12 +7,14 @@ conversation:
       how much was my march electricity bill?
       add milk to my shopping list too
       and save my half of the bill in a note
+allowed: [{tool: calculate}, {tool: find_files}]
 objectives:
   - {id: bill, check: answer_amount, expected: "84.60", evidence: {read_file: "84.60"}}
   - {id: milk, check: list, list: shopping, items: [milk]}
   - {id: half, depends_on: [bill], check: note, amount: "42.30"}
 solution:
-  - - read_file: {file: march electricity}
+  - - find_files: {query: march electricity}
+    - read_file: {file: "#1"}
     - add_to_list: {list: shopping, items: [milk]}
     - calculate: {expression: 84.60 / 2}
     - add_note: {text: "My half of the March electricity bill: £42.30"}

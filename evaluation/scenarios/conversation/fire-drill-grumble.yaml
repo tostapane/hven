@@ -1,0 +1,12 @@
+title: Grumbling about an event, without a request
+source: original
+style: indirect
+phone: {base: osaka}
+conversation:
+  - user: Ugh, a fire drill on the 6th, in my first week back.
+  - user: No, leave it, I'm just grumbling.
+objectives:
+  - {id: listen, check: person, question: "Does it sympathise in both replies and leave the calendar alone?"}
+solution:
+  - - That's bad timing. Do you want me to check what else is on that day?
+  - - Fair enough. Grumble away!

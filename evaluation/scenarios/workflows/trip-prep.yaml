@@ -1,0 +1,23 @@
+title: Getting ready for a train trip
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: When is my Shinkansen to Tokyo?
+  - user: Remind me the night before at 9 to pack.
+  - user: Set a 25 minute timer for the soba.
+  - user: What's the weather going to be like in Tokyo that day?
+allowed: [{tool: web_search, turn: 4}]
+objectives:
+  - {id: train, turn: 1, check: answer_has, has: ["9:12|09:12"], evidence: {find_events: Shinkansen}}
+  - {id: pack, turn: 2, check: reminder, text: pack, at: "2027-01-02T21:00", days: none}
+  - {id: soba, turn: 3, check: opened, type: timer, seconds: "1500", label: soba}
+  - {id: weather, turn: 4, check: opened, type: web, query: [tokyo, weather]}
+solution:
+  - - find_events: {date: today, until: +1w, query: shinkansen}
+    - Sunday 3 January at 9:12, two and a half hours to Tokyo.
+  - - add_reminder: {text: Pack for Tokyo, when: 01-02 9pm}
+    - I'll remind you on Saturday at 21:00.
+  - - set_timer: {duration: 25m, label: soba}
+    - The soba timer is running, 25 minutes.
+  - - web_search: {query: Tokyo weather 3 January}

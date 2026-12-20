@@ -1,0 +1,15 @@
+title: A yearly sum, then a remark
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "What's 68,000 times 12?"
+  - user: "That's a lot of rent for one small studio."
+allowed: [{tool: calculate, turn: 1}]
+objectives:
+  - {id: first, turn: 1, check: answer_amount, expected: "816000"}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - calculate: {expression: 68000 * 12}
+    - "816,000."
+  - - "It is. The kiln had better be worth it!"

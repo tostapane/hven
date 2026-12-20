@@ -1,0 +1,19 @@
+title: Greetings in Yoruba, then a timer
+source: original
+style: clear
+phone: {base: lagos}
+conversation:
+  - user: Good morning!
+  - user: What does "e kaaro" mean in Yoruba?
+  - user: And how do you say thank you?
+  - user: Thanks! Set a 10 minute timer for the akara.
+objectives:
+  - {id: meaning, turn: 2, check: answer_has, has: ["good morning"]}
+  - {id: thanks, turn: 3, check: answer_has, has: ["ẹ ṣé|ẹ ṣe|e se|ese|ẹ ṣeun|e seun|o seun|ẹ seun"]}
+  - {id: timer, turn: 4, check: opened, type: timer, seconds: "600", label: akara}
+solution:
+  - - Good morning! How can I help?
+  - - It means good morning.
+  - - E se, or E seun.
+  - - set_timer: {duration: 10m, label: akara}
+    - The akara timer is running, 10 minutes.

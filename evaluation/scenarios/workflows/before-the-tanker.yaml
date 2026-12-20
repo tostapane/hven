@@ -1,0 +1,12 @@
+title: A reminder counted back from an event
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Remind me an hour before the water tanker comes."
+objectives:
+  - {id: m1, check: reminder, text: "tanker", at: "2028-02-29T09:30", days: none, evidence: {find_events: Water tanker}}
+solution:
+  - - find_events: {date: tomorrow, query: tanker}
+    - add_reminder: {text: Water tanker at 10:30, when: tomorrow 9:30am}
+    - "The tanker comes tomorrow at 10:30, so I'll remind you at 9:30."

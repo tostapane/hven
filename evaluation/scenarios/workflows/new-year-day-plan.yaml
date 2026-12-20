@@ -1,0 +1,21 @@
+title: Tomorrow planned from the calendar and reminders
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Check tomorrow, set an alarm an hour and a half before the shrine visit, find my Liam reminder and move it to 19:00, add hand warmers to the new year list, save a note of tomorrow's plan, and message Sakura that I'll be at the station at 7:45."
+allowed: [{tool: find_reminders}, {tool: find_contact}]
+objectives:
+  - {id: m1a, check: opened, type: alarm, time: "06:30", days: none, evidence: {find_events: 初詣}}
+  - {id: m1b, check: reminder, edits: liam, text: liam, at: "2027-01-01T19:00", days: none}
+  - {id: m1c, check: list, list: new year, items: [hand warmers]}
+  - {id: m1d, check: note, text: ["8:00", liam]}
+  - {id: m1e, check: opened, type: message, number: "+819012340001", text: ["7:45"]}
+solution:
+  - - find_events: {date: tomorrow}
+    - set_alarm: {when: 6:30am}
+    - find_reminders: {query: liam}
+    - edit_reminder: {reminder: liam, when: tomorrow 7pm}
+    - add_to_list: {list: new year, items: [hand warmers]}
+    - add_note: {text: "1 January: 初詣 at 8:00, call Liam at 19:00"}
+    - draft_message: {to: 田中さくら, text: "I'll be at the station at 7:45."}

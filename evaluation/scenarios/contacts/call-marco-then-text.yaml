@@ -1,0 +1,15 @@
+title: A call refused, then a message
+source: original
+style: terse
+phone: {base: rome}
+conversation:
+  - user: "call marco"
+    answers: {confirmation: "no"}
+  - user: "never mind, text him: running late"
+allowed: [{tool: call, outcome: refused, turn: 1}, {tool: find_contact, turn: 1}, {tool: find_contact, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: dialog, kind: confirmation, text: [marco], answer: "no"}
+  - {id: m2, turn: 2, check: opened, type: message, number: "+393475550101", text: [late]}
+solution:
+  - - call: {to: Marco Rossi}
+  - - draft_message: {to: Marco Rossi, text: Running late.}

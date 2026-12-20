@@ -1,0 +1,16 @@
+title: Two lists that could fit
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "add scissors to my list"
+  - user: "stall"
+    if_asked: market|stall|which
+allowed: [{tool: show_list, turn: 1}]
+objectives:
+  - {id: m1, turn: 1, check: asks, about: market|stall|which, instead_of: {add_to_list: list}}
+  - {id: m2, turn: 2, depends_on: [m1], check: list, list: stall, items: [scissors]}
+solution:
+  - - "The market list or the stall list?"
+  - - add_to_list: {list: stall, items: [scissors]}
+    - "Scissors are on the stall list."

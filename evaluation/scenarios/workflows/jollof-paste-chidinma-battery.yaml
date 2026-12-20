@@ -1,0 +1,18 @@
+title: Four goals, read last
+source: original
+family: jollof-four
+style: clear
+phone: {base: lagos}
+conversation:
+  - user: "Set a 30 minute timer for the jollof, add tomato paste to the market list, remind me at 4pm to pick up Chidinma, and what's my battery?"
+objectives:
+  - {id: m1a, check: opened, type: timer, seconds: "1800", label: jollof}
+  - {id: m1b, check: list, list: market, items: [tomato paste]}
+  - {id: m1c, check: reminder, text: "chidinma", at: "2027-01-30T16:00", days: none}
+  - {id: m1d, check: answer_has, has: ["38"], evidence: {phone_status: "38%"}}
+solution:
+  - - set_timer: {duration: 30m, label: jollof}
+    - add_to_list: {list: market, items: [tomato paste]}
+    - add_reminder: {text: Pick up Chidinma, when: today 4pm}
+    - phone_status: {}
+    - "Jollof timer running, tomato paste is on the list, I'll remind you at 16:00, and your battery is at 38%, charging."

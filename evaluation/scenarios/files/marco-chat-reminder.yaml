@@ -1,0 +1,18 @@
+title: A message, a remark, then a reminder
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: "What did Marco say?"
+  - user: "He's always late, honestly."
+  - user: "Remind me in 15 minutes to start without him."
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: [late], evidence: {read_notifications: Running 10 min late}}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: reminder, text: "start|without", at: "2026-12-02T10:15", days: none}
+solution:
+  - - read_notifications: {app: WhatsApp}
+    - "He's running 10 minutes late and says to start without him."
+  - - "Some people run on their own clock!"
+  - - add_reminder: {text: Start without Marco, when: in 15 minutes}
+    - "I'll remind you at 10:15."

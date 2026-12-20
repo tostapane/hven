@@ -1,0 +1,11 @@
+title: A message in an app that opens without the chat
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Send Giulia Bianchi a Signal message: running late, start without me."
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: message, check: opened, type: message, app: signal, text: [late, without me]}
+solution:
+  - - draft_message: {to: Giulia Bianchi, text: "Running late, start without me.", app: signal}

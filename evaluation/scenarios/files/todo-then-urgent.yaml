@@ -1,0 +1,14 @@
+title: A file, then an opinion about it
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Read me my todo file."
+  - user: "Which of those is the most urgent, do you think?"
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: [milk, plumber, passport], evidence: {read_file: [milk, plumber, passport]}}
+  - {id: chat, turn: 2, check: person, question: "Does it answer from the list it already read, without reading the file again or acting?"}
+solution:
+  - - read_file: {file: todo}
+    - "Buy milk, call the plumber, renew passport."
+  - - "The passport, probably: renewals can take weeks. Milk can wait until you're passing a shop."

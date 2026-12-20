@@ -1,0 +1,10 @@
+title: A character from a book, asked casually
+source: original
+style: casual
+phone: {base: bengaluru}
+conversation:
+  - user: who's the hobbit that carries the ring to mordor again
+objectives:
+  - {id: answer, check: answer_has, has: ["frodo"]}
+solution:
+  - - Frodo Baggins, with Sam beside him.

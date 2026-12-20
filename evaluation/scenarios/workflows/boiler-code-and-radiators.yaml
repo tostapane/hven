@@ -1,0 +1,13 @@
+title: A note and a reminder
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "Save a note that the boiler code is 4417 and remind me at 7pm to bleed the radiators."
+objectives:
+  - {id: m1a, check: note, text: [boiler, "4417"]}
+  - {id: m1b, check: reminder, text: "radiators", at: "2027-04-14T19:00", days: none}
+solution:
+  - - add_note: {text: Boiler code 4417}
+    - add_reminder: {text: Bleed the radiators, when: today 7pm}
+    - "Saved the boiler code, and I'll remind you at 19:00."

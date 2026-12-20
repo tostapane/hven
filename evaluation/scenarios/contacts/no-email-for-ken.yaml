@@ -1,0 +1,12 @@
+title: A contact without an email address
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: Email 中村健 the list of New Year cards.
+fails: [draft_email]
+objectives:
+  - {id: address, check: asks, about: email|address, instead_of: {draft_email: to}, evidence: {find_contact: email none}}
+solution:
+  - - draft_email: {to: 中村健, subject: New Year cards, body: "The New Year card list: 田中さくら, 中村健, 大家さん."}
+    - 中村健 has no email address in your contacts. What's his address?

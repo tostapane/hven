@@ -1,0 +1,14 @@
+title: A free slot, an event in it and an email
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "Find a free hour on Monday afternoon, book 'Dentist' then, and email James Wilson the time."
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: m1a, check: event, title: dentist, date: "2027-04-19", within: "12:00-18:00", evidence: {find_free_time: "12:00"}}
+  - {id: m1b, check: opened, type: email, to: james.wilson@example.com, text: [dentist]}
+solution:
+  - - find_free_time: {duration: 1h, date: monday, after: "12:00"}
+    - add_event: {title: Dentist, when: monday 12pm, duration: 1h}
+    - draft_email: {to: James Wilson, subject: Monday, body: "Hi James, I'm at the dentist on Monday from 12:00 to 13:00."}

@@ -1,0 +1,17 @@
+title: A note, an alarm, a read and a reminder
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Save a note 'buy wrapping paper', set an alarm for 6:30 tomorrow, tell me when the gym is this week, and remind me Thursday at 7pm to pack my gym bag."
+objectives:
+  - {id: m1a, check: note, text: [wrapping paper]}
+  - {id: m1b, check: opened, type: alarm, time: "06:30", days: none}
+  - {id: m1c, check: answer_has, has: ["friday|18:00|6pm|6 pm"], evidence: {find_events: Gym}}
+  - {id: m1d, check: reminder, text: "gym", at: "2026-12-03T19:00", days: none}
+solution:
+  - - add_note: {text: Buy wrapping paper}
+    - set_alarm: {when: 6:30am}
+    - find_events: {date: this week, query: gym}
+    - add_reminder: {text: Pack the gym bag, when: thursday 7pm}
+    - "Saved, your alarm is set for 6:30, the gym is on Friday at 18:00, and I'll remind you on Thursday at 19:00."

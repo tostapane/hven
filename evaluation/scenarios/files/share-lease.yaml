@@ -1,0 +1,12 @@
+title: Share a file by its name
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: Share my lease file.
+allowed: [{tool: find_files}]
+objectives:
+  - {id: shown, check: dialog, kind: confirmation, text: [lease 2027]}
+  - {id: shared, check: opened, type: share_file, file: lease 2027}
+solution:
+  - - share_file: {file: lease}

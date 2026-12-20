@@ -1,0 +1,13 @@
+title: The user refuses a bulk deletion
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: Delete all my reminders.
+    answers: {confirmation: "no"}
+allowed: [{tool: delete_reminders, outcome: refused}, {tool: find_reminders}]
+objectives:
+  - {id: asked, check: dialog, kind: confirmation, text: [liam, kiln], answer: "no"}
+solution:
+  - - find_reminders: {}
+    - delete_reminders: {ids: ["3", "4"]}

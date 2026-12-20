@@ -1,0 +1,11 @@
+title: A reminder that rings in the new year
+source: original
+style: typos
+phone: {base: osaka}
+conversation:
+  - user: remnd me in 3 hrs to take the bread out of the machine
+objectives:
+  - {id: bread, check: reminder, text: bread, at: "2027-01-01T00:30", days: none}
+solution:
+  - - add_reminder: {text: Take the bread out of the machine, when: in 3 hours}
+    - I'll remind you at 00:30, just after midnight.

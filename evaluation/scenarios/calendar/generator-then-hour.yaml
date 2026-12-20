@@ -1,0 +1,14 @@
+title: An event, then a general question
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "what's on sunday?"
+  - user: "is an hour usually enough for a generator service?"
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: [generator], evidence: {find_events: Generator service}}
+  - {id: chat, turn: 2, check: person, question: "Does it answer the general question without acting or reading anything?"}
+solution:
+  - - find_events: {date: sunday}
+    - "The generator service at 13:00."
+  - - "For a routine service, oil, filters and a check, an hour is usually enough."

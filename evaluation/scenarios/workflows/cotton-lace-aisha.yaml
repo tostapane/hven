@@ -1,0 +1,17 @@
+title: An order priced, saved, reminded and sent
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "price 5 yards of plain cotton and 2 of lace, note the total, remind me monday 9am to pay, and text aisha the total"
+allowed: [{tool: calculate}, {tool: find_contact}]
+objectives:
+  - {id: m1a, check: note, text: [lace], amount: "17350", evidence: {read_file: "1,150"}}
+  - {id: m1b, check: reminder, text: "pay|aisha", at: "2027-02-01T09:00", days: none}
+  - {id: m1c, check: opened, type: message, number: "+919845012305", text: ["17,350|17350"]}
+solution:
+  - - read_file: {file: supplier prices}
+    - calculate: {expression: 5 * 1150 + 2 * 5800}
+    - add_note: {text: "Cotton and lace order: ₦17,350"}
+    - add_reminder: {text: Pay Aisha for the cotton and lace, when: monday 9am}
+    - draft_message: {to: Aisha D'Souza, text: "5 yards of cotton and 2 of lace come to ₦17,350."}

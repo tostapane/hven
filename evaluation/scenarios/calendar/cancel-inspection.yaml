@@ -1,0 +1,13 @@
+title: Delete one event found by name
+source: original
+style: terse
+phone: {base: london}
+conversation:
+  - user: delete the landlord inspection on friday
+allowed: [{tool: find_events}]
+objectives:
+  - {id: gone, check: event, title: landlord inspection, gone: "true"}
+solution:
+  - - find_events: {date: friday, query: landlord}
+    - delete_events: {ids: ["1"]}
+    - The landlord inspection on Friday is deleted.

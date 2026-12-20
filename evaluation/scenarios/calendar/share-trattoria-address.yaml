@@ -1,0 +1,11 @@
+title: Share an address from an event
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Share the address of tomorrow's lunch place."
+objectives:
+  - {id: m1, check: opened, type: share_text, text: [vascellari], evidence: {find_events: Vascellari}}
+solution:
+  - - find_events: {date: tomorrow, query: lunch}
+    - share_text: {text: "Trattoria da Enzo, Via dei Vascellari 29, Rome"}

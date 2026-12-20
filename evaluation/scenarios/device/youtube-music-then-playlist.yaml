@@ -1,0 +1,13 @@
+title: An app, then a remark
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Open YouTube Music."
+  - user: "I always end up listening to the same playlist."
+objectives:
+  - {id: first, turn: 1, check: opened, type: open, name: youtube music}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - open_app: {name: YouTube Music}
+  - - "A comfort playlist is a fine thing."

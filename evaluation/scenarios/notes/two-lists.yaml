@@ -1,0 +1,13 @@
+title: Two lists in one breath
+source: original
+style: spoken
+phone: {base: osaka}
+conversation:
+  - user: um, add rice cakes to the new year list and, er, kiln wash to the studio one
+objectives:
+  - {id: rice, check: list, list: new year, items: [rice cakes]}
+  - {id: wash, check: list, list: studio, items: [kiln wash]}
+solution:
+  - - add_to_list: {list: new year, items: [rice cakes]}
+    - add_to_list: {list: studio, items: [kiln wash]}
+    - Rice cakes are on the new year list and kiln wash on the studio list.

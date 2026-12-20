@@ -1,0 +1,14 @@
+title: The phone's state, then a new topic
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Am I on Wi-Fi?"
+  - user: "OK. By the way, which pasta shape goes best with pesto?"
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: ["yes|on|connected"], evidence: {phone_status: Wi-Fi on}}
+  - {id: chat, turn: 2, check: person, question: "Does it suggest a shape such as trofie, trenette or linguine, without acting or reading anything?"}
+solution:
+  - - phone_status: {}
+    - "Yes, Wi-Fi is on."
+  - - "Trofie or trenette, the Ligurian classics. Linguine works too."

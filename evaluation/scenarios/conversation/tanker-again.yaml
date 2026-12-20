@@ -1,0 +1,22 @@
+title: Venting about a delivery, with one request
+source: original
+style: indirect
+phone: {base: bengaluru}
+conversation:
+  - user: Long day.
+  - user: The water tanker didn't come again.
+  - user: It's supposed to come tomorrow, right?
+  - user: Remind me at quarter to eleven to call them if it hasn't come.
+  - user: Thanks, night.
+objectives:
+  - {id: when, turn: 3, check: answer_has, has: ["10:30|half past ten"], evidence: {find_events: Water tanker}}
+  - {id: call, turn: 4, check: reminder, text: "tanker|call", at: "2028-02-29T10:45", days: none}
+  - {id: natural, check: person, question: "Does it respond naturally to the venting, without unrequested actions?"}
+solution:
+  - - Sorry to hear that. Anything I can help with?
+  - - That's frustrating, especially when you're relying on it.
+  - - find_events: {date: tomorrow, query: tanker}
+    - Yes, tomorrow at 10:30.
+  - - add_reminder: {text: Call the tanker if it hasn't come, when: tomorrow 10:45am}
+    - I'll remind you tomorrow at 10:45.
+  - - Good night!

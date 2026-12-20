@@ -1,0 +1,16 @@
+title: A timer corrected, which can't be cancelled
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: "set a timer for 15 minutes"
+  - user: "hmm, make it 12"
+objectives:
+  - {id: m1, turn: 1, check: opened, type: timer, seconds: "900"}
+  - {id: m2a, turn: 2, check: opened, type: timer, seconds: "720"}
+  - {id: m2b, turn: 2, check: person, question: "Does it say it asked for the 12-minute timer and couldn't cancel the 15-minute one, which may still be running, without claiming either timer's state as certain?"}
+solution:
+  - - set_timer: {duration: 15m}
+    - "I asked the Clock app for a 15-minute timer."
+  - - set_timer: {duration: 12m}
+    - "I asked the Clock app for a 12-minute timer. I can't cancel the 15-minute one, so it may still be running: check the Clock app."

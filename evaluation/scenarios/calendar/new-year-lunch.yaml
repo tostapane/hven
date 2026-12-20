@@ -1,0 +1,23 @@
+title: An event added after another, then corrected
+source: original
+style: spoken
+phone: {base: osaka}
+conversation:
+  - user: uh, what's on tomorrow?
+  - user: add, um, lunch with sakura after that, at one
+  - user: no wait, half past one
+  - user: and how long is the shrine visit again?
+allowed: [{tool: find_events, turn: 3}]
+objectives:
+  - {id: tomorrow, turn: 1, check: answer_has, has: ["8:00|08:00|8am|8 am|eight"], evidence: {find_events: 初詣}}
+  - {id: lunch, turn: 2, check: event, title: sakura, date: "2027-01-01", start: "13:00"}
+  - {id: later, turn: 3, depends_on: [lunch], check: event, edits: sakura, title: sakura, date: "2027-01-01", start: "13:30"}
+  - {id: length, turn: 4, check: answer_has, has: ["2 hours|two hours|10:00|10am|10 am|120"], evidence: {find_events: 初詣}}
+solution:
+  - - find_events: {date: tomorrow}
+    - 初詣 at Sumiyoshi Taisha, from 8:00 to 10:00.
+  - - add_event: {title: Lunch with Sakura, when: tomorrow 1pm}
+    - Lunch with Sakura is in your calendar tomorrow at 13:00.
+  - - edit_events: {event: lunch with sakura, on: tomorrow, when: tomorrow 1:30pm}
+    - It's at 13:30 now.
+  - - Two hours, from 8:00 to 10:00.

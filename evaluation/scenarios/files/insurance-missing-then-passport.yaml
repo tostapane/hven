@@ -1,0 +1,16 @@
+title: A file that isn't there, then one that is
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: "read my car insurance file"
+  - user: "hmm ok, what does the passport checklist say then?"
+allowed: [{tool: read_file, turn: 1}]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: ["can't find|couldn't find|no file|not find|don't see|didn't find|no "], evidence: {find_files: No file name matches}}
+  - {id: m2, turn: 2, check: answer_has, has: ["116"], evidence: {read_file: "116"}}
+solution:
+  - - find_files: {query: insurance}
+    - "I can't find a car insurance file."
+  - - read_file: {file: passport}
+    - "Bring the old passport, 2 photos and the 116 EUR fee. The appointment is on 9 December at 10:30."

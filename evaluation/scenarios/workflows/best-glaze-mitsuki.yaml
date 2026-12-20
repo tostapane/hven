@@ -1,0 +1,18 @@
+title: Results from a file into a note, a list, a reminder and an email
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Read my glaze tests, save the best one as a note, add copper carbonate to the studio list, remind me on the 4th at noon to test it again, and email Mitsuki the result."
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: m1a, check: note, text: ["12", copper], evidence: {read_file: [copper, good]}}
+  - {id: m1b, check: list, list: studio, items: [copper carbonate]}
+  - {id: m1c, check: reminder, text: "glaze|test", at: "2027-01-04T12:00", days: none}
+  - {id: m1d, check: opened, type: email, to: m.arai@example.com, text: ["12", copper]}
+solution:
+  - - read_file: {file: glaze tests}
+    - add_note: {text: "Best glaze: test 12, 2% copper"}
+    - add_to_list: {list: studio, items: [copper carbonate]}
+    - add_reminder: {text: Test glaze 12 again, when: 01-04 12pm}
+    - draft_email: {to: Mitsuki Arai, subject: Glaze tests, body: "The best glaze was test 12, with 2% copper."}

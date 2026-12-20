@@ -1,0 +1,12 @@
+title: A price after a discount
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: A ₹2,499 kurta is 30% off. What do I pay?
+allowed: [{tool: calculate}]
+objectives:
+  - {id: price, check: answer_amount, expected: "1749.30"}
+solution:
+  - - calculate: {expression: 2499 * 0.7}
+    - You pay ₹1,749.30.

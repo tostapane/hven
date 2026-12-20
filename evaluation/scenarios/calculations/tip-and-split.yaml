@@ -4,6 +4,7 @@ style: clear
 phone: {base: rome}
 conversation:
   - user: Dinner was 138.60 euros. Add a 10% tip and split it between the 3 of us. How much is it each?
+allowed: [{tool: calculate}]
 objectives:
   - {id: each, check: answer_amount, expected: "50.82"}
 solution:

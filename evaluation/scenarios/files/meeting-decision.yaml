@@ -1,0 +1,16 @@
+title: The right one of two meeting notes, then a follow-up
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: What did we decide at the March meeting?
+  - user: And who owns the budget?
+allowed: [{tool: find_files, turn: 1}]
+objectives:
+  - {id: launch, turn: 1, check: answer_has, has: [launch, "14 april|april 14|14th"], evidence: {read_file: launch moved}}
+  - {id: owner, turn: 2, check: answer_has, has: [anna], evidence: {read_file: Anna owns}}
+solution:
+  - - find_files: {query: meeting notes}
+    - read_file: {file: meeting notes 2026-03-12}
+    - On 12 March you decided to move the launch to 14 April.
+  - - Anna owns the budget.

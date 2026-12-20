@@ -1,0 +1,13 @@
+title: A file whose name has a typo
+source: original
+style: typos
+phone: {base: rome}
+conversation:
+  - user: whats the total on my april 2026 invoce
+allowed: [{tool: find_files}]
+objectives:
+  - {id: total, check: answer_amount, expected: "455.20", evidence: {read_file: "455.20"}}
+solution:
+  - - find_files: {query: april}
+    - read_file: {file: "#1"}
+    - The April invoice comes to 455.20 euros, due on 15 May.

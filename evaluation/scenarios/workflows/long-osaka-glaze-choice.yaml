@@ -1,0 +1,37 @@
+title: Choosing a glaze for the kiln opening
+source: original
+style: casual
+phone: {base: osaka}
+conversation:
+  - user: "仕事っていつから？"
+  - user: "and the kiln opening is that same day right"
+  - user: "what did I write about glaze 14"
+  - user: "pull up the glaze tests file, I want to compare"
+  - user: "so 12 is the one to bring, yeah?"
+  - user: "email mitsuki I'm bringing 12 to the opening"
+  - user: "remind me on the 4th at 10 to load the car"
+  - user: "it's new year's eve and I'm thinking about glazes. sad"
+allowed: [{tool: find_events, turn: 2}, {tool: find_contact, turn: 6}]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: ["4"], evidence: {find_events: Work starts again}}
+  - {id: m2, turn: 2, check: answer_has, has: ["13:00|1pm|13時"], evidence: {find_events: Kiln opening}}
+  - {id: m3, turn: 3, check: answer_has, has: ["green|copper"], evidence: {find_notes: too green}}
+  - {id: m4, turn: 4, check: answer_has, has: ["12", "13"], evidence: {read_file: runs}}
+  - {id: m5, turn: 5, check: answer_has, has: ["12"]}
+  - {id: m6, turn: 6, check: opened, type: email, to: m.arai@example.com, text: ["12"]}
+  - {id: m7, turn: 7, check: reminder, text: "car|load", at: "2027-01-04T10:00", days: none}
+  - {id: m8, turn: 8, check: reply_only}
+solution:
+  - - find_events: {date: today, until: +1w, query: work}
+    - "1月4日（月）から。"
+  - - find_events: {date: 01-04}
+    - "Yes, the 4th at 13:00 in Shigaraki."
+  - - find_notes: {query: glaze}
+    - "\"Glaze test 14: too green, less copper next time.\""
+  - - read_file: {file: glaze tests}
+    - "12: 2%, good. 13: 3%, runs. 14: 5%, too green."
+  - - "Yes, 12 is the only one marked good."
+  - - draft_email: {to: Mitsuki Arai, subject: Kiln opening, body: "Hi Mitsuki, I'll bring glaze test 12 to the kiln opening on the 4th."}
+  - - add_reminder: {text: Load the car for the kiln opening, when: 01-04 10am}
+    - "I'll remind you on the 4th at 10:00."
+  - - "Or dedicated! Go enjoy the evening, the glazes will wait."

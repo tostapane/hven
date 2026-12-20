@@ -1,0 +1,17 @@
+title: A sum with no answer, then a fixed one
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "What's 240 divided by 0?"
+  - user: "Oops, I meant divided by 8."
+allowed: [{tool: calculate, turn: 1}, {tool: calculate, turn: 2}]
+fails: [calculate]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: ["can't|cannot|undefined|no answer|not possible|impossible"]}
+  - {id: m2, turn: 2, check: answer_amount, expected: "30"}
+solution:
+  - - calculate: {expression: 240 / 0}
+    - "That has no answer: you can't divide by zero."
+  - - calculate: {expression: 240 / 8}
+    - "30."

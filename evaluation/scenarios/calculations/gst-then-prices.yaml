@@ -1,0 +1,15 @@
+title: A tax sum, then a remark
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "What's 18% GST on ₹4,500?"
+  - user: "Prices just keep going up."
+allowed: [{tool: calculate, turn: 1}]
+objectives:
+  - {id: first, turn: 1, check: answer_amount, expected: "810"}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - calculate: {expression: 4500 * 18%}
+    - "₹810."
+  - - "They really do. It adds up quickly."

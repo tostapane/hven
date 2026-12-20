@@ -1,0 +1,10 @@
+title: A technical number, in three words
+source: original
+style: terse
+phone: {base: bengaluru}
+conversation:
+  - user: default port for https
+objectives:
+  - {id: answer, check: answer_has, has: ["443"]}
+solution:
+  - - Port 443.

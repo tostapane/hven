@@ -1,0 +1,16 @@
+title: An event, a reminder, a note and a message
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Find when the kiln opening is, remind me 90 minutes before, add a note 'kiln opening, bring gloves', and message Mitsuki the time."
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: m1a, check: reminder, text: "kiln", at: "2027-01-04T11:30", days: none, evidence: {find_events: Kiln opening}}
+  - {id: m1b, check: note, text: [kiln, gloves]}
+  - {id: m1c, check: opened, type: message, number: "08012340003", text: ["13:00|1pm|1 pm"]}
+solution:
+  - - find_events: {date: today, until: +1w, query: kiln}
+    - add_reminder: {text: Kiln opening at 13:00, when: 01-04 11:30am}
+    - add_note: {text: "Kiln opening, bring gloves"}
+    - draft_message: {to: Mitsuki Arai, text: "The kiln opening is on Monday the 4th at 13:00."}

@@ -1,0 +1,16 @@
+title: A reminder before an event, how long left out
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Remind me before my train."
+  - user: "An hour before."
+    if_asked: how long|before|when|time
+objectives:
+  - {id: m1, turn: 1, check: asks, about: how long|before|when|time, instead_of: {add_reminder: when}, evidence: {find_events: Shinkansen}}
+  - {id: m2, turn: 2, check: reminder, text: "shinkansen|train", at: "2027-01-03T08:12", days: none, depends_on: [m1]}
+solution:
+  - - find_events: {date: today, until: +1w, query: shinkansen}
+    - "Your Shinkansen is on Sunday at 9:12. How long before should I remind you?"
+  - - add_reminder: {text: Shinkansen at 9:12, when: 01-03 8:12am}
+    - "I'll remind you on Sunday at 8:12."

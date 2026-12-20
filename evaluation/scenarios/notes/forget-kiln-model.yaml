@@ -1,0 +1,13 @@
+title: Forget a memory
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Forget the kiln model, I sold it."
+allowed: [{tool: recall}]
+objectives:
+  - {id: m1, check: memory, key: kiln, gone: "true"}
+solution:
+  - - recall: {query: kiln}
+    - forget_memory: {ids: ["1"]}
+    - "Forgotten."

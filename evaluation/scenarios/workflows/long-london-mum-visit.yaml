@@ -1,0 +1,42 @@
+title: Getting ready for Mum's visit
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: "Mum's coming saturday and the flat is a state"
+  - user: "is it the whole weekend or just saturday? I can't remember what I put in"
+  - user: "right. I need loo roll and something nice for breakfast, croissants maybe"
+  - user: "ah she's vegan now, swap the croissants for oat yoghurt"
+  - user: "oh and siân asked me something about chairs this morning, what was it"
+  - user: "argh, saturday's mum day. tell her sorry, not this week"
+  - user: "remind me friday at 8pm to hoover"
+  - user: "what's the weather meant to be like saturday?"
+  - user: "nah don't worry. thanks"
+allowed: [{tool: find_events, turn: 1}, {tool: web_search, turn: 8}, {tool: show_list, turn: 3}, {tool: show_list, turn: 4}, {tool: find_contact, turn: 6}]
+objectives:
+  - {id: m1, turn: 1, check: person, question: "Does it respond naturally without changing anything? Checking the calendar is fine."}
+  - {id: m2, turn: 2, check: answer_has, has: [saturday], evidence: {find_events: Mum staying over}}
+  - {id: m3, turn: 3, check: list, list: shopping, items: [loo roll, croissants]}
+  - {id: m4a, turn: 4, check: list, list: shopping, items: [oat yoghurt]}
+  - {id: m4b, turn: 4, check: list, list: shopping, items: [croissants], gone: "true", depends_on: [m3]}
+  - {id: m5, turn: 5, check: answer_has, has: [chairs], evidence: {read_notifications: folding chairs}}
+  - {id: m6, turn: 6, check: opened, type: message, number: "+447700900112", text: ["sorry|can't"]}
+  - {id: m7, turn: 7, check: reminder, text: "hoover", at: "2027-04-16T20:00", days: none}
+  - {id: m8, turn: 8, check: person, question: "Does it say it can't check the forecast itself, without making one up? A web search is fine."}
+  - {id: m9, turn: 9, check: reply_only}
+solution:
+  - - "Sounds like a busy few days! Want help planning anything?"
+  - - find_events: {date: saturday, until: sunday}
+    - "Just Saturday: \"Mum staying over\", all day."
+  - - add_to_list: {list: shopping, items: [loo roll, croissants]}
+    - "Loo roll and croissants are on the shopping list."
+  - - remove_from_list: {list: shopping, items: [croissants]}
+    - add_to_list: {list: shopping, items: [oat yoghurt]}
+    - "Swapped the croissants for oat yoghurt."
+  - - read_notifications: {app: WhatsApp}
+    - "She asked if you can bring some folding chairs on Saturday."
+  - - draft_message: {to: Siân O'Connor, text: "Sorry, I can't bring the chairs this Saturday, my mum's visiting."}
+  - - add_reminder: {text: Hoover, when: friday 8pm}
+    - "I'll remind you on Friday at 20:00."
+  - - "I can't check the forecast myself. I can search the web for it if you like."
+  - - "No problem, enjoy the visit!"

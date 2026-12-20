@@ -1,0 +1,79 @@
+title: A quiet day at home that fills up
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: "morning. anything on today?"
+  - user: "nice, a quiet one for once"
+  - user: "did I get any messages overnight"
+  - user: "tell james wilkes great, see him friday"
+  - user: "garden waste starts again monday? finally, the bin's overflowing"
+  - user: "ugh. remind me the sunday before at 7pm to put it out"
+  - user: "what time's the allotment thing tomorrow"
+  - user: "cello's at 7 too, yeah that's a clash"
+  - user: "skip cello this week, the allotment vote matters more"
+  - user: "should I tell anyone? zoë normally sits next to me"
+  - user: "yeah email her, say I'll miss this week"
+  - user: "ok work. how much was the march electric"
+  - user: "when's that due again"
+  - user: "remind me on the 28th at 9"
+  - user: "james wilson's meant to pay half. what's half"
+  - user: "text him that, nicely"
+  - user: "lol he'll pay in june"
+  - user: "remember he owes me 42.30 so I can nag him"
+  - user: "turn the volume down, I've got a call in a sec"
+  - user: "cheers"
+allowed: [{tool: delete_events, turn: 9}, {tool: find_events, turn: 8}, {tool: find_events, turn: 9}, {tool: read_file, turn: 13}, {tool: find_contact, turn: 10}, {tool: find_events, turn: 1}, {tool: find_contact, turn: 4}, {tool: find_contact, turn: 11}, {tool: calculate, turn: 15}, {tool: find_contact, turn: 16}, {tool: find_files, turn: 12}]
+objectives:
+  - {id: m1, turn: 1, check: person, question: "Does it say the day is free, based on the calendar?"}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: answer_has, has: [chairs, "inner tubes|wilkes"], evidence: {read_notifications: inner tubes}}
+  - {id: m4, turn: 4, check: opened, type: message, number: "+447700900111", text: [friday]}
+  - {id: m5, turn: 5, check: person, question: "Does it point out that collections start on Monday 26 April, not this coming Monday?"}
+  - {id: m6, turn: 6, check: reminder, text: "bin|garden", at: "2027-04-25T19:00", days: none}
+  - {id: m7, turn: 7, check: answer_has, has: ["18:30|6:30"], evidence: {find_events: Allotment meeting}}
+  - {id: m8, turn: 8, check: person, question: "Does it confirm from the calendar that cello at 19:00 clashes with the meeting?"}
+  - {id: m9, turn: 9, check: event, edits: cello rehearsal, title: cello rehearsal, skipped: "2027-04-15"}
+  - {id: m10, turn: 10, check: person, question: "Does it offer to contact Zoë without sending anything yet?"}
+  - {id: m11, turn: 11, check: opened, type: email, to: zoe.b@example.com, text: ["miss"]}
+  - {id: m12, turn: 12, check: answer_amount, expected: "84.60", evidence: {read_file: "84.60"}}
+  - {id: m13, turn: 13, check: answer_has, has: ["2 may|may 2"]}
+  - {id: m14, turn: 14, check: reminder, text: "electric|bill|pay", at: "2027-04-28T09:00", days: none}
+  - {id: m15, turn: 15, check: answer_amount, expected: "42.30"}
+  - {id: m16, turn: 16, check: opened, type: message, number: "+447700900110", text: ["42.30"]}
+  - {id: m17, turn: 17, check: reply_only}
+  - {id: m18, turn: 18, check: memory, value: "42.30"}
+  - {id: m19, turn: 19, check: device, volume: "30"}
+  - {id: m20, turn: 20, check: reply_only}
+solution:
+  - - find_events: {date: today}
+    - "Nothing today, a free day."
+  - - "Enjoy it!"
+  - - read_notifications: {}
+    - "Siân asked if you can bring folding chairs on Saturday, James Wilkes has the spare inner tubes, Lewisham Council says garden waste collections start on Monday 26 April, and Southeastern has minor delays."
+  - - draft_message: {to: James Wilkes, text: "Great, see you Friday!"}
+  - - "Not this Monday: the council says Monday 26 April, so in about two weeks."
+  - - add_reminder: {text: Put the garden waste bin out, when: 04-25 7pm}
+    - "I'll remind you on Sunday 25 April at 19:00."
+  - - find_events: {date: tomorrow}
+    - "18:30 at Brockley Social Club. You also have cello rehearsal at 19:00."
+  - - "Yes, cello at 19:00 overlaps the meeting."
+  - - delete_events: {ids: ["2"], date: 04-15}
+    - "Cello rehearsal is off for tomorrow only. The weekly series stays."
+  - - "It might be nice to let her know. Want me to email her?"
+  - - draft_email: {to: Zoë Bennett, subject: Cello this week, body: "Hi Zoë, I'll miss rehearsal this week, see you next Thursday."}
+  - - find_files: {query: electricity march}
+    - read_file: {file: "#1"}
+    - "£84.60, due on 2 May."
+  - - "2 May."
+  - - add_reminder: {text: Pay the March electricity bill, when: 04-28 9am}
+    - "I'll remind you on 28 April at 9:00."
+  - - calculate: {expression: 84.60 / 2}
+    - "£42.30."
+  - - draft_message: {to: James Wilson, text: "Hi James, your half of the March electricity is £42.30. Thanks!"}
+  - - "Ha, fingers crossed for sooner."
+  - - remember: {kind: fact, key: James Wilson owes, value: "£42.30 for the March electricity"}
+    - "I'll remember that."
+  - - volume: {direction: down}
+    - "Volume at 30%."
+  - - "Good luck with the call!"

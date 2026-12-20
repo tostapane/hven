@@ -1,0 +1,22 @@
+title: A file, a remark, a question about it, a note
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "Read my holiday ideas."
+  - user: "I've always wanted to see the Fairy Pools."
+  - user: "How long is the ferry again?"
+  - user: "Add 'book the Mallaig ferry' to my notes."
+allowed: [{tool: read_file, turn: 3}]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: [skye], evidence: {read_file: Mallaig}}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: answer_has, has: ["45"]}
+  - {id: m4, turn: 4, check: note, text: [mallaig, ferry]}
+solution:
+  - - read_file: {file: holiday ideas}
+    - "Isle of Skye in late May, with the ferry from Mallaig, about 45 minutes."
+  - - "They look magical, and late May is a good time."
+  - - "About 45 minutes."
+  - - add_note: {text: Book the Mallaig ferry}
+    - "Saved."

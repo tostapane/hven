@@ -1,0 +1,10 @@
+title: Who led a country during a war
+source: original
+style: terse
+phone: {base: lagos}
+conversation:
+  - user: who was us president during the civil war
+objectives:
+  - {id: answer, check: answer_has, has: ["lincoln"]}
+solution:
+  - - Abraham Lincoln, from 1861 until he was killed in April 1865.

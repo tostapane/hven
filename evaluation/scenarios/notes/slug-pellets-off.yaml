@@ -1,0 +1,16 @@
+title: Take back one of two items
+source: original
+style: spoken
+phone: {base: london}
+conversation:
+  - user: Put compost and slug pellets on the garden list.
+  - user: Actually scratch that, take the slug pellets off.
+allowed: [{tool: show_list, turn: 2}]
+objectives:
+  - {id: added, turn: 1, check: list, list: garden, items: [compost, slug pellets]}
+  - {id: pellets, turn: 2, depends_on: [added], check: list, list: garden, items: [slug pellets], gone: "true"}
+solution:
+  - - add_to_list: {list: garden, items: [compost, slug pellets]}
+    - Compost and slug pellets are on the garden list.
+  - - remove_from_list: {list: garden, items: [slug pellets]}
+    - Slug pellets are off the list, compost stays.

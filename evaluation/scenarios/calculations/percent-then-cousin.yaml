@@ -1,0 +1,15 @@
+title: A sum, then a worry
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "whats 15% of 45000"
+  - user: "my cousin wants to borrow money again"
+allowed: [{tool: calculate, turn: 1}]
+objectives:
+  - {id: first, turn: 1, check: answer_amount, expected: "6750"}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - calculate: {expression: 45000 * 15%}
+    - "₦6,750."
+  - - "That's a tricky one. It's okay to say no, or to lend only what you can lose."

@@ -1,0 +1,23 @@
+title: Notifications app by app, then a reminder
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: Any new emails?
+  - user: And who called me?
+  - user: What did Sakura write?
+  - user: Remind me at 7:30 tomorrow to leave for the station.
+objectives:
+  - {id: email, turn: 1, check: answer_has, has: [liam, "14:20|2:20"], evidence: {read_notifications: "14:20"}}
+  - {id: call, turn: 2, check: answer_has, has: ["大家さん|landlord|ooya"], evidence: {read_notifications: Missed call}}
+  - {id: sakura, turn: 3, check: answer_has, has: ["8", station], evidence: {read_notifications: 8時}}
+  - {id: reminder, turn: 4, check: reminder, text: station, at: "2027-01-01T07:30", days: none}
+solution:
+  - - read_notifications: {app: Gmail}
+    - Liam Murphy wrote that his flight lands at 14:20 on the 5th.
+  - - read_notifications: {app: Phone}
+    - You missed a call from 大家さん at 18:03.
+  - - read_notifications: {app: LINE}
+    - 田中さくら wrote "明日は8時に駅で！", see you at the station tomorrow at 8.
+  - - add_reminder: {text: Leave for the station, when: tomorrow 7:30am}
+    - I'll remind you tomorrow at 7:30.

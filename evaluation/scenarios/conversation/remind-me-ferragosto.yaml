@@ -1,0 +1,10 @@
+title: Remind me, meaning explain
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: "remind me why we celebrate Ferragosto?"
+objectives:
+  - {id: reply, check: answer_has, has: ["15 august|august 15|assumption|augustus"]}
+solution:
+  - - "It's on 15 August. It goes back to Augustus's Feriae Augusti, and the Church made it the feast of the Assumption."

@@ -1,0 +1,11 @@
+title: A power, spelled out
+source: original
+style: spoken
+phone: {base: bengaluru}
+conversation:
+  - user: um what's twelve to the power of three
+allowed: [{tool: calculate}]
+objectives:
+  - {id: power, check: answer_has, has: ["1728|1,728"]}
+solution:
+  - - Twelve to the power of three is 1,728.

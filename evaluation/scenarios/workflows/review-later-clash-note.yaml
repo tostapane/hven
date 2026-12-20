@@ -1,0 +1,17 @@
+title: A move, its clash, a reminder and a note
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Move tomorrow's project review an hour later, tell me if it clashes with anything, remind me 15 minutes before, and save a note to ask Marco about his call."
+objectives:
+  - {id: m1a, check: event, edits: project review, title: project review, date: "2026-12-03", start: "15:00", minutes: "90"}
+  - {id: m1b, check: answer_has, has: [marco], evidence: {find_events: Call with Marco}}
+  - {id: m1c, check: reminder, text: "review", at: "2026-12-03T14:45", days: none}
+  - {id: m1d, check: note, text: [marco]}
+solution:
+  - - find_events: {date: tomorrow}
+    - edit_events: {ids: ["3"], shift: +1h}
+    - add_reminder: {text: Project review at 15:00, when: tomorrow 2:45pm}
+    - add_note: {text: Ask Marco to move his call}
+    - "The review is at 15:00 now. It clashes with your call with Marco at 15:00. I'll remind you at 14:45, and the note is saved."

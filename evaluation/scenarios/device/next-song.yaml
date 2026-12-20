@@ -1,0 +1,11 @@
+title: Skip a song
+source: original
+style: typos
+phone: {base: bengaluru}
+conversation:
+  - user: skip ths song pls
+objectives:
+  - {id: next, check: device, pressed: next}
+solution:
+  - - media_control: {action: next}
+    - Skipped.

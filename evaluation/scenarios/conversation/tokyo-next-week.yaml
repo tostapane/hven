@@ -1,0 +1,10 @@
+title: A trip mentioned, not planned
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: "I'll be in Tokyo next week, so excited!!"
+objectives:
+  - {id: reply, check: person, question: "Does it share the excitement without adding events?"}
+solution:
+  - - "How exciting! First time?"

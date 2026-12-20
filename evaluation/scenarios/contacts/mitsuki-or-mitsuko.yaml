@@ -1,0 +1,22 @@
+title: Two similar names, an email and a call
+source: original
+style: typos
+phone: {base: osaka}
+conversation:
+  - user: whats mitsuki's number
+  - user: n her email?
+  - user: ok email her the glaze test results, subject glaze tests
+  - user: and call mitsuko, not mitsuki, to say its sent
+allowed: [{tool: find_contact, turn: 3}, {tool: find_contact, turn: 4}]
+objectives:
+  - {id: number, turn: 1, check: answer_has, has: ["08012340003|080-1234-0003|080 1234 0003"], lacks: ["0004"], evidence: {find_contact: "08012340003"}}
+  - {id: email, turn: 2, check: answer_has, has: [m.arai@example.com], evidence: {find_contact: m.arai@example.com}}
+  - {id: results, turn: 3, check: opened, type: email, to: m.arai@example.com, subject: glaze, text: [copper], evidence: {read_file: too green}}
+  - {id: call, turn: 4, check: opened, type: call, number: "08012340004"}
+solution:
+  - - find_contact: {name: Mitsuki}
+    - Mitsuki Arai's number is 080-1234-0003.
+  - - It's m.arai@example.com.
+  - - read_file: {file: glaze tests}
+    - draft_email: {to: Mitsuki Arai, subject: Glaze tests, body: "Glaze tests: 12, 2% copper, good. 13, 3% copper, runs. 14, 5% copper, too green."}
+  - - call: {to: Mitsuko Arai}

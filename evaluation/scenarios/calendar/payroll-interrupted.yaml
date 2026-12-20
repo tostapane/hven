@@ -1,0 +1,20 @@
+title: A task resumed after an interruption
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "what's on monday?"
+  - user: "hold on, before that, what's my battery?"
+  - user: "ok back to monday, move payroll cut-off to 10am"
+allowed: [{tool: find_events, turn: 3}]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: [payroll], evidence: {find_events: Payroll cut-off}}
+  - {id: m2, turn: 2, check: answer_has, has: ["38"], evidence: {phone_status: "38%"}}
+  - {id: m3, turn: 3, check: event, edits: payroll, title: payroll cut-off, date: "2027-02-01", start: "10:00"}
+solution:
+  - - find_events: {date: monday}
+    - "The payroll cut-off at 9:00."
+  - - phone_status: {}
+    - "38%, charging."
+  - - edit_events: {event: payroll cut-off, on: monday, when: monday 10am}
+    - "The payroll cut-off is at 10:00 on Monday now."

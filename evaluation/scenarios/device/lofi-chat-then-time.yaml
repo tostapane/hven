@@ -1,0 +1,21 @@
+title: Music, pause, a remark, then the time
+source: original
+style: casual
+phone: {base: osaka}
+conversation:
+  - user: "play some lo-fi"
+  - user: "pause it"
+  - user: "lo-fi always makes me sleepy"
+  - user: "what's the time actually?"
+objectives:
+  - {id: m1, turn: 1, check: opened, type: music, query: lo-fi}
+  - {id: m2, turn: 2, check: device, pressed: pause}
+  - {id: m3, turn: 3, check: reply_only}
+  - {id: m4, turn: 4, check: answer_has, has: ["21:30|9:30"], evidence: {current_datetime: "21:30", time_in: "21:30"}}
+solution:
+  - - play_music: {query: lo-fi}
+  - - media_control: {action: pause}
+    - "Paused."
+  - - "It's made for that, I think."
+  - - current_datetime: {}
+    - "It's 21:30."

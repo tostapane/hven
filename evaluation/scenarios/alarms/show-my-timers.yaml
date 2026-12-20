@@ -1,0 +1,10 @@
+title: Show the timers
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Show me my timers."
+objectives:
+  - {id: m1, check: opened, type: show_timers}
+solution:
+  - - show_timers: {}

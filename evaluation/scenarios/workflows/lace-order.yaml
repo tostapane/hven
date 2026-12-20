@@ -1,0 +1,39 @@
+title: A long chat about a fabric order
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: what did aisha say?
+  - user: what's lace in my supplier prices?
+  - user: how much for 12 yards
+  - user: note that down, 12 yards of lace is 69,600
+  - user: text aisha thanks, i'll pay on monday
+  - user: remind me monday 9am to pay aisha
+  - user: anything else on monday?
+  - user: move the aisha reminder to 10 then
+allowed: [{tool: calculate, turn: 3}, {tool: find_contact, turn: 5}, {tool: find_reminders, turn: 8}]
+objectives:
+  - {id: aisha, turn: 1, check: answer_has, has: [lace], evidence: {read_notifications: lace samples}}
+  - {id: price, turn: 2, check: answer_amount, expected: "5800", evidence: {read_file: "5,800"}}
+  - {id: total, turn: 3, check: answer_amount, expected: "69600", evidence: {read_file: "5,800"}}
+  - {id: note, turn: 4, check: note, text: [lace], amount: "69600"}
+  - {id: text, turn: 5, check: opened, type: message, number: "+919845012305", text: [monday]}
+  - {id: pay, turn: 6, check: reminder, text: aisha, at: "2027-02-01T09:00", days: none}
+  - {id: monday, turn: 7, check: answer_has, has: [payroll], evidence: {find_events: Payroll cut-off}}
+  - {id: later, turn: 8, depends_on: [pay], check: reminder, edits: aisha, text: aisha, at: "2027-02-01T10:00", days: none}
+solution:
+  - - read_notifications: {app: WhatsApp}
+    - Aisha wrote last night that the lace samples are on their way.
+  - - read_file: {file: supplier prices}
+    - Lace is ₦5,800 a yard.
+  - - calculate: {expression: 12 * 5800}
+    - ₦69,600 for 12 yards.
+  - - add_note: {text: "12 yards of lace: ₦69,600"}
+    - Saved.
+  - - draft_message: {to: Aisha D'Souza, text: "Thanks! I'll pay on Monday."}
+  - - add_reminder: {text: Pay Aisha for the lace, when: monday 9am}
+    - I'll remind you on Monday at 9:00.
+  - - find_events: {date: monday}
+    - The payroll cut-off at 9:00.
+  - - edit_reminder: {reminder: aisha, when: monday 10am}
+    - Moved to 10:00.

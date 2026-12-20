@@ -1,0 +1,11 @@
+title: Share a file by its subject
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "send my supplier prices file to someone"
+allowed: [{tool: find_files}]
+objectives:
+  - {id: m1, check: opened, type: share_file, file: supplier prices}
+solution:
+  - - share_file: {file: supplier prices}

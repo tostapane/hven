@@ -1,0 +1,18 @@
+title: A recipe, a remark, then a timer from it
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "What temperature does my lasagna recipe say?"
+  - user: "I'm making it for Sofia's birthday."
+  - user: "Set a timer for as long as it needs."
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: ["180"], evidence: {read_file: [lasagna, "180"]}}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: opened, type: timer, seconds: "2400"}
+solution:
+  - - read_file: {file: lasagna}
+    - "180 °C, for 40 minutes."
+  - - "She's lucky!"
+  - - set_timer: {duration: 40m, label: lasagna}
+    - "Lasagna timer running, 40 minutes."

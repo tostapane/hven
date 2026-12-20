@@ -1,0 +1,14 @@
+title: A message, then a remark
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "What did Sakura write?"
+  - user: "She's always so punctual."
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: ["8|駅|station"], evidence: {read_notifications: 8時}}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - read_notifications: {app: LINE}
+    - "明日は8時に駅で！ See you at the station tomorrow at 8."
+  - - "A good friend to have for an early start!"

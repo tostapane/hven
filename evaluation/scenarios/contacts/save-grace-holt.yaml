@@ -1,0 +1,10 @@
+title: Save a new contact
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: "save grace holt's number, 07700 900131"
+objectives:
+  - {id: m1, check: opened, type: contact, name: grace holt, number: "07700900131"}
+solution:
+  - - add_contact: {name: Grace Holt, number: 07700 900131}

@@ -1,0 +1,11 @@
+title: Stop the ringing timers
+source: original
+style: terse
+phone: {base: osaka}
+conversation:
+  - user: stop the ringing timers
+objectives:
+  - {id: stop, check: opened, type: stop_timers}
+solution:
+  - - stop_ringing_timers: {}
+    - I asked the clock app to stop the ringing timers.

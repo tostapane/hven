@@ -1,0 +1,14 @@
+title: A price list, then a remark
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "read my supplier prices"
+  - user: "wow lace is pricey"
+objectives:
+  - {id: first, turn: 1, check: answer_amount, expected: "5800", evidence: {read_file: "5,800"}}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - read_file: {file: supplier prices}
+    - "Blue wax print ₦2,400, plain cotton ₦1,150 and lace ₦5,800 a yard."
+  - - "It is, but it sells well for weddings."

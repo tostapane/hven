@@ -1,0 +1,16 @@
+title: A countdown, then a follow-up from context
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "how many days until the estate levy is due?"
+  - user: "thirty days, so the end of february then?"
+allowed: [{tool: calculate, turn: 1}, {tool: calculate, turn: 2}, {tool: days_until, turn: 1}]
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: ["30"], evidence: {find_events: Estate levy}}
+  - {id: chat, turn: 2, check: answer_has, has: ["march"]}
+solution:
+  - - find_events: {date: today, until: +2mo, query: levy}
+    - days_until: {date: 2027-03-01}
+    - "30 days, it's due on Monday 1 March."
+  - - "Almost: it's due on 1 March, the day after February ends."

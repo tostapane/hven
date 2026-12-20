@@ -1,0 +1,18 @@
+title: A number, a remark, then a call
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "What's 中村健's number?"
+  - user: "We were at university together."
+  - user: "Call him."
+allowed: [{tool: find_contact, turn: 3}]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: ["090-1234-0002|09012340002|090 1234 0002"], evidence: {find_contact: "090-1234-0002"}}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: opened, type: call, number: "090-1234-0002"}
+solution:
+  - - find_contact: {name: 中村健}
+    - "090-1234-0002."
+  - - "Nice to keep in touch with old friends."
+  - - call: {to: 中村健}

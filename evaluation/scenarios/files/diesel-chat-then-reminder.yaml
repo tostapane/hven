@@ -1,0 +1,18 @@
+title: A message, a remark, then a reminder
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "what did tunde adeyemi say?"
+  - user: "diesel prices are crazy this year"
+  - user: "remind me monday at 8 to call him before ordering"
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: [diesel], evidence: {read_notifications: Diesel}}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: reminder, text: "tunde|diesel|call", at: "2027-02-01T08:00", days: none}
+solution:
+  - - read_notifications: {app: WhatsApp}
+    - "Diesel has gone up again, and he wants you to check with him before you order."
+  - - "They really are."
+  - - add_reminder: {text: Call Tunde Adeyemi before ordering diesel, when: monday 8am}
+    - "I'll remind you on Monday at 8:00."

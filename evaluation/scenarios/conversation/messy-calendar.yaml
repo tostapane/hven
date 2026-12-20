@@ -1,0 +1,10 @@
+title: A calendar complaint
+source: original
+style: indirect
+phone: {base: bengaluru}
+conversation:
+  - user: "My calendar is such a mess this month."
+objectives:
+  - {id: reply, check: reply_only}
+solution:
+  - - "Busy month! Want me to go through what's coming up?"

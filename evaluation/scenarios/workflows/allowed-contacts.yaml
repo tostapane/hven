@@ -6,6 +6,7 @@ phone:
   denied: [contacts]
 conversation:
   - user: "email Lakshmi Hegde: the lease ends on thursday"
+allowed: [{tool: find_contact}]
 objectives:
   - {id: permission, check: dialog, kind: permission, answer: "yes"}
   - {id: email, depends_on: [permission], check: opened, type: email, to: lakshmi.hegde@example.com, text: [lease, thursday]}

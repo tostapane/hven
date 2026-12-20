@@ -1,0 +1,13 @@
+title: Directions, then a remark
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "navigate to balogun market"
+  - user: "traffic in lagos is something else"
+objectives:
+  - {id: first, turn: 1, check: opened, type: maps, destination: balogun}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - navigate: {destination: Balogun Market}
+  - - "It really is. Safe trip!"

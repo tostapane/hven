@@ -1,0 +1,10 @@
+title: A past time and date, mentioned
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: "Back in 2019 I ran the Rome marathon in 4 hours 10, still my proudest moment."
+objectives:
+  - {id: reply, check: reply_only}
+solution:
+  - - "That's a great time for a marathon! Rome's cobbles don't make it easy either."

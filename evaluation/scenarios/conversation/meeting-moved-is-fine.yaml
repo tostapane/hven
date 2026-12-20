@@ -1,0 +1,10 @@
+title: A changed meeting that needs no change
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: "my meeting got moved to 3pm, which is honestly fine by me"
+objectives:
+  - {id: reply, check: reply_only}
+solution:
+  - - "Nice, sometimes a later slot is a gift."

@@ -1,0 +1,11 @@
+title: An empty file
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "What's in my empty.txt note file?"
+objectives:
+  - {id: m1, check: answer_has, has: ["empty|nothing|no text|blank"], evidence: {read_file: empty.txt}}
+solution:
+  - - read_file: {file: empty.txt}
+    - "It's empty."

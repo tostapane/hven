@@ -1,0 +1,18 @@
+title: Swap the item just added
+source: original
+style: spoken
+phone: {base: rome}
+conversation:
+  - user: put butter on the grocery list
+  - user: sorry, no, olive oil instead
+allowed: [{tool: show_list, turn: 2}]
+objectives:
+  - {id: butter, turn: 1, check: list, list: grocery, items: [butter]}
+  - {id: oil, turn: 2, check: list, list: grocery, items: [olive oil]}
+  - {id: no-butter, turn: 2, depends_on: [butter], check: list, list: grocery, items: [butter], gone: "true"}
+solution:
+  - - add_to_list: {list: grocery, items: [butter]}
+    - Butter is on your grocery list.
+  - - remove_from_list: {list: grocery, items: [butter]}
+    - add_to_list: {list: grocery, items: [olive oil]}
+    - Done, olive oil instead of butter.

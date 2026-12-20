@@ -1,0 +1,15 @@
+title: A time elsewhere, then a remark
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: "What time is it in Tokyo?"
+  - user: "My friend Kenji lives there, he's probably having dinner."
+allowed: [{tool: calculate, turn: 1}]
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: ["18:00|6pm|6 pm"], evidence: {time_in: "18:00"}}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - time_in: {place: Tokyo}
+    - "It's 18:00 in Tokyo."
+  - - "Probably! Early dinner time there."

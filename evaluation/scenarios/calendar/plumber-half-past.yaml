@@ -1,0 +1,16 @@
+title: Revise only the time of a reminder
+source: original
+style: terse
+phone: {base: rome}
+conversation:
+  - user: "remind me at 5pm to call the plumber"
+  - user: "make that 5:30"
+allowed: [{tool: find_reminders, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: reminder, text: "plumber", at: "2026-12-02T17:00", days: none}
+  - {id: m2, turn: 2, check: reminder, text: "plumber", at: "2026-12-02T17:30", days: none, edits: plumber}
+solution:
+  - - add_reminder: {text: Call the plumber, when: today 5pm}
+    - "I'll remind you at 17:00."
+  - - edit_reminder: {reminder: plumber, when: today 5:30pm}
+    - "Moved to 17:30."

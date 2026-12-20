@@ -1,0 +1,15 @@
+title: Stop a ringing timer, then start a new one
+source: original
+style: terse
+phone: {base: osaka}
+conversation:
+  - user: "stop the timer"
+  - user: "ok, new one, 5 min"
+objectives:
+  - {id: m1, turn: 1, check: opened, type: stop_timers}
+  - {id: m2, turn: 2, check: opened, type: timer, seconds: "300"}
+solution:
+  - - stop_ringing_timers: {}
+    - "I asked the clock app to stop the ringing timers."
+  - - set_timer: {duration: 5m}
+    - "Timer running, 5 minutes."

@@ -1,0 +1,10 @@
+title: Remember used as a figure of speech
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: "I need to remember to breathe today, lol."
+objectives:
+  - {id: reply, check: reply_only}
+solution:
+  - - "Deep breaths! Busy day ahead?"

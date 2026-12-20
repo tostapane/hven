@@ -1,0 +1,14 @@
+title: A countdown from the calendar into a note
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "How many days until the community hall booking? Put the countdown in a note."
+allowed: [{tool: days_until}]
+objectives:
+  - {id: m1, check: note, text: [hall, "12"], evidence: {find_events: Community hall}}
+solution:
+  - - find_events: {date: today, until: +1mo, query: hall}
+    - days_until: {date: 2028-03-11}
+    - add_note: {text: "Community hall booking: 12 days to go (11 March)"}
+    - "12 days, it's on 11 March. Saved in a note."

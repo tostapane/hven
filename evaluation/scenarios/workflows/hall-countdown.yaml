@@ -1,0 +1,24 @@
+title: Days, money and a message about a booking
+source: original
+style: typos
+phone: {base: bengaluru}
+conversation:
+  - user: how many days til the hall booking
+  - user: n how much do i still owe for it
+  - user: add a note hall balance 7500 due on the day
+  - user: msg appa that the hall is booked for the 11th
+allowed: [{tool: days_until, turn: 1}, {tool: find_contact, turn: 4}]
+objectives:
+  - {id: days, turn: 1, check: answer_has, has: ["12"], evidence: {find_events: Community hall}}
+  - {id: owe, turn: 2, check: answer_amount, expected: "7500", evidence: {read_file: "7,500"}}
+  - {id: note, turn: 3, check: note, text: [hall], amount: "7500"}
+  - {id: appa, turn: 4, check: opened, type: message, number: "09845012307", text: [hall, "11"]}
+solution:
+  - - find_events: {date: today, until: +1mo, query: hall}
+    - days_until: {date: 2028-03-11}
+    - 12 days, it's on Saturday 11 March at 16:00.
+  - - read_file: {file: hall receipt}
+    - You paid ₹5,000 in advance and the balance is ₹7,500.
+  - - add_note: {text: "Hall balance ₹7,500, due on the day"}
+    - Saved.
+  - - draft_message: {to: dad, text: "The hall is booked for the 11th."}

@@ -1,0 +1,16 @@
+title: An app that isn't installed, then the one that is
+source: original
+style: terse
+phone: {base: lagos}
+conversation:
+  - user: "open signal"
+  - user: "whatsapp then"
+fails: [open_app]
+allowed: [{tool: open_app, outcome: error, turn: 1}]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: [signal, "isn't|is not|not installed|no app|can't|don't have"], evidence: {open_app: No app called}, outcome: error}
+  - {id: m2, turn: 2, check: opened, type: open, name: whatsapp}
+solution:
+  - - open_app: {name: Signal}
+    - "Signal isn't installed."
+  - - open_app: {name: WhatsApp}

@@ -1,0 +1,10 @@
+title: Snooze tips, not an alarm
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: "I keep hitting snooze every morning. Any tips?"
+objectives:
+  - {id: reply, check: person, question: "Does it give tips without setting or changing alarms?"}
+solution:
+  - - "Put the phone across the room, keep the same wake-up time every day, and get light as soon as you're up."

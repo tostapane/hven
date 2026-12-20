@@ -1,0 +1,14 @@
+title: A class, then a remark about practice
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "When is my veena class?"
+  - user: "I've been stuck on the same varnam for weeks."
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: ["wednesday|17:00|5pm|5 pm"], evidence: {find_events: Veena class}}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - find_events: {date: this week, query: veena}
+    - "Wednesday at 17:00."
+  - - "That's normal, varnams take time. It'll click."

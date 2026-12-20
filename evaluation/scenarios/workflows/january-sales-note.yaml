@@ -1,0 +1,14 @@
+title: A total from a file into a note
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "work out my january sales total and save it in a note"
+allowed: [{tool: calculate}]
+objectives:
+  - {id: m1, check: note, text: [january], amount: "724000", evidence: {read_file: "182,000"}}
+solution:
+  - - read_file: {file: january sales}
+    - calculate: {expression: 182000 + 164500 + 201000 + 176500}
+    - add_note: {text: "January sales total: ₦724,000"}
+    - "January came to ₦724,000. Saved in a note."

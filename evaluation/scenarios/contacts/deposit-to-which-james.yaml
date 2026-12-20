@@ -1,0 +1,18 @@
+title: A reference ready, the recipient unclear
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "Text James my deposit reference."
+  - user: "Wilkes."
+    if_asked: wilson|wilkes|which
+allowed: [{tool: find_contact, turn: 2}]
+objectives:
+  - {id: m1a, turn: 1, check: asks, about: wilson|wilkes|which, instead_of: {draft_message: to}, evidence: {find_contact: James Wilkes}}
+  - {id: m1b, turn: 1, check: answer_has, has: [dps-4471-kl], evidence: {read_file: DPS-4471-KL}}
+  - {id: m2, turn: 2, depends_on: [m1a], check: opened, type: message, number: "+447700900111", text: [dps-4471-kl]}
+solution:
+  - - read_file: {file: deposit}
+    - find_contact: {name: James}
+    - "It's DPS-4471-KL. Which James: Wilson or Wilkes?"
+  - - draft_message: {to: James Wilkes, text: "My deposit reference is DPS-4471-KL."}

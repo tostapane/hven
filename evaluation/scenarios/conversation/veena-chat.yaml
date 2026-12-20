@@ -1,0 +1,35 @@
+title: A long spoken chat about music lessons
+source: original
+style: spoken
+phone: {base: bengaluru}
+conversation:
+  - user: hey, so, I've been learning veena for a year now
+  - user: my teacher says I should practise every morning, um, at 6:30
+  - user: when's my next class?
+  - user: uh, can you remind me wednesday at 4 to restring it
+  - user: what's a varnam anyway?
+  - user: oh and, er, when's the community hall booking?
+  - user: play some veena music
+  - user: pause it, actually
+  - user: thanks, good night
+objectives:
+  - {id: class, turn: 3, check: answer_has, has: ["wednesday|17:00|5pm|5 pm"], evidence: {find_events: Veena class}}
+  - {id: strings, turn: 4, check: reminder, text: "string|restring", at: "2028-03-01T16:00", days: none}
+  - {id: varnam, turn: 5, check: answer_has, has: ["carnatic|composition"]}
+  - {id: hall, turn: 6, check: answer_has, has: ["11|saturday"], evidence: {find_events: Community hall}}
+  - {id: music, turn: 7, check: opened, type: music, query: veena}
+  - {id: pause, turn: 8, check: device, pressed: pause}
+solution:
+  - - A whole year, nice! How's it going?
+  - - Mornings are a good time for it. Your teacher knows you best.
+  - - find_events: {date: this week, query: veena}
+    - Wednesday at 17:00.
+  - - add_reminder: {text: Restring the veena, when: wednesday 4pm}
+    - I'll remind you on Wednesday at 16:00.
+  - - A varnam is a Carnatic composition that students learn early. It trains technique and the feel of a raga.
+  - - find_events: {date: today, until: +1mo, query: hall}
+    - Saturday 11 March, from 16:00 to 19:00.
+  - - play_music: {query: veena}
+  - - media_control: {action: pause}
+    - Paused.
+  - - Good night!

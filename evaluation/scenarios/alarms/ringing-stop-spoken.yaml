@@ -1,0 +1,11 @@
+title: Stop a ringing timer, said out loud
+source: original
+style: spoken
+phone: {base: lagos}
+conversation:
+  - user: "the timer is ringing, stop it please"
+objectives:
+  - {id: m1, check: opened, type: stop_timers}
+solution:
+  - - stop_ringing_timers: {}
+    - "I asked the clock app to stop it."

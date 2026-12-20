@@ -1,0 +1,14 @@
+title: A memory, then a remark
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Remember that a cone 6 firing takes 9 hours in my kiln."
+  - user: "Pottery teaches you patience, honestly."
+objectives:
+  - {id: first, turn: 1, check: memory, key: firing, value: 9 hours}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - remember: {kind: fact, key: cone 6 firing, value: 9 hours}
+    - "I'll remember that a cone 6 firing takes 9 hours."
+  - - "It does. Nine hours of waiting and hoping!"

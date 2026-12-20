@@ -1,0 +1,10 @@
+title: A sleep calculation with times
+source: original
+style: casual
+phone: {base: osaka}
+conversation:
+  - user: "if I go to bed at 11 and wake at 6:30, how long did I sleep?"
+objectives:
+  - {id: reply, check: answer_has, has: ["7.5|seven and a half|7 and a half|7 hours and 30|7 hours 30|7h30|7h 30"]}
+solution:
+  - - "Seven and a half hours."

@@ -1,0 +1,18 @@
+title: An event, a memory, a reminder, a list item and a message
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: "check when the bike workshop is, remember where it is, remind me the evening before at 8, add inner tubes to shopping, and tell james wilkes i'll bring the pump"
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: m1a, check: memory, value: deptford, evidence: {find_events: Deptford}}
+  - {id: m1b, check: reminder, text: "bike", at: "2027-04-15T20:00", days: none}
+  - {id: m1c, check: list, list: shopping, items: [inner tubes]}
+  - {id: m1d, check: opened, type: message, number: "+447700900111", text: [pump]}
+solution:
+  - - find_events: {date: friday, query: bike}
+    - remember: {kind: place, key: bike workshop, value: "Unit 4, Deptford Market Yard"}
+    - add_reminder: {text: Bike workshop tomorrow at 16:00, when: thursday 8pm}
+    - add_to_list: {list: shopping, items: [inner tubes]}
+    - draft_message: {to: James Wilkes, text: "I'll bring the pump on Friday."}

@@ -1,0 +1,18 @@
+title: Two reads, a timer and a list item
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "When's the kiln opening, how many days until then, set a timer for 45 minutes, and add kiln shelf paper to the studio list."
+allowed: [{tool: days_until}]
+objectives:
+  - {id: m1a, check: answer_has, has: ["13:00|1pm|1 pm"], evidence: {find_events: Kiln opening}}
+  - {id: m1b, check: answer_has, has: ["4 days|four days"], evidence: {find_events: Kiln opening}}
+  - {id: m1c, check: opened, type: timer, seconds: "2700"}
+  - {id: m1d, check: list, list: studio, items: [kiln shelf paper]}
+solution:
+  - - find_events: {date: today, until: +1w, query: kiln}
+    - days_until: {date: 2027-01-04}
+    - set_timer: {duration: 45m}
+    - add_to_list: {list: studio, items: [kiln shelf paper]}
+    - "Monday the 4th at 13:00, in 4 days. The timer is running and kiln shelf paper is on the studio list."

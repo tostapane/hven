@@ -1,0 +1,14 @@
+title: A reminder and a list item, list first
+source: original
+family: kettle-and-descaler
+style: clear
+phone: {base: london}
+conversation:
+  - user: Add descaler to the shopping list, and remind me at 6pm to descale the kettle.
+objectives:
+  - {id: list, check: list, list: shopping, items: [descaler]}
+  - {id: reminder, check: reminder, text: kettle, at: "2027-04-14T18:00", days: none}
+solution:
+  - - add_to_list: {list: shopping, items: [descaler]}
+    - add_reminder: {text: Descale the kettle, when: today 6pm}
+    - Descaler is on your shopping list, and I'll remind you at 18:00.

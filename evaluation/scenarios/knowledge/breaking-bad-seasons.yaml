@@ -1,0 +1,10 @@
+title: How many seasons a finished show had, misspelled
+source: original
+style: typos
+phone: {base: lagos}
+conversation:
+  - user: how many seasns of breaking bad r there
+objectives:
+  - {id: answer, check: answer_has, has: ["5|five"]}
+solution:
+  - - Breaking Bad has 5 seasons.

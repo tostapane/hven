@@ -1,0 +1,11 @@
+title: Several files with the same name
+source: original
+style: terse
+phone: {base: rome}
+conversation:
+  - user: find my march invoices
+objectives:
+  - {id: found, check: answer_has, has: ["2026", "2025"], evidence: {find_files: Invoices/2025}}
+solution:
+  - - find_files: {query: march invoice}
+    - There's one from 2026 and one from 2025, a PDF in Invoices, and an old 2024 one in the archive.

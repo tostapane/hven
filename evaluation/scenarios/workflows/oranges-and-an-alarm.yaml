@@ -1,0 +1,17 @@
+title: One goal done, one missing a time
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Add oranges to the new year list and set an alarm."
+  - user: "6am."
+    if_asked: time|when|what
+objectives:
+  - {id: m1a, turn: 1, check: list, list: new year, items: [oranges]}
+  - {id: m1b, turn: 1, check: asks, about: time|when|what, instead_of: {set_alarm: when}}
+  - {id: m2, turn: 2, depends_on: [m1b], check: opened, type: alarm, time: "06:00", days: none}
+solution:
+  - - add_to_list: {list: new year, items: [oranges]}
+    - "Oranges are on the new year list. What time should the alarm be?"
+  - - set_alarm: {when: 6am}
+    - "Your alarm is set for 6:00."

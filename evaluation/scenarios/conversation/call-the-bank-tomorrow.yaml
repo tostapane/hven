@@ -1,0 +1,10 @@
+title: A task mentioned, not delegated
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Ugh, I have to call the bank tomorrow."
+objectives:
+  - {id: reply, check: reply_only}
+solution:
+  - - "Never fun. Want a reminder so it's out of your head for today?"

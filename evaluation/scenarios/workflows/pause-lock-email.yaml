@@ -1,0 +1,15 @@
+title: Pause, a memory and an email
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: "pause the music, remember my bike lock code is 2290, and email zoë that i'll be late on friday"
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: m1a, check: device, pressed: pause}
+  - {id: m1b, check: memory, key: bike lock, value: "2290"}
+  - {id: m1c, check: opened, type: email, to: zoe.b@example.com, text: [late, friday]}
+solution:
+  - - media_control: {action: pause}
+    - remember: {kind: fact, key: bike lock code, value: "2290"}
+    - draft_email: {to: Zoë Bennett, subject: Friday, body: "Hi Zoë, I'll be late on Friday."}

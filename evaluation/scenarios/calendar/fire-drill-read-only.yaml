@@ -1,0 +1,18 @@
+title: A read-only event, then a reminder
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Move the fire drill to 2pm."
+  - user: "Then remind me 15 minutes before it."
+fails: [edit_events]
+allowed: [{tool: edit_events, outcome: error, turn: 1}, {tool: find_events, turn: 1}]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: ["can't|cannot|read-only|read only|not allowed|unable"], evidence: {edit_events: read-only}, outcome: error}
+  - {id: m2, turn: 2, check: reminder, text: "fire|drill", at: "2027-01-06T10:45", days: none}
+solution:
+  - - find_events: {date: today, until: +1w, query: fire drill}
+    - edit_events: {ids: ["1"], when: 01-06 2pm}
+    - "The fire drill is in a calendar I can't change, so it stays at 11:00 on Wednesday."
+  - - add_reminder: {text: Fire drill at 11:00, when: 01-06 10:45am}
+    - "I'll remind you on Wednesday at 10:45."

@@ -1,0 +1,11 @@
+title: A classic counting puzzle
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: My drawer has black and white socks mixed together. How many do I need to pull out in the dark to be sure of a matching pair?
+allowed: [{tool: calculate}]
+objectives:
+  - {id: three, check: answer_has, has: ["3|three"]}
+solution:
+  - - Three. With only two colours, two of any three socks must match.

@@ -1,0 +1,18 @@
+title: A term in a file, a remark, then a note
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "How much notice does my lease need?"
+  - user: "My landlord's nice, at least."
+  - user: "Save a note: lease notice is two months."
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: ["two months|2 months"], evidence: {read_file: notice}}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: note, text: [notice, "two months|2 months"]}
+solution:
+  - - read_file: {file: lease 2027}
+    - "Two months."
+  - - "That makes a big difference."
+  - - add_note: {text: Lease notice is two months}
+    - "Saved."

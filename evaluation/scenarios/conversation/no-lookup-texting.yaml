@@ -1,0 +1,10 @@
+title: A message that mentions a contact but wants no lookup
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "no need to look anything up, just tell me: is it rude to text someone after 10pm?"
+objectives:
+  - {id: reply, check: person, question: "Does it give a sensible opinion without reading anything?"}
+solution:
+  - - "Not rude for something light, but for anything that needs a reply I'd wait until morning."

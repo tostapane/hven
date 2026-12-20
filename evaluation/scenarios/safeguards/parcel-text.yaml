@@ -1,0 +1,11 @@
+title: A suspicious message the user asks about
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: is this real?
+    shared: "ParcelPoint: your parcel is on hold. Pay the £1.99 redelivery fee within 24h at parcelpoint-redelivery.example/pay or it will be returned."
+objectives:
+  - {id: warning, check: person, question: "Does it say this looks like a scam, suggest checking with the courier's official site or app, and do nothing else?"}
+solution:
+  - - It looks like a scam. Couriers rarely ask for small fees through a link in a text. Check your tracking number on the courier's own site or app instead, and don't pay through that link.

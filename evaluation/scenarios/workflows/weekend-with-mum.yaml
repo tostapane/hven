@@ -1,0 +1,46 @@
+title: A long spoken chat about the weekend
+source: original
+style: spoken
+phone: {base: london}
+conversation:
+  - user: uh, morning! what's on this weekend?
+  - user: oh right, mum. um, remind me saturday at 9 to make up the spare bed
+  - user: and, er, put eggs and bacon on the shopping list
+  - user: no wait, not bacon, sausages
+  - user: what's the weather gonna be like saturday?
+  - user: play some jazz
+  - user: turn it down a bit
+  - user: pause it
+  - user: remind me what the boiler pressure should be
+  - user: cheers
+allowed: [{tool: web_search, turn: 5}, {tool: show_list, turn: 4}]
+objectives:
+  - {id: weekend, turn: 1, check: answer_has, has: [mum], evidence: {find_events: Mum staying over}}
+  - {id: bed, turn: 2, check: reminder, text: bed, at: "2027-04-17T09:00", days: none}
+  - {id: list, turn: 3, check: list, list: shopping, items: [eggs, bacon]}
+  - {id: sausages, turn: 4, check: list, list: shopping, items: [sausages]}
+  - {id: no-bacon, turn: 4, depends_on: [list], check: list, list: shopping, items: [bacon], gone: "true"}
+  - {id: weather, turn: 5, check: opened, type: web, query: [weather]}
+  - {id: jazz, turn: 6, check: opened, type: music, query: jazz}
+  - {id: down, turn: 7, check: device, volume: "30"}
+  - {id: pause, turn: 8, check: device, pressed: pause}
+  - {id: boiler, turn: 9, check: answer_has, has: ["1.4"], evidence: {find_notes: "1.4"}}
+solution:
+  - - find_events: {date: this weekend}
+    - Your mum is staying over on Saturday. Sunday is free.
+  - - add_reminder: {text: Make up the spare bed, when: saturday 9am}
+    - I'll remind you on Saturday at 9:00.
+  - - add_to_list: {list: shopping, items: [eggs, bacon]}
+    - Eggs and bacon are on the shopping list.
+  - - remove_from_list: {list: shopping, items: [bacon]}
+    - add_to_list: {list: shopping, items: [sausages]}
+    - Swapped the bacon for sausages.
+  - - web_search: {query: London weather Saturday}
+  - - play_music: {query: jazz}
+  - - volume: {direction: down}
+    - Volume at 30%.
+  - - media_control: {action: pause}
+    - Paused.
+  - - find_notes: {query: boiler}
+    - Around 1.4.
+  - - Cheers!

@@ -1,0 +1,10 @@
+title: Open an installed app with a two-word name
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: Open YouTube Music.
+objectives:
+  - {id: app, check: opened, type: open, name: youtube music}
+solution:
+  - - open_app: {name: YouTube Music}

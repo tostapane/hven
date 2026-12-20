@@ -1,0 +1,17 @@
+title: A memory, a list item, a read and an alarm
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Remember that the watchman's name is Ravi, add tea to shopping, tell me what's on Wednesday, and set an alarm for 6am."
+objectives:
+  - {id: m1a, check: memory, key: watchman, value: ravi}
+  - {id: m1b, check: list, list: shopping, items: [tea]}
+  - {id: m1c, check: answer_has, has: [veena], evidence: {find_events: Veena class}}
+  - {id: m1d, check: opened, type: alarm, time: "06:00", days: none}
+solution:
+  - - remember: {kind: person, key: watchman, value: Ravi}
+    - add_to_list: {list: shopping, items: [tea]}
+    - find_events: {date: wednesday}
+    - set_alarm: {when: 6am}
+    - "I'll remember Ravi, tea is on the list, Wednesday has your veena class at 17:00, and your alarm is set for 6:00."

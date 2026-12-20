@@ -1,0 +1,15 @@
+title: Free time, then an event in it
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: am i free sunday afternoon?
+  - user: ok add visiting mama ngozi at 4 for 2 hours
+objectives:
+  - {id: free, turn: 1, check: answer_has, has: ["generator|13:00|1pm|1 pm|14:00|2pm|2 pm"], evidence: {find_events: Generator service, find_free_time: "14:00"}}
+  - {id: visit, turn: 2, check: event, title: mama ngozi, date: "2027-01-31", start: "16:00", minutes: "120"}
+solution:
+  - - find_events: {date: sunday}
+    - Mostly. The generator service is from 13:00 to 14:00, after that you're free.
+  - - add_event: {title: Visit Mama Ngozi, when: sunday 4pm, duration: 2h}
+    - Your visit to Mama Ngozi is in the calendar on Sunday from 16:00 to 18:00.

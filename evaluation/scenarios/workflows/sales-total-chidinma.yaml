@@ -1,0 +1,14 @@
+title: Two files added and sent
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "add up december and january sales and text the total to chidinma"
+allowed: [{tool: calculate}, {tool: find_contact}]
+objectives:
+  - {id: m1, check: opened, type: message, number: "+2348031230001", text: ["1,635,000|1635000"], evidence: [{read_file: "911,000"}, {read_file: "176,500"}]}
+solution:
+  - - read_file: {file: december sales}
+    - read_file: {file: january sales}
+    - calculate: {expression: 911000 + 182000 + 164500 + 201000 + 176500}
+    - draft_message: {to: Chidinma Eze, text: "December and January sales: ₦1,635,000."}

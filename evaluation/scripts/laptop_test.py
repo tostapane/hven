@@ -94,7 +94,7 @@ def main():
 
 
 # What a start measures rather than decides: it may differ when a run continues.
-MEASURED = {"time_ms", "load_s", "warm_up_s", "prefix", "battery", "free_ram_mb", "app_changed", "app_commit"}
+MEASURED = {"time_ms", "load_s", "warm_up_s", "prefix", "battery", "free_ram_mb", "app_changed", "app_commit", "gpu_driver", "kernel"}
 
 
 # The answers an earlier run left in this file, without a last line cut by a crash. Anything made differently stops the run.

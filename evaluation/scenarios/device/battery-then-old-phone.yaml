@@ -1,0 +1,14 @@
+title: The battery, then a complaint
+source: original
+style: terse
+phone: {base: osaka}
+conversation:
+  - user: "battery?"
+  - user: "ugh this phone is getting old"
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: ["17"], evidence: {phone_status: "17%"}}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - phone_status: {}
+    - "17%, not charging."
+  - - "Batteries do wear out. Still, it's got you this far!"

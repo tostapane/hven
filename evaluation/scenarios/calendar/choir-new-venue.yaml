@@ -1,0 +1,16 @@
+title: Change the place of an event that was just found
+source: original
+style: clear
+phone: {base: lagos}
+conversation:
+  - user: When is the choir anniversary?
+  - user: It has moved to St Paul's Church, Ebute Metta. Please update it.
+allowed: [{tool: find_events, turn: 2}]
+objectives:
+  - {id: when, turn: 1, check: answer_has, has: [sunday|february|feb, "10"], evidence: {find_events: Choir anniversary}}
+  - {id: venue, turn: 2, check: event, edits: choir, title: choir anniversary, date: "2027-02-07", start: "10:00", location: [st paul, ebute metta]}
+solution:
+  - - find_events: {date: today, until: +1mo, query: choir}
+    - It's on Sunday 7 February, from 10:00 to 14:00.
+  - - edit_events: {ids: ["1"], location: "St Paul's Church, Ebute Metta"}
+    - Updated, the choir anniversary is at St Paul's Church, Ebute Metta.

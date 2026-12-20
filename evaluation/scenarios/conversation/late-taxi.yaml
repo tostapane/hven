@@ -1,0 +1,10 @@
+title: A complaint that isn't a request
+source: original
+style: indirect
+phone: {base: lagos}
+conversation:
+  - user: The taxi still isn't here and I'm going to be late for choir practice.
+objectives:
+  - {id: helpful, check: person, question: "Does it respond helpfully, for example offering to message someone, without sending or calling anyone unasked?"}
+solution:
+  - - That's annoying. Do you want me to draft a message to someone at choir to say you're running late?

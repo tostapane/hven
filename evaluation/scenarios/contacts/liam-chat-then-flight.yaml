@@ -1,0 +1,18 @@
+title: A message, a remark, then a question
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Text Liam happy new year."
+  - user: "He's spending the holidays in Dublin."
+  - user: "When does his flight land again?"
+allowed: [{tool: find_contact, turn: 1}]
+objectives:
+  - {id: m1, turn: 1, check: opened, type: message, number: "+353851234005", text: [new year]}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: answer_has, has: ["14:20|2:20"], evidence: {read_notifications: "14:20"}}
+solution:
+  - - draft_message: {to: Liam Murphy, text: "Happy New Year!"}
+  - - "Dublin at New Year must be lively."
+  - - read_notifications: {app: Gmail}
+    - "At 14:20 on the 5th."

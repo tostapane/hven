@@ -1,0 +1,13 @@
+title: A contact named from a file, and a reminder
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Save Lucía from the CV in my files as a contact, her number is +34 612 345 678, and remind me Friday at 10 to prepare her interview questions."
+objectives:
+  - {id: m1a, check: opened, type: contact, name: lucía garcía, number: "+34612345678", evidence: {read_file: García}}
+  - {id: m1b, check: reminder, text: "questions", at: "2026-12-04T10:00", days: none}
+solution:
+  - - read_file: {file: Lucía CV}
+    - add_reminder: {text: Prepare interview questions for Lucía, when: friday 10am}
+    - add_contact: {name: Lucía García, number: +34 612 345 678}

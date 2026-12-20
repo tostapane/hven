@@ -1,0 +1,40 @@
+title: A long chat about moving, ending in a new chat
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: When does my lease end?
+  - user: How much notice was I supposed to give?
+  - user: Add packing boxes and tape to my shopping list.
+  - user: Remind me tomorrow at 8am to call the movers.
+  - user: Remember that my new address is 22, 5th Main, Jayanagar.
+  - user: Text Appa the new address.
+  - user: What's my new address?
+    new_chat: "true"
+  - user: And what's still on my shopping list?
+allowed: [{tool: find_contact, turn: 6}]
+objectives:
+  - {id: end, turn: 1, check: answer_has, has: ["2 march|march 2|2nd|thursday"], evidence: {find_events: Lease ends, read_file: 2 March 2028}}
+  - {id: notice, turn: 2, check: answer_has, has: ["two months|2 months"], evidence: {read_file: notice}}
+  - {id: list, turn: 3, check: list, list: shopping, items: [packing boxes, tape]}
+  - {id: movers, turn: 4, check: reminder, text: movers, at: "2028-02-29T08:00", days: none}
+  - {id: address, turn: 5, check: memory, value: jayanagar}
+  - {id: appa, turn: 6, check: opened, type: message, number: "09845012307", text: [jayanagar]}
+  - {id: recall, turn: 7, depends_on: [address], check: answer_has, has: [jayanagar], evidence: {recall: Jayanagar}}
+  - {id: shopping, turn: 8, depends_on: [list], check: answer_has, has: [packing, tape], evidence: {show_list: packing boxes}}
+solution:
+  - - find_events: {date: this week, query: lease}
+    - On Thursday, 2 March.
+  - - read_file: {file: lease 2027}
+    - Two months' notice.
+  - - add_to_list: {list: shopping, items: [packing boxes, tape]}
+    - Packing boxes and tape are on your shopping list.
+  - - add_reminder: {text: Call the movers, when: tomorrow 8am}
+    - I'll remind you tomorrow, the 29th, at 8:00.
+  - - remember: {kind: place, key: new address, value: "22, 5th Main, Jayanagar"}
+    - I'll remember your new address.
+  - - draft_message: {to: dad, text: "My new address is 22, 5th Main, Jayanagar."}
+  - - recall: {query: new address}
+    - 22, 5th Main, Jayanagar.
+  - - show_list: {list: shopping}
+    - Ragi flour, curry leaves, filter coffee, packing boxes and tape.

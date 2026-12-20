@@ -1,0 +1,24 @@
+title: Cancel a visit from the week's list and book it again
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: What's on this week?
+  - user: The carpenter can't come on Friday. Delete that one.
+  - user: Put him in for next Monday instead, same time, same two hours.
+  - user: And remind me on Sunday at 8pm to clear the shelf space.
+allowed: [{tool: find_events, turn: 2}]
+objectives:
+  - {id: week, turn: 1, check: answer_has, has: [tanker, veena, lease, carpenter], evidence: {find_events: Carpenter visit}}
+  - {id: gone, turn: 2, depends_on: [week], check: event, title: carpenter visit, date: "2028-03-03", gone: "true"}
+  - {id: monday, turn: 3, check: event, title: carpenter, date: "2028-03-06", start: "09:00", minutes: "120"}
+  - {id: reminder, turn: 4, check: reminder, text: shelf, at: "2028-03-05T20:00", days: none}
+solution:
+  - - find_events: {date: this week}
+    - The water tanker tomorrow at 10:30, veena class on Wednesday at 17:00, the lease ends on Thursday, and the carpenter comes on Friday at 9:00.
+  - - delete_events: {ids: ["4"]}
+    - The carpenter's visit on Friday is deleted.
+  - - add_event: {title: Carpenter visit, when: next monday 9am, duration: 2h, location: "14, 3rd Cross, Malleswaram"}
+    - The carpenter is booked for next Monday, 6 March, from 9:00 to 11:00.
+  - - add_reminder: {text: Clear the shelf space for the carpenter, when: sunday 8pm}
+    - I'll remind you on Sunday at 20:00.

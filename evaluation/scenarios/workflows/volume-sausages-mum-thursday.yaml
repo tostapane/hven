@@ -1,0 +1,17 @@
+title: Four goals across tool families
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "Turn the volume to 30, add sausages to shopping, remind me Saturday at 10 to collect Mum from the station, and what's on Thursday?"
+objectives:
+  - {id: m1a, check: device, volume: "30"}
+  - {id: m1b, check: list, list: shopping, items: [sausages]}
+  - {id: m1c, check: reminder, text: "mum", at: "2027-04-17T10:00", days: none}
+  - {id: m1d, check: answer_has, has: [allotment, cello], evidence: {find_events: Cello rehearsal}}
+solution:
+  - - volume: {percent: "30"}
+    - add_to_list: {list: shopping, items: [sausages]}
+    - add_reminder: {text: Collect Mum from the station, when: saturday 10am}
+    - find_events: {date: thursday}
+    - "Volume 30%, sausages are on the list, I'll remind you on Saturday at 10:00. On Thursday you have the allotment meeting at 18:30 and cello rehearsal at 19:00."

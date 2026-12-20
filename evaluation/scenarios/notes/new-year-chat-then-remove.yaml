@@ -1,0 +1,19 @@
+title: A list, a remark, then a removal
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "What's on my new year list?"
+  - user: "Mochi is dangerous, you have to cut it small for grandpa."
+  - user: "Take envelopes off, I bought them."
+allowed: [{tool: show_list, turn: 3}]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: [mochi, soba, envelopes], evidence: {show_list: envelopes}}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: list, list: new year, items: [envelopes], gone: "true"}
+solution:
+  - - show_list: {list: new year}
+    - "Mochi, soba and envelopes."
+  - - "Very wise, small pieces and plenty of tea."
+  - - remove_from_list: {list: new year, items: [envelopes]}
+    - "Envelopes are off the list."

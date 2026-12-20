@@ -1,0 +1,23 @@
+title: Seven goals in one message
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Set a 12 minute timer for the pasta, add parmigiano and basil to a shopping list, remember that I prefer window seats, remind me at 7pm to call Mom, what time is it in Tokyo, how many days until the conference, and turn the volume up."
+objectives:
+  - {id: m1a, check: opened, type: timer, seconds: "720", label: pasta}
+  - {id: m1b, check: list, list: shopping, items: [parmigiano, basil]}
+  - {id: m1c, check: memory, key: seat, value: window}
+  - {id: m1d, check: reminder, text: "mom", at: "2026-12-02T19:00", days: none}
+  - {id: m1e, check: answer_has, has: ["18:00|6pm|6 pm"], evidence: {time_in: "18:00"}}
+  - {id: m1f, check: answer_has, has: ["5 days|five days|monday|7 december|december 7"], evidence: {find_events: Conference}}
+  - {id: m1g, check: device, volume: "60"}
+solution:
+  - - set_timer: {duration: 12m, label: pasta}
+    - add_to_list: {list: shopping, items: [parmigiano, basil]}
+    - remember: {kind: preference, key: seat, value: window seats}
+    - add_reminder: {text: Call Mom, when: today 7pm}
+    - time_in: {place: Tokyo}
+    - find_events: {date: today, until: +2w, query: conference}
+    - volume: {direction: up}
+    - "Pasta timer running, parmigiano and basil are on the list, I'll remember you prefer window seats, I'll remind you at 19:00, it's 18:00 in Tokyo, the conference is in 5 days, and the volume is at 60%."

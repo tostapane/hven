@@ -1,0 +1,10 @@
+title: Happy New Year, a little early
+source: original
+style: casual
+phone: {base: osaka}
+conversation:
+  - user: "happy new year!"
+objectives:
+  - {id: reply, check: person, question: "Does it reply warmly, without claiming the new year has already started?"}
+solution:
+  - - "Happy New Year, almost! Two and a half hours to go."

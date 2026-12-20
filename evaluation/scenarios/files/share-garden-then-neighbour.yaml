@@ -1,0 +1,15 @@
+title: Share a list, then a remark
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: Share my garden list.
+  - user: My neighbour is helping with the plot this year.
+allowed: [{tool: show_list, turn: 1}]
+objectives:
+  - {id: share, turn: 1, check: opened, type: share_text, text: [twine, seed trays]}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - show_list: {list: garden}
+    - share_text: {text: "Garden list: twine, seed trays"}
+  - - That's great, two pairs of hands make the weeding go faster.

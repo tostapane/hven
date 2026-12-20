@@ -1,0 +1,10 @@
+title: Play a piece of music by name
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: put on clair de lune for me
+objectives:
+  - {id: music, check: opened, type: music, query: clair de lune}
+solution:
+  - - play_music: {query: Clair de Lune}

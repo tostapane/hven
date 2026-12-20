@@ -1,0 +1,12 @@
+title: Fahrenheit to Celsius
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "My American recipe says 350 degrees. What's that in Celsius?"
+allowed: [{tool: calculate}, {tool: convert}]
+objectives:
+  - {id: m1, check: answer_has, has: ["176|177"]}
+solution:
+  - - convert: {value: "350", from_unit: fahrenheit, to_unit: celsius}
+    - "About 177 °C."

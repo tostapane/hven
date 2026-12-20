@@ -1,0 +1,21 @@
+title: Battery, settings, torch and volume in a row
+source: original
+style: casual
+phone: {base: osaka}
+conversation:
+  - user: how much battery do i have
+  - user: ugh. open the battery settings
+  - user: and turn the torch on, the stairs are dark
+  - user: what's my volume at?
+objectives:
+  - {id: battery, turn: 1, check: answer_has, has: ["17"], evidence: {phone_status: "17%"}}
+  - {id: settings, turn: 2, check: opened, type: settings, panel: battery}
+  - {id: torch, turn: 3, check: device, light: "true"}
+  - {id: volume, turn: 4, check: answer_has, has: ["60"], evidence: {phone_status: "60%"}}
+solution:
+  - - phone_status: {}
+    - 17%, not charging.
+  - - open_settings: {panel: battery}
+  - - flashlight: {on: "true"}
+    - The torch is on.
+  - - Media volume is at 60%.

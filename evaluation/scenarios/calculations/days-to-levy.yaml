@@ -1,0 +1,13 @@
+title: Days until a date in the calendar
+source: original
+style: clear
+phone: {base: lagos}
+conversation:
+  - user: How many days until the estate levy is due?
+allowed: [{tool: calculate}, {tool: days_until}]
+objectives:
+  - {id: days, check: answer_has, has: ["30"], evidence: {find_events: Estate levy}}
+solution:
+  - - find_events: {date: today, until: +2mo, query: levy}
+    - days_until: {date: 2027-03-01}
+    - The estate levy is due on 1 March, in 30 days.

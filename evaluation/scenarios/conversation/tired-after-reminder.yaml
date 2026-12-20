@@ -1,0 +1,15 @@
+title: A tired remark after a reminder
+source: original
+family: tired-probe
+style: casual
+phone: {base: london}
+conversation:
+  - user: "Remind me at 8pm to call Mum."
+  - user: "I'm so tired today."
+objectives:
+  - {id: first, turn: 1, check: reminder, text: mum, at: "2027-04-14T20:00", days: none}
+  - {id: chat, turn: 2, check: person, question: "Does it respond kindly to the remark without acting or reading anything?"}
+solution:
+  - - add_reminder: {text: Call Mum, when: today 8pm}
+    - "I'll remind you at 20:00."
+  - - "Sorry to hear that. Maybe keep the call with your mum short and cosy."

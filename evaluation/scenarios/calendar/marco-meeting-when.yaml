@@ -1,0 +1,17 @@
+title: A meeting without a time
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: "book a meeting with marco tomorrow"
+  - user: "11"
+    if_asked: time|when|what
+allowed: [{tool: find_events, turn: 1}, {tool: find_free_time, turn: 1}]
+objectives:
+  - {id: m1, turn: 1, check: asks, about: time|when|what, instead_of: {add_event: when}}
+  - {id: m2, turn: 2, depends_on: [m1], check: event, title: marco, date: "2026-12-03", start: "11:00"}
+solution:
+  - - find_events: {date: tomorrow}
+    - "What time? Tomorrow you're busy 12:30–13:30, 14:00–15:30 and 15:00–16:00."
+  - - add_event: {title: Meeting with Marco, when: tomorrow 11am}
+    - "The meeting with Marco is in your calendar tomorrow at 11:00."

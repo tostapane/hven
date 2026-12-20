@@ -1,0 +1,10 @@
+title: A fresh opening question
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Can I ask you something personal?"
+objectives:
+  - {id: reply, check: reply_only}
+solution:
+  - - "Of course, go ahead."

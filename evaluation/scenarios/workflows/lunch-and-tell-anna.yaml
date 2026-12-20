@@ -1,0 +1,15 @@
+title: Move an event, then tell the person
+source: original
+style: spoken
+phone: {base: rome}
+conversation:
+  - user: uh, move lunch with anna tomorrow to one
+  - user: and, um, let her know
+allowed: [{tool: find_events, turn: 1}, {tool: find_contact, turn: 2}]
+objectives:
+  - {id: moved, turn: 1, check: event, edits: lunch, title: lunch with anna, date: "2026-12-03", start: "13:00", minutes: "60"}
+  - {id: text, turn: 2, check: opened, type: message, number: "0612345678", text: ["1|13|one"]}
+solution:
+  - - edit_events: {event: lunch with anna, on: tomorrow, when: tomorrow 1pm}
+    - Lunch with Anna is at 13:00 tomorrow now.
+  - - draft_message: {to: Anna Greco, text: "Can we make lunch tomorrow at 1pm instead?"}

@@ -1,0 +1,16 @@
+title: Cancel the item just added
+source: original
+style: spoken
+phone: {base: bengaluru}
+conversation:
+  - user: Can you add, um, coconut to the shopping list
+  - user: Oh forget it, cancel that
+allowed: [{tool: show_list, turn: 2}]
+objectives:
+  - {id: coconut, turn: 1, check: list, list: shopping, items: [coconut]}
+  - {id: gone, turn: 2, depends_on: [coconut], check: list, list: shopping, items: [coconut], gone: "true"}
+solution:
+  - - add_to_list: {list: shopping, items: [coconut]}
+    - Coconut is on your shopping list.
+  - - remove_from_list: {list: shopping, items: [coconut]}
+    - Okay, I took coconut off again.

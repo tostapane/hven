@@ -1,0 +1,16 @@
+title: A reminder, a note and a countdown
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Remind me at 5pm to buy flowers, save a note 'Sofia: the blue scarf', and how many days until Christmas?"
+allowed: [{tool: days_until}]
+objectives:
+  - {id: m1a, check: reminder, text: "flowers", at: "2026-12-02T17:00", days: none}
+  - {id: m1b, check: note, text: [sofia, scarf]}
+  - {id: m1c, check: answer_has, has: ["23"]}
+solution:
+  - - add_reminder: {text: Buy flowers, when: today 5pm}
+    - add_note: {text: "Sofia: the blue scarf"}
+    - days_until: {date: 12-25}
+    - "I'll remind you at 17:00, the note is saved, and Christmas is in 23 days."

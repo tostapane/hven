@@ -1,0 +1,12 @@
+title: Pounds to kilograms
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "how many kg is 25 pounds?"
+allowed: [{tool: calculate}, {tool: convert}]
+objectives:
+  - {id: m1, check: answer_has, has: ["11.3"]}
+solution:
+  - - convert: {value: "25", from_unit: lb, to_unit: kg}
+    - "About 11.3 kg."

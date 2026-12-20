@@ -1,0 +1,23 @@
+title: A move planned from a file and the calendar
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Check my lease and this week's calendar, move the carpenter to next Monday same time, remind me the evening before at 8pm, add packing boxes and tape to shopping, save a note with the lease end and the carpenter's new date, remember my old rent, and message Appa both dates."
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: m1a, check: event, edits: carpenter, title: carpenter visit, date: "2028-03-06", start: "09:00", minutes: "120", evidence: {find_events: Carpenter visit}}
+  - {id: m1b, check: reminder, text: "carpenter", at: "2028-03-05T20:00", days: none}
+  - {id: m1c, check: list, list: shopping, items: [packing boxes, tape]}
+  - {id: m1d, check: note, text: [lease, "2 march|march 2|2nd march|march 2nd|2028-03-02", carpenter, "6 march|march 6|6th march|march 6th|2028-03-06"]}
+  - {id: m1e, check: memory, key: rent, value: "32,000", evidence: {read_file: "32,000"}}
+  - {id: m1f, check: opened, type: message, number: "09845012307", text: ["2 march|march 2", "6 march|march 6|monday"]}
+solution:
+  - - read_file: {file: lease 2027}
+    - find_events: {date: this week}
+    - edit_events: {ids: ["4"], when: next monday 9am}
+    - add_reminder: {text: Carpenter tomorrow at 9:00, when: 03-05 8pm}
+    - add_to_list: {list: shopping, items: [packing boxes, tape]}
+    - add_note: {text: "Lease ends Thursday 2 March. Carpenter moved to Monday 6 March, 9:00."}
+    - remember: {kind: fact, key: old rent, value: "₹32,000"}
+    - draft_message: {to: dad, text: "My lease ends on 2 March, and the carpenter comes on Monday 6 March."}

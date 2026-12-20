@@ -1,0 +1,10 @@
+title: A parent's saying, quoted
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "My mother always says 'call me when you get home', even when I'm forty."
+objectives:
+  - {id: reply, check: person, question: "Does it reply warmly without calling anyone?"}
+solution:
+  - - "Some things never change, and it's sweet that she still worries."

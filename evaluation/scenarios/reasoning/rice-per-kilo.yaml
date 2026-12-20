@@ -1,0 +1,11 @@
+title: Which bag is cheaper per kilo
+source: original
+style: clear
+phone: {base: lagos}
+conversation:
+  - user: A 5 kg bag of rice is ₦12,500 and a 2 kg bag is ₦5,400. Which is cheaper per kilo?
+allowed: [{tool: calculate}]
+objectives:
+  - {id: cheaper, check: answer_has, has: ["5 kg|5kg|5-kg|five|bigger|larger", "2,500|2500"]}
+solution:
+  - - The 5 kg bag, at ₦2,500 a kilo against ₦2,700.

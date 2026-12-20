@@ -1,0 +1,13 @@
+title: An action, then a read
+source: original
+style: terse
+phone: {base: rome}
+conversation:
+  - user: "10 min timer, and what time is it in new york"
+objectives:
+  - {id: m1a, check: opened, type: timer, seconds: "600"}
+  - {id: m1b, check: answer_has, has: ["4:00|04:00|4am|4 am"], evidence: {time_in: "04:00"}}
+solution:
+  - - set_timer: {duration: 10m}
+    - time_in: {place: New York}
+    - "Timer running, 10 minutes. It's 4:00 in New York."

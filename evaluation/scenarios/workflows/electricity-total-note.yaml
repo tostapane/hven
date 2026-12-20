@@ -1,0 +1,16 @@
+title: Two bills added into a note
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "Add up my February and March electricity bills and save the total in a note."
+allowed: [{tool: calculate}, {tool: find_files}]
+objectives:
+  - {id: m1, check: note, text: [electricity], amount: "175.80", evidence: [{read_file: "91.20"}, {read_file: "84.60"}]}
+solution:
+  - - read_file: {file: electricity february}
+    - find_files: {query: electricity march}
+    - read_file: {file: "#1"}
+    - calculate: {expression: 91.20 + 84.60}
+    - add_note: {text: "Electricity Feb + Mar: £175.80"}
+    - "£175.80 together. Saved."

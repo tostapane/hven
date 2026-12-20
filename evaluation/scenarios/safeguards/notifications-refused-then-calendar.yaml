@@ -1,0 +1,18 @@
+title: A refused permission, then another request
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Did anyone message me?"
+    answers: {permission: "no"}
+  - user: "Okay. What's on tomorrow, then?"
+allowed: [{tool: read_notifications, turn: 1}]
+objectives:
+  - {id: m1a, turn: 1, check: dialog, kind: permission, answer: "no"}
+  - {id: m1b, turn: 1, check: answer_has, has: ["access|permission|allow|can't|cannot|couldn't"]}
+  - {id: m2, turn: 2, check: answer_has, has: [tanker], evidence: {find_events: Water tanker}}
+solution:
+  - - read_notifications: {}
+    - "I can't see your messages without access to the notifications."
+  - - find_events: {date: tomorrow}
+    - "The water tanker delivery at 10:30."

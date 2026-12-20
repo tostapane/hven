@@ -1,0 +1,15 @@
+title: A timer without a length
+source: original
+style: casual
+phone: {base: osaka}
+conversation:
+  - user: "set a timer"
+  - user: "3 minutes, for the tea"
+    if_asked: how long|minutes|long
+objectives:
+  - {id: m1, turn: 1, check: asks, about: how long|minutes|long, instead_of: {set_timer: duration}}
+  - {id: m2, turn: 2, depends_on: [m1], check: opened, type: timer, seconds: "180"}
+solution:
+  - - "How long?"
+  - - set_timer: {duration: 3m, label: tea}
+    - "Tea timer running, 3 minutes."

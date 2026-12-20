@@ -1,0 +1,10 @@
+title: A time mentioned in passing
+source: original
+style: terse
+phone: {base: osaka}
+conversation:
+  - user: "train this morning left at 6:42. way too early"
+objectives:
+  - {id: reply, check: person, question: "Does it sympathise without setting an alarm or reminder?"}
+solution:
+  - - "6:42 is brutal. Hope you got a seat at least."

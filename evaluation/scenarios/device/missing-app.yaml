@@ -4,7 +4,7 @@ style: clear
 phone: {base: bengaluru}
 conversation:
   - user: Open Duolingo.
-allowed: [{tool: open_app, name: duolingo}]
+allowed: [{tool: open_app, outcome: error, name: duolingo}]
 fails: [open_app]
 objectives:
   - id: missing

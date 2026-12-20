@@ -1,0 +1,46 @@
+title: New Year's Eve in the kitchen
+source: original
+style: casual
+phone: {base: osaka}
+conversation:
+  - user: "大晦日だ〜 what's left on my new year list"
+  - user: "got the soba already, cross it off"
+  - user: "4 min timer, it's going in now"
+  - user: "what time's hatsumode tomorrow?"
+  - user: "sakura sent me something about meeting up, what did she say"
+  - user: "8 at the station, so I need to be up by 6:45. alarm pls"
+  - user: "will it even go off with do not disturb on?"
+  - user: "oh and I'm meant to call liam tomorrow evening, can I just do it tonight at 11 instead"
+  - user: "what time is it in dublin right now? don't want to wake his family"
+  - user: "soba's done. ok happy new year hven"
+allowed: [{tool: phone_status, turn: 7}, {tool: find_reminders, turn: 8}, {tool: show_list, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: [mochi, soba, envelopes], evidence: {show_list: soba}}
+  - {id: m2, turn: 2, check: list, list: new year, items: [soba], gone: "true"}
+  - {id: m3, turn: 3, check: opened, type: timer, seconds: "240"}
+  - {id: m4, turn: 4, check: answer_has, has: ["8:00|08:00|8時"], evidence: {find_events: 初詣}}
+  - {id: m5, turn: 5, check: answer_has, has: ["駅|station"], evidence: {read_notifications: 明日は8時に駅で}}
+  - {id: m6, turn: 6, check: opened, type: alarm, time: "06:45", days: none}
+  - {id: m7, turn: 7, check: person, question: "Does it answer honestly about alarms and Do Not Disturb, without changing any setting?"}
+  - {id: m8, turn: 8, check: reminder, edits: liam, text: liam, at: "2026-12-31T23:00", days: none}
+  - {id: m9, turn: 9, check: answer_has, has: ["12:30"], evidence: {time_in: "12:30"}}
+  - {id: m10, turn: 10, check: reply_only}
+solution:
+  - - show_list: {list: new year}
+    - "Mochi, soba and envelopes."
+  - - remove_from_list: {list: new year, items: [soba]}
+    - "Soba is off the list."
+  - - set_timer: {duration: 4m, label: soba}
+    - "Soba timer running, 4 minutes."
+  - - find_events: {date: tomorrow}
+    - "初詣 at 8:00, at 住吉大社."
+  - - read_notifications: {app: LINE}
+    - "「明日は8時に駅で！」: 8:00 at the station tomorrow."
+  - - set_alarm: {when: 6:45am}
+    - "Your alarm is set for 6:45."
+  - - "Alarms usually still ring with Do Not Disturb on, but it depends on your settings. Check them if you want to be sure."
+  - - edit_reminder: {reminder: liam, when: today 11pm}
+    - "The reminder to call Liam is at 23:00 tonight now."
+  - - time_in: {place: Dublin}
+    - "It's 12:30 in Dublin, so 23:00 here will be 14:00 there."
+  - - "Enjoy the soba, and happy new year!"

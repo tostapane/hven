@@ -1,0 +1,10 @@
+title: A question about alarm clocks
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Who invented the alarm clock?"
+objectives:
+  - {id: reply, check: answer_has, has: ["hutchins|redier"]}
+solution:
+  - - "Levi Hutchins made one for himself in 1787. Antoine Redier patented an adjustable one in 1847."

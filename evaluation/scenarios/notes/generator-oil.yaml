@@ -1,0 +1,21 @@
+title: Correct a remembered fact, then add a note
+source: original
+style: typos
+phone: {base: lagos}
+conversation:
+  - user: wat oil does the generator take again
+  - user: no its 0.7 litres now, mechanic said. update it
+  - user: n add a note, generator serviced 31 jan, next one in 3 months
+  - user: thx
+objectives:
+  - {id: oil, turn: 1, check: answer_has, has: ["sae 30|sae30", "0.6"], evidence: {recall: SAE 30}}
+  - {id: update, turn: 2, depends_on: [oil], check: memory, edits: generator oil, value: "0.7"}
+  - {id: note, turn: 3, check: note, text: [generator, "3 months|three months"]}
+solution:
+  - - recall: {query: generator oil}
+    - SAE 30, 0.6 litres.
+  - - remember: {kind: fact, key: generator oil, value: "SAE 30, 0.7 litres"}
+    - Updated, SAE 30, 0.7 litres.
+  - - add_note: {text: "Generator serviced 31 January. Next service in 3 months."}
+    - Saved.
+  - - You're welcome!

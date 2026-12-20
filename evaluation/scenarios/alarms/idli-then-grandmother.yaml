@@ -1,0 +1,14 @@
+title: A timer, then a memory
+source: original
+style: casual
+phone: {base: bengaluru}
+conversation:
+  - user: "12 minute timer for the idli"
+  - user: "my grandmother never used timers, she just knew"
+objectives:
+  - {id: first, turn: 1, check: opened, type: timer, seconds: "720", label: idli}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - set_timer: {duration: 12m, label: idli}
+    - "Idli timer running, 12 minutes."
+  - - "That kind of instinct takes years of mornings in the kitchen."

@@ -1,0 +1,16 @@
+title: Four kiln shelf photos, the user picks one
+source: original
+style: terse
+phone: {base: osaka}
+conversation:
+  - user: "share the kiln shelf photo"
+  - user: "shelf 3, the cracked one"
+    if_asked: which|shelf|one
+allowed: [{tool: find_files, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: asks, about: which|shelf|one, instead_of: {share_file: file}, evidence: {find_files: kiln-shelf-4}}
+  - {id: m2, turn: 2, depends_on: [m1], check: opened, type: share_file, file: Pictures/kiln-shelf-3.jpg}
+solution:
+  - - find_files: {query: kiln shelf}
+    - "There are four kiln shelf photos, shelves 1 to 4. Which one?"
+  - - share_file: {file: "#1"}

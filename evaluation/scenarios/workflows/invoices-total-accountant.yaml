@@ -1,0 +1,20 @@
+title: Three files, a total, a note, a reminder and an email
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Total my 2026 invoices for February, March and April, save the total in a note, remind me Friday at 9am to send them to the accountant, and email Luca Ferri the total."
+allowed: [{tool: calculate}, {tool: find_contact}, {tool: find_files}]
+objectives:
+  - {id: m1a, check: note, text: [invoices], amount: "1247.70", evidence: [{read_file: "380.00"}, {read_file: "412.50"}, {read_file: "455.20"}]}
+  - {id: m1b, check: reminder, text: "accountant", at: "2026-12-04T09:00", days: none}
+  - {id: m1c, check: opened, type: email, to: luca.ferri@example.com, text: ["1,247.70|1247.70"], evidence: [{read_file: "380.00"}, {read_file: "412.50"}, {read_file: "455.20"}]}
+solution:
+  - - read_file: {file: february_invoice}
+    - find_files: {query: march invoice}
+    - read_file: {file: "#2"}
+    - read_file: {file: april invoce}
+    - calculate: {expression: 380.00 + 412.50 + 455.20}
+    - add_note: {text: "Invoices Feb-Apr 2026: 1,247.70 EUR"}
+    - add_reminder: {text: Send the invoices to the accountant, when: friday 9am}
+    - draft_email: {to: Luca Ferri, subject: Invoices, body: "Hi Luca, my February to April 2026 invoices total 1,247.70 EUR."}

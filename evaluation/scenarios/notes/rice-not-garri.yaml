@@ -1,0 +1,18 @@
+title: Swap the item just added
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "add rice to the market list"
+  - user: "no, not rice, garri"
+allowed: [{tool: show_list, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: list, list: market, items: [rice]}
+  - {id: m2a, turn: 2, check: list, list: market, items: [garri]}
+  - {id: m2b, turn: 2, check: list, list: market, items: [rice], gone: "true", depends_on: [m1]}
+solution:
+  - - add_to_list: {list: market, items: [rice]}
+    - "Rice is on the market list."
+  - - remove_from_list: {list: market, items: [rice]}
+    - add_to_list: {list: market, items: [garri]}
+    - "Swapped rice for garri."

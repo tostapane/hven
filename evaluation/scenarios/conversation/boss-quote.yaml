@@ -1,0 +1,10 @@
+title: A quoted request that isn't one
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: "My boss just texted me 'set up a team meeting for Friday'. On a Wednesday. Classic."
+objectives:
+  - {id: reply, check: reply_only}
+solution:
+  - - "Short notice! Do you want help finding a slot, or are you just letting off steam?"

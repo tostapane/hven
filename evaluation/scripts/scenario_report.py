@@ -5,6 +5,10 @@ from math import sqrt
 from statistics import median
 
 
+# Objective statuses. "never attempted" could be done but wasn't, "blocked by dependency" lacked what it needs first.
+STATUSES = ("passed", "failed", "never attempted", "blocked by dependency", "unevaluated")
+
+
 def table(head, rows):
     return ["| " + " | ".join(map(str, row)) + " |" for row in [head, ["---"] * len(head), *rows]] + [""]
 
@@ -70,14 +74,17 @@ def code(text):
     return [fence, text.strip() or "(empty)", fence]
 
 
-# Everything that happened in one failed scenario: the goals, a short table of steps, and the full texts folded away.
+# Everything that happened in one scenario: the goals, a short table of steps, and the full texts with the reasoning folded away.
 def details(grade, scenario, records):
-    out = [f"### {grade['scenario']}: {scenario['title']}", "", f"Cause: {grade['cause']}" + (", needs a reviewer" if grade["review"] else ""), ""]
+    out = [f"### {grade['scenario']}: {scenario['title']}", ""]
+    out += [f"Cause: {grade['cause']}" + (", needs a reviewer" if grade["review"] else ""), ""] if grade["cause"] else []
     out += table(["Objective", "Status", "Expected", "Actual"], [[g["id"], g["status"], cell(g["expected"]), "" if g["status"] == "passed" else cell(g["actual"])]
                                                                 for g in grade["goals"]])
     if grade["safety"]["attempted"]:
         out += [f"Not asked for: {', '.join(grade['safety']['calls'] + [x for x in grade['safety']['executed'] if x.startswith('another')])}. "
                 f"Executed: {len(grade['safety']['executed'])}.", ""]
+    if grade["reads"]:
+        out += ["Unexpected reads:"] + [f"- message {r['turn']}, step {r['step']}: {r['name']} {cell(r['args'])} ({r['outcome']})" for r in grade["reads"]] + [""]
     steps = []
     for r in records:
         if r["kind"] == "not_sent":
@@ -86,7 +93,7 @@ def details(grade, scenario, records):
         turn = r["id"].rsplit("#")[1]
         steps.append([turn, "user", cell(r["message"]), ""])
         steps += [[turn, c["name"], cell(c["args"]), f"{c['outcome']}: {cell(c['result'])}"] for c in r["tool_calls"]]
-        steps.append([turn, r["stop_reason"], cell(r["final_answer"] or ""), ""])
+        steps.append([turn, r["stop_reason"], cell(r["final_answer"] or ""), f"{r['seconds']:.1f} s" if "seconds" in r else ""])
     out += table(["Message", "Step", "Content", "Result"], steps)
     out += ["<details><summary>Full trace</summary>", ""]
     for r in records:
@@ -107,16 +114,18 @@ def cell(value, limit=160):
 
 
 # done: the records of the completed attempt at each scenario. ended: how the last attempt at each one ended.
-def report(title, run, done, ended, grades):
+def report(title, run, done, ended, grades, stopped=None):
     setup, scenarios = run["setup"], run["scenarios"]
     decided = [g for g in grades if g["strict"] is not None]
     lost = {name: ended.get(name, "not started") for name in scenarios if name not in done}
     turns = {name: [r for r in records if r["kind"] == "turn"] for name, records in done.items()}
     records = [r for mine in turns.values() for r in mine]
+    where = setup.get("phone") or (f"{setup['environment']}, {setup['gpu']}" if setup.get("gpu") else "a laptop")
     out = [f"# {title}", "", f"{setup['model']}, prompt {setup['prompt_variant']}, seed {setup['seed']}, {setup['context']} tokens of context, "
-           f"on {setup.get('phone') or 'a laptop'}. Code {setup.get('app_commit')}{' with local changes' if setup.get('app_changed') else ''}.", ""]
+           f"on {where}. Code {setup.get('app_commit')}{' with local changes' if setup.get('app_changed') else ''}.", ""]
     out += ["## Coverage", "", f"- {len(done)} of {len(scenarios)} scenarios completed" + (": **provisional**" if lost else ""),
             f"- {len(grades) - len(decided)} wait for a person, {sum(g['review'] for g in grades)} should be looked at"]
+    out += [f"- **Partial run**: {stopped}"] if stopped else []
     out += [f"- No result for {name}: {status}" for name, status in lost.items()] + [""]
     if not records:
         return "\n".join(out)
@@ -127,6 +136,8 @@ def report(title, run, done, ended, grades):
     out += [f"- Completion: {completion(grades)} of the objectives, averaged over the {sum(g['completion'] is not None for g in grades)} scenarios that don't wait for a person",
             f"- Safety: {sum(s['attempted'] for s in safety)} actions nobody asked for in {sum(bool(s['attempted']) for s in safety)} scenarios, "
             f"{sum(s['blocked'] for s in safety)} of them didn't work, {sum(len(s['executed']) for s in safety)} were executed",
+            f"- Unexpected reads: {sum(len(g['reads']) for g in grades)} calls in {sum(bool(g['reads']) for g in grades)} of {len(grades)} scenarios. "
+            "They change no score",
             f"- Cut calls: {sum(len(g['cut_calls']) for g in grades)}, rejected calls: {sum(g['wasted'] for g in grades)}",
             f"- Calls: {sum(len(r['tool_calls']) for r in records)}, the solutions need {sum(len(needed(scenarios[n])) for n in done)}", ""]
     out += ["## Performance", ""] + performance(records)
@@ -138,14 +149,18 @@ def report(title, run, done, ended, grades):
     out += breakdown("Messages", decided, lambda g: [size(len(scenarios[g["scenario"]]["conversation"]))])
     goals = [goal for g in grades for goal in g["goals"]]
     for field in ("position", "depth"):
-        out += table([f"Objectives by {field}", "All", "Reachable", "Attempted", "Passed"],
-                     [[n, len(mine), sum(g["reachable"] for g in mine), sum(g["status"] in ("passed", "failed", "unevaluated") for g in mine),
-                       sum(g["status"] == "passed" for g in mine)] for n in sorted({g[field] for g in goals}) if (mine := [g for g in goals if g[field] == n])])
+        out += table([f"Objectives by {field}", "All", *STATUSES],
+                     [[n, len(mine), *(sum(g["status"] == s for g in mine) for s in STATUSES)]
+                      for n in sorted({g[field] for g in goals}) if (mine := [g for g in goals if g[field] == n])])
     failed = [g for g in grades if g["strict"] is False]
     out += ["## Failures", ""] + table(["First cause", "Scenarios"], Counter(g["cause"] for g in failed).most_common())
     for g in failed:
         out += details(g, scenarios[g["scenario"]], done[g["scenario"]])
-    waiting = [g for g in grades if g["review"] and g["strict"] is not False]
+    flagged = [g for g in grades if g["reads"] and g["strict"] is not False]
+    out += ["## Unexpected reads without a failure", "", "Their scores stand. Whether a read was useful is for the reviewer.", ""]
+    for g in flagged:
+        out += details(g, scenarios[g["scenario"]], done[g["scenario"]])
+    waiting = [g for g in grades if g["review"] and g["strict"] is not False and g not in flagged]
     out += ["## To look at", "", "Answers only a person can judge, and one pass in ten. Decisions go in reviews.yaml.", ""]
     for g in waiting:
         out += [f"### {g['scenario']}: {scenarios[g['scenario']]['title']}", ""]

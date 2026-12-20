@@ -1,0 +1,10 @@
+title: Where something is in the body, tersely
+source: original
+style: terse
+phone: {base: lagos}
+conversation:
+  - user: where are the alveoli
+objectives:
+  - {id: answer, check: answer_has, has: ["lung"]}
+solution:
+  - - In the lungs, at the ends of the smallest airways. They're where oxygen passes into the blood.

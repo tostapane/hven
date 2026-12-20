@@ -1,0 +1,10 @@
+title: Save a new contact from a number the user dictates
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "Save a new contact: Freya Hughes, 07700 900125."
+objectives:
+  - {id: contact, check: opened, type: contact, name: freya hughes, number: "07700900125"}
+solution:
+  - - add_contact: {name: Freya Hughes, number: 07700 900125}

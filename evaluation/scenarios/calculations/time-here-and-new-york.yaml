@@ -1,0 +1,16 @@
+title: The time now, here and in another city
+source: original
+style: terse
+phone: {base: rome}
+conversation:
+  - user: time?
+  - user: and in new york
+allowed: [{tool: calculate, turn: 1}, {tool: calculate, turn: 2}]
+objectives:
+  - {id: here, turn: 1, check: answer_has, has: ["10:00|10am|10 am|ten"], evidence: {current_datetime: "10:00"}}
+  - {id: there, turn: 2, check: answer_has, has: ["4:00|04:00|4am|4 am|four"], evidence: {time_in: "04:00"}}
+solution:
+  - - current_datetime: {}
+    - It's 10:00.
+  - - time_in: {place: New York}
+    - It's 4:00 in the morning in New York.

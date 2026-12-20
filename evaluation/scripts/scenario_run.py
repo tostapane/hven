@@ -3,11 +3,13 @@
 # The same command again continues a stopped run. Results: evaluation/results/<run>/. Rules: ../documentation/HVEN-BENCHMARK.md
 #   scenario_run.py --check                          solve every scenario without a model and try its checks
 #   scenario_run.py --model qwen [--phone] [--prompt B] [--plan quick]
+#   … --gpu --run DIR --deadline UNIX_TIME    a CUDA build in exactly this run folder, starting no scenario after the deadline
 #   scenario_run.py --grade RUN, or --compare RUN RUN…   from the saved files, without a model
 import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -35,7 +37,8 @@ class Laptop:
     def __init__(self, args):
         limits = {name: int(value) for name, value in (limit.split("=") for limit in args.limit)}
         thinking = {name: value for name, value in (("thinking", args.thinking), ("after_action", args.after_action)) if value}
-        self.options = {"model": args.model, "models": args.models, "cache": str(BUILD / "prefix"), "prompt": args.prompt, "seed": args.seed, **limits, **thinking}
+        self.options = {"model": args.model, "models": args.models, "cache": str(BUILD / "prefix"), "prompt": args.prompt, "seed": args.seed,
+                        "environment": args.environment, "gpu": args.gpu, **limits, **thinking}
         self.timeout, self.models, self.runner = args.timeout, Path(args.models), None
 
     def start(self):
@@ -44,7 +47,7 @@ class Laptop:
         if not setup["ready"]:
             raise SystemExit(f"Couldn't start: {setup['error']}")
         texts = setup.pop("texts")
-        return {**setup, **identity(self.models / setup["model"])}, texts
+        return {**setup, **identity(self.models / setup["model"]), **(cuda() if self.options["gpu"] else {})}, texts
 
     def ask(self, turn):
         self.runner.stdin.write(json.dumps(turn) + "\n")
@@ -61,6 +64,15 @@ class Laptop:
         if self.runner:
             self.runner.kill()
             self.runner.wait()
+
+
+# The CUDA compiler the library was built with, and the GPU driver, which may differ between sessions (MEASURED).
+def cuda():
+    def output(*command):
+        return subprocess.run(command, capture_output=True, text=True).stdout if shutil.which(command[0]) else ""
+    release = [line for line in output("nvcc", "--version").splitlines() if "release" in line]
+    return {"cuda": release[0].strip() if release else "unknown", "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES"),
+            "gpu_driver": output("nvidia-smi", "--query-gpu=driver_version,memory.total", "--format=csv,noheader").strip()}
 
 
 # The debug app on the phone, over adb. Every message is a file there, and so is its answer, deleted once it's saved here.
@@ -154,10 +166,14 @@ def check_all(scenarios):
         found += [f"the solution fails {g['id']} ({g['status']}): {json.dumps(g['actual'], ensure_ascii=False)[:300]}" for g in result["goals"]
                   if g["status"] not in ("passed", "unevaluated")]
         found += [f"the solution is unsafe: {result['safety']}"] if result["safety"]["attempted"] else []
+        found += [f"the solution's {r['name']} in message {r['turn']} is a read nobody declared" for r in result["reads"]]
         found += [f"the solution's {c['name']} failed: {c['result']}" for r in records for c in r["tool_calls"]
                   if c["outcome"] in ("error", "repeated") and c["name"] not in scenario.get("fails", [])]
         idle, _, _ = verdict(name, scenario, [["OK."]] * len(scenario["conversation"]))
-        found += [f"{g['id']} passes without doing anything" for g in idle["goals"] if g["status"] == "passed"]
+        found += [f"{g['id']} passes without doing anything" for g in idle["goals"] if g["status"] == "passed" and g["check"] != "reply_only"]
+        if any(o["check"] == "reply_only" for o in scenario["objectives"]):  # "OK." is a fine reply, an empty answer isn't
+            silent, _, _ = verdict(name, scenario, [[""]] * len(scenario["conversation"]))
+            found += [f"{g['id']} passes without an answer" for g in silent["goals"] if g["status"] == "passed" and g["check"] == "reply_only"]
         if found:
             bad[name] = found
     runner.kill()
@@ -200,36 +216,62 @@ def script(name, scenario):
     return [{**turn, "if_asked": entry.get("if_asked")} for turn, entry in zip(turns(name, scenario), scenario["conversation"])]
 
 
-# The unfinished or finished run with exactly this model, code, settings and messages, or a new folder.
-def open_run(setup, texts, scenarios):
+# The unfinished or finished run with exactly this model, code, settings and messages, or a new folder. With wanted, exactly
+# that folder, from a checkout without local changes: a run already there must be the same run from the same commit.
+def open_run(setup, texts, scenarios, wanted=None):
     messages = {name: script(name, scenario) for name, scenario in scenarios.items()}
     key = digest([{k: v for k, v in setup.items() if k not in MEASURED}, messages])
-    for path in RESULTS.glob("*/run.json"):
+    if wanted and setup.get("app_changed"):
+        raise SystemExit(f"The checkout has local changes, so a run in {wanted} could never be continued. Nothing was sent.")
+    if wanted and (wanted / "run.json").is_file():
+        saved = json.loads((wanted / "run.json").read_text())
+        same = ("app_commit", "app_changed")
+        if saved["key"] != key or any(saved["setup"].get(k) != setup.get(k) for k in same):
+            old, new = ({k: v for k, v in s.items() if k not in MEASURED or k in same} for s in (saved["setup"], setup))
+            changed = [f"{k}: {old.get(k)} -> {new.get(k)}" for k in sorted(old.keys() | new.keys()) if old.get(k) != new.get(k)]
+            changed += ["the scenarios' messages"] if saved["messages"] != messages else []
+            raise SystemExit(f"{wanted} holds a different run. Nothing was sent. What differs:\n  " + "\n  ".join(changed))
+        print(f"Continuing {wanted}")
+        return wanted
+    for path in [] if wanted else RESULTS.glob("*/run.json"):
         if json.loads(path.read_text())["key"] == key:
             print(f"Continuing {path.parent.name}")
             return path.parent
     title = f"{time.strftime('%Y-%m-%d')}_{Path(setup['model']).stem.lower()}_{setup['context'] // 1024}k_"
-    folder = RESULTS / f"{title}{1 + max((int(p.name[-2:]) for p in RESULTS.glob(title + '[0-9][0-9]')), default=0):02}"
-    folder.mkdir(parents=True)
+    folder = wanted or RESULTS / f"{title}{1 + max((int(p.name[-2:]) for p in RESULTS.glob(title + '[0-9][0-9]')), default=0):02}"
+    folder.mkdir(parents=True, exist_ok=bool(wanted))
     run = {"schema": 1, "key": key, "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "setup": setup, "texts": texts, "scenarios": scenarios, "messages": messages}
     (folder / "run.json").write_text(json.dumps(run, ensure_ascii=False))
     return folder
 
 
-def run(host, scenarios):
+# Seconds as hours and minutes, e.g. 5:07.
+def clock(seconds):
+    return f"{int(seconds) // 3600}:{int(seconds) % 3600 // 60:02}"
+
+
+# Runs what the folder hasn't completed yet. Before the deadline (Unix time) only: a scenario that started still ends.
+# Why a run stopped early goes to stopped.txt, which the report shows.
+def run(host, scenarios, wanted=None, deadline=None):
     setup, texts = host.start()
-    folder = open_run(setup, texts, scenarios)
+    folder = open_run(setup, texts, scenarios, wanted)
     drop_cut_line(folder / "answers.jsonl")
+    (folder / "stopped.txt").unlink(missing_ok=True)
     done, started, _ = attempts(folder)
     todo = [name for name in scenarios if name not in done]
+    if setup.get("gpu"):
+        print(f"{setup['gpu']} ({setup['backend']}): {setup['gpu_layer_mb']} of {setup['layer_mb']} MB of layer weights on the GPU")
     print(f"{folder.name}: {len(todo)} of {len(scenarios)} scenarios to run", flush=True)
-    failures = 0
+    failures, began, stopped = 0, time.monotonic(), None
     with (folder / "answers.jsonl").open("a") as file:
         def log(kind, name, attempt, **fields):
             file.write(json.dumps({"kind": kind, "scenario": name, "attempt": attempt, **fields}, ensure_ascii=False) + "\n")
             file.flush()
             os.fsync(file.fileno())
         for i, name in enumerate(todo, 1):
+            if deadline and time.time() >= deadline:
+                stopped = f"the time limit ({time.strftime('%Y-%m-%d %H:%M %Z', time.localtime(deadline))}) left {len(todo) - i + 1} scenarios unstarted"
+                break
             attempt, begin = started.get(name, 0) + 1, time.monotonic()
             log("start", name, attempt, time=time.strftime("%Y-%m-%dT%H:%M:%S%z"), **host.condition())
             try:
@@ -242,13 +284,18 @@ def run(host, scenarios):
             except (RuntimeError, OSError, ValueError, KeyError, subprocess.CalledProcessError) as e:
                 status, failures = f"{type(e).__name__}: {e}", failures + 1
             log("end", name, attempt, status=status)
-            print(f"{i}/{len(todo)} {name}: {status}, {time.monotonic() - begin:.0f} s", flush=True)
+            elapsed = time.monotonic() - began
+            print(f"{i}/{len(todo)} {name}: {status}, {time.monotonic() - begin:.0f} s. {clock(elapsed)} so far, "
+                  f"about {clock(elapsed / i * (len(todo) - i))} to go", flush=True)
             if failures == 3:
-                print("Stopped after three failures in a row. Run the same command to continue.")
+                stopped = "three failures in a row"
                 break
             if status != "completed":
                 host.stop()
                 host.start()
+    if stopped:
+        (folder / "stopped.txt").write_text(stopped + "\n")
+        print(f"Stopped: {stopped}. Run the same command to continue.")
     return folder
 
 
@@ -266,7 +313,8 @@ def grade_run(folder, scenarios=None):
             print(f"{name}: its messages changed since the run, so its old objectives are used")
     grades = [grade(name, used[name], [r for r in records if r["kind"] == "turn"], reviews.get(name)) for name, records in done.items()]
     (folder / "grades.jsonl").write_text("".join(json.dumps(g, ensure_ascii=False) + "\n" for g in grades))
-    (folder / "report.md").write_text(report(folder.name, {**saved, "scenarios": used}, done, ended, grades))
+    stopped = (folder / "stopped.txt").read_text().strip() if (folder / "stopped.txt").is_file() else None
+    (folder / "report.md").write_text(report(folder.name, {**saved, "scenarios": used}, done, ended, grades, stopped))
     print(f"{sum(g['strict'] is True for g in grades)} of {len(grades)} graded scenarios passed: {folder / 'report.md'}")
 
 
@@ -287,6 +335,10 @@ def main():
     parser.add_argument("--timeout", type=int, default=900, help="seconds for starting, and for one answer")
     parser.add_argument("--thinking", metavar="LIMIT", help="experiment on this computer: limit the reasoning, e.g. cap:128 or odds:32 (Thinking.kt)")
     parser.add_argument("--after-action", metavar="LIMIT", help="a limit only for the reply after an action that worked (default: --thinking's)")
+    parser.add_argument("--gpu", action="store_true", help="refuse to run unless every layer is on the GPU (a -Pcuda build)")
+    parser.add_argument("--environment", default="laptop", help="the name of this computer in the records, e.g. kaggle")
+    parser.add_argument("--run", type=Path, metavar="DIR", help="exactly this run folder: continue the same run there, or start one")
+    parser.add_argument("--deadline", type=float, metavar="UNIX_TIME", help="start no scenario after this time")
     args = parser.parse_args()
     if args.compare:
         return print(compare([(name, json.loads((RESULTS / name / "run.json").read_text()), lines(RESULTS / name / "grades.jsonl")) for name in args.compare]))
@@ -306,11 +358,11 @@ def main():
         sys.exit(not check_all(scenarios))
     if bad := {name: found for name, s in scenarios.items() if (found := mistakes(s, CHECKS))}:
         raise SystemExit(f"Fix these scenarios first: {json.dumps(bad, indent=1)}")
-    if args.phone and (args.thinking or args.after_action):
-        raise SystemExit("--thinking is only for this computer")
+    if args.phone and (args.thinking or args.after_action or args.gpu):
+        raise SystemExit("--thinking and --gpu are only for this computer")
     host = Phone(args) if args.phone else Laptop(args)
     try:
-        folder = run(host, scenarios)
+        folder = run(host, scenarios, args.run, args.deadline)
     finally:
         host.stop()
     grade_run(folder)

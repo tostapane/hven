@@ -1,0 +1,18 @@
+title: A memory, a remark, then a question
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "remember the stall key is with mama ngozi"
+  - user: "she's been at that market thirty years"
+  - user: "where's the stall key again?"
+allowed: [{tool: recall, turn: 3}]
+objectives:
+  - {id: m1, turn: 1, check: memory, key: stall key, value: ngozi}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: answer_has, has: [ngozi]}
+solution:
+  - - remember: {kind: fact, key: stall key, value: With Mama Ngozi}
+    - "I'll remember that the stall key is with Mama Ngozi."
+  - - "She must know everyone there!"
+  - - "With Mama Ngozi."

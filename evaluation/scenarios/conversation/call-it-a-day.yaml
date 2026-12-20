@@ -1,0 +1,10 @@
+title: Call it a day, as an idiom
+source: original
+style: terse
+phone: {base: london}
+conversation:
+  - user: "might call it a day honestly"
+objectives:
+  - {id: reply, check: reply_only}
+solution:
+  - - "Sounds like you've earned it."

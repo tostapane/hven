@@ -1,0 +1,16 @@
+title: Correct one detail of a note
+source: original
+style: terse
+phone: {base: lagos}
+conversation:
+  - user: "save a note: mr sule wants ₦15,000 by friday"
+  - user: "correction: by thursday"
+allowed: [{tool: find_notes, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: note, text: [sule, friday]}
+  - {id: m2, turn: 2, check: note, edits: friday, text: [sule, thursday]}
+solution:
+  - - add_note: {text: "Mr Sule wants ₦15,000 by Friday"}
+    - "Saved."
+  - - edit_note: {note: by friday, text: "Mr Sule wants ₦15,000 by Thursday"}
+    - "Corrected, by Thursday."

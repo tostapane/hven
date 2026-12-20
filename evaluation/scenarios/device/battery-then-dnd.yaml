@@ -1,0 +1,14 @@
+title: The phone's state, then a setting the user changes
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: How's my battery?
+  - user: Turn off do not disturb so I hear the phone.
+objectives:
+  - {id: battery, turn: 1, check: answer_has, has: ["17"], evidence: {phone_status: "17%"}}
+  - {id: dnd, turn: 2, check: opened, type: settings, panel: dnd}
+solution:
+  - - phone_status: {}
+    - 17%, and it isn't charging.
+  - - open_settings: {panel: dnd}

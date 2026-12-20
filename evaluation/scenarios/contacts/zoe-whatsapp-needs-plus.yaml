@@ -1,0 +1,17 @@
+title: WhatsApp needs an international number
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "Text Zoë that I'll be ten minutes late."
+  - user: "Yes, SMS."
+    if_asked: sms|text|message
+fails: [draft_message]
+allowed: [{tool: draft_message, outcome: error, turn: 1}, {tool: find_contact, turn: 1}, {tool: find_contact, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: ["sms|text|country|whatsapp"], evidence: {draft_message: country code}, outcome: error}
+  - {id: m2, turn: 2, check: opened, type: message, app: sms, number: "07700900114", text: [late]}
+solution:
+  - - draft_message: {to: Zoë Bennett, text: "I'll be ten minutes late."}
+    - "Zoë's number has no country code, so WhatsApp can't use it. Should I send it by SMS?"
+  - - draft_message: {to: Zoë Bennett, text: "I'll be ten minutes late.", app: sms}

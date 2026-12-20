@@ -1,0 +1,20 @@
+title: An amount, a remark, then a note with it
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "How much was the March 2026 invoice?"
+  - user: "Accounting is so boring."
+  - user: "Save that amount in a note."
+allowed: [{tool: find_files, turn: 1}]
+objectives:
+  - {id: m1, turn: 1, check: answer_amount, expected: "412.50", evidence: {read_file: "412.50"}}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: note, text: [march], amount: "412.50"}
+solution:
+  - - find_files: {query: march invoice}
+    - read_file: {file: "#2"}
+    - "412.50 euros, due on 15 April 2026."
+  - - "It is, but it's done now!"
+  - - add_note: {text: "March 2026 invoice: 412.50 EUR"}
+    - "Saved."

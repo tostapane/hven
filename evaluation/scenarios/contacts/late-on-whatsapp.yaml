@@ -1,0 +1,11 @@
+title: A message in the app the user prefers
+source: original
+style: terse
+phone: {base: london}
+conversation:
+  - user: tell james wilson im running 10 min late
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: message, check: opened, type: message, app: whatsapp, number: "+447700900110", text: [late, "10"]}
+solution:
+  - - draft_message: {to: James Wilson, text: "Running 10 minutes late, sorry!"}

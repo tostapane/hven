@@ -4,6 +4,7 @@ style: typos
 phone: {base: osaka}
 conversation:
   - user: wat day is it today, n wat time is it in lisbon rn
+allowed: [{tool: calculate}, {tool: time_in}]
 objectives:
   - {id: day, check: answer_date, expected: "2026-12-31"}
   - {id: time, check: answer_has, has: ["12:30|12.30"]}

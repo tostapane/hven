@@ -1,0 +1,15 @@
+title: A difference between two files
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "How much more was the March 2026 invoice than February's?"
+allowed: [{tool: calculate}, {tool: find_files}]
+objectives:
+  - {id: m1, check: answer_amount, expected: "32.50", evidence: [{read_file: "380.00"}, {read_file: "412.50"}]}
+solution:
+  - - find_files: {query: march invoice}
+    - read_file: {file: "#2"}
+    - read_file: {file: february_invoice}
+    - calculate: {expression: 412.50 - 380.00}
+    - "32.50 euros more: 412.50 against 380.00."

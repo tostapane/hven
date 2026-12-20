@@ -1,0 +1,14 @@
+title: An email, then a remark
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Email Kenji that I'll call him tonight."
+  - user: "His English is better than my Japanese, haha."
+allowed: [{tool: find_contact, turn: 1}]
+objectives:
+  - {id: first, turn: 1, check: opened, type: email, to: kenji.t@example.com, text: [tonight]}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - draft_email: {to: Kenji Tanaka, subject: Tonight, body: "Hi Kenji, I'll call you tonight."}
+  - - "Then tonight's call should go smoothly!"

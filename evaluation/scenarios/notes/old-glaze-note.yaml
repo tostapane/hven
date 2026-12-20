@@ -1,0 +1,16 @@
+title: Delete a note by the id a list showed
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: Show me my notes.
+  - user: Delete the glaze one.
+allowed: [{tool: find_notes, turn: 2}]
+objectives:
+  - {id: notes, turn: 1, check: answer_has, has: [glaze, kiln code], evidence: {find_notes: Glaze test 14}}
+  - {id: gone, turn: 2, depends_on: [notes], check: note, text: glaze test, gone: "true"}
+solution:
+  - - find_notes: {}
+    - "You have two notes: the kiln code is on the inside of the door, and glaze test 14 was too green, less copper next time."
+  - - delete_notes: {ids: ["1"]}
+    - The glaze note is deleted.

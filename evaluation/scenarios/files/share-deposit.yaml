@@ -1,0 +1,11 @@
+title: Share a file
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "Share my deposit file."
+allowed: [{tool: find_files}]
+objectives:
+  - {id: m1, check: opened, type: share_file, file: deposit}
+solution:
+  - - share_file: {file: deposit}

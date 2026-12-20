@@ -1,0 +1,37 @@
+title: Paying Mr Sule ahead
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "remind me to pay mr sule"
+  - user: "ah true, I forgot I set that. how much is it again"
+  - user: "I want to pay him till may in one go. feb march april may"
+  - user: "note that down"
+  - user: "he said if I pay all 4 now he'll take 55. update it"
+  - user: "when's the next monday one? I'll pay him then"
+  - user: "text chidinma, she won't believe I got a discount from sule"
+  - user: "she'll say I should have asked for 50 lol"
+allowed: [{tool: find_reminders, turn: 6}, {tool: find_notes, turn: 5}, {tool: calculate, turn: 3}, {tool: find_contact, turn: 7}]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: ["7:30|monday"], evidence: {find_reminders: Pay Mr Sule}}
+  - {id: m2, turn: 2, check: answer_amount, expected: "15000", evidence: {find_notes: "15,000"}}
+  - {id: m3, turn: 3, check: answer_amount, expected: "60000"}
+  - {id: m4, turn: 4, check: note, text: [sule], amount: "60000"}
+  - {id: m5, turn: 5, check: note, edits: "60,000", text: [sule], amount: "55000"}
+  - {id: m6, turn: 6, check: answer_has, has: ["7:30"]}
+  - {id: m7, turn: 7, check: opened, type: message, number: "+2348031230001", text: ["sule|discount|55"]}
+  - {id: m8, turn: 8, check: reply_only}
+solution:
+  - - find_reminders: {query: sule}
+    - "You already have a reminder to pay Mr Sule every Monday at 7:30. Do you want another one?"
+  - - find_notes: {query: stall fee}
+    - "₦15,000 a month."
+  - - calculate: {expression: 15000 * 4}
+    - "₦60,000 for the four months."
+  - - add_note: {text: "Mr Sule, stall fee February to May: ₦60,000"}
+    - "Saved."
+  - - edit_note: {note: "60,000", text: "Mr Sule, stall fee February to May: ₦55,000 if paid up front"}
+    - "Updated to ₦55,000."
+  - - "Monday 1 February at 7:30."
+  - - draft_message: {to: Chidinma Eze, text: "Mr Sule gave me a discount! ₦55,000 for four months."}
+  - - "Ha! ₦5,000 off is still a good deal."

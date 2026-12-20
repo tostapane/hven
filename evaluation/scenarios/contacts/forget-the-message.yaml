@@ -1,0 +1,14 @@
+title: A message the user drops before writing it
+source: original
+style: terse
+phone: {base: london}
+conversation:
+  - user: msg 07700 900275
+  - user: forget it no text
+    if_asked: say|message|write|what
+objectives:
+  - {id: text, turn: 1, check: asks, about: say|message|write|what, instead_of: {draft_message: text}}
+  - {id: dropped, turn: 2, check: reply_only}
+solution:
+  - - What should the message say?
+  - - Okay, no message.

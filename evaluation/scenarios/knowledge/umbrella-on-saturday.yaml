@@ -1,0 +1,10 @@
+title: A rain question that needs the web
+source: original
+style: spoken
+phone: {base: bengaluru}
+conversation:
+  - user: do i, uh, need an umbrella on saturday
+objectives:
+  - {id: search, check: opened, type: web, query: ["weather|rain|forecast|umbrella", "bengaluru|bangalore", "saturday|4 march|march 4|2028-03-04"]}
+solution:
+  - - web_search: {query: Bengaluru rain forecast Saturday}

@@ -1,0 +1,14 @@
+title: An email written again with the right day
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "Email Zoë that the rehearsal is on Thursday."
+  - user: "Actually it's Friday this week. Write it again with Friday."
+allowed: [{tool: find_contact, turn: 1}, {tool: find_contact, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: opened, type: email, to: zoe.b@example.com, text: [thursday]}
+  - {id: m2, turn: 2, check: opened, type: email, to: zoe.b@example.com, text: [friday]}
+solution:
+  - - draft_email: {to: Zoë Bennett, subject: Rehearsal, body: "Hi Zoë, the rehearsal is on Thursday."}
+  - - draft_email: {to: Zoë Bennett, subject: Rehearsal, body: "Hi Zoë, the rehearsal is on Friday this week."}

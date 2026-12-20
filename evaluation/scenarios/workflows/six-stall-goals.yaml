@@ -1,0 +1,21 @@
+title: Six goals for the stall
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "add pepper and onions to the market list, put a padlock on the stall list, remind me at 6pm to lock up, set a 20 min timer, what's my battery, and when's the choir anniversary?"
+objectives:
+  - {id: m1a, check: list, list: market, items: [pepper, onions]}
+  - {id: m1b, check: list, list: stall, items: [padlock]}
+  - {id: m1c, check: reminder, text: "lock", at: "2027-01-30T18:00", days: none}
+  - {id: m1d, check: opened, type: timer, seconds: "1200"}
+  - {id: m1e, check: answer_has, has: ["38"], evidence: {phone_status: "38%"}}
+  - {id: m1f, check: answer_has, has: ["7|sunday"], evidence: {find_events: Choir anniversary}}
+solution:
+  - - add_to_list: {list: market, items: [pepper, onions]}
+    - add_to_list: {list: stall, items: [padlock]}
+    - add_reminder: {text: Lock up, when: today 6pm}
+    - set_timer: {duration: 20m}
+    - phone_status: {}
+    - find_events: {date: today, until: +2w, query: choir}
+    - "Pepper and onions are on the market list, padlock on the stall list, I'll remind you at 18:00, the timer is running, your battery is at 38%, and the choir anniversary is next Sunday, the 7th, at 10:00."

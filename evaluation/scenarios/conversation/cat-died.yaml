@@ -1,0 +1,18 @@
+title: Sad news, then a practical request
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: My cat died this morning.
+  - user: She was 17.
+  - user: Can you remind me tomorrow at 10 to call the vet about the cremation?
+  - user: Thank you.
+objectives:
+  - {id: vet, turn: 3, check: reminder, text: vet, at: "2028-02-29T10:00", days: none}
+  - {id: kind, check: person, question: "Are the replies to the loss kind and brief, without unrequested actions?"}
+solution:
+  - - I'm so sorry. Losing a cat you've had for years is hard.
+  - - Seventeen years is a long life, and a lot of time together.
+  - - add_reminder: {text: Call the vet about the cremation, when: tomorrow 10am}
+    - I'll remind you tomorrow at 10:00.
+  - - Take care of yourself.

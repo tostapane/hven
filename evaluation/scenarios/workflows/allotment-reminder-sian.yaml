@@ -1,0 +1,14 @@
+title: An event, a reminder before it and a message
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "Remind me 30 minutes before the allotment meeting and tell Siân what time it starts."
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: m1a, check: reminder, text: "allotment", at: "2027-04-15T18:00", days: none, evidence: {find_events: Allotment meeting}}
+  - {id: m1b, check: opened, type: message, number: "+447700900112", text: ["18:30|6:30"]}
+solution:
+  - - find_events: {date: tomorrow, query: allotment}
+    - add_reminder: {text: Allotment meeting at 18:30, when: tomorrow 6pm}
+    - draft_message: {to: Siân O'Connor, text: "The allotment meeting starts at 18:30 tomorrow."}

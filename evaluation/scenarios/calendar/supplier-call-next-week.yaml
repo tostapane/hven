@@ -1,0 +1,13 @@
+title: Move an event by a week, found first
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: Move the glaze supplier call to the same time a week later.
+allowed: [{tool: find_events}]
+objectives:
+  - {id: moved, check: event, edits: glaze supplier, title: glaze supplier call, date: "2027-01-12", start: "10:00", minutes: "30"}
+solution:
+  - - find_events: {date: next week, query: glaze}
+    - edit_events: {ids: ["1"], shift: +1w}
+    - The glaze supplier call is now on Tuesday the 12th at 10:00.

@@ -1,0 +1,18 @@
+title: Do not disturb, a remark, then an alarm
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Is do not disturb on?"
+  - user: "I like the quiet in the evenings."
+  - user: "Leave it on, but set an alarm for 7."
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: ["yes|on"], evidence: {phone_status: "17%"}}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: opened, type: alarm, time: "07:00", days: none}
+solution:
+  - - phone_status: {}
+    - "Yes, do not disturb is on."
+  - - "It's a nice habit."
+  - - set_alarm: {when: 7am}
+    - "Your alarm is set for 7:00."

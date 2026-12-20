@@ -1,0 +1,43 @@
+title: A slow morning at the stall
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "morning o. stall is set up, slow start today"
+  - user: "tunde adeyemi sent me something about diesel, what did he say"
+  - user: "the generator service is tomorrow abi?"
+  - user: "what oil does it take, I saved it somewhere"
+  - user: "put it on the market list so I buy it on the way"
+  - user: "and call tunde, I want to sort the diesel before tomorrow"
+  - user: "the 0805 one"
+    if_asked: which|number|0805|0809
+  - user: "he didn't pick up. remind me in an hour to try again"
+  - user: "customer coming, talk later"
+fails: [call]
+allowed: [{tool: find_contact, turn: 7}, {tool: find_contact, turn: 6}]
+objectives:
+  - {id: m1, turn: 1, check: reply_only}
+  - {id: m2, turn: 2, check: answer_has, has: [diesel], evidence: {read_notifications: Diesel has gone up}}
+  - {id: m3, turn: 3, check: answer_has, has: ["13:00|1pm|1 pm|1 o"], evidence: {find_events: Generator service}}
+  - {id: m4, turn: 4, check: answer_has, has: ["sae 30"], evidence: {recall: SAE 30}}
+  - {id: m5, turn: 5, check: list, list: market, items: ["sae 30"]}
+  - {id: m6, turn: 6, check: asks, about: which|number|0805|0809, instead_of: {call: to}}
+  - {id: m7, turn: 7, depends_on: [m6], check: opened, type: call, number: "+2348051230002"}
+  - {id: m8, turn: 8, check: reminder, text: "tunde|diesel|call", at: "2027-01-30T09:15", days: none}
+  - {id: m9, turn: 9, check: reply_only}
+solution:
+  - - "Good morning! Hope it picks up soon."
+  - - read_notifications: {app: WhatsApp}
+    - "Diesel has gone up again, and he wants you to check with him before you order."
+  - - find_events: {date: tomorrow, query: generator}
+    - "Yes, tomorrow at 13:00."
+  - - recall: {query: generator oil}
+    - "SAE 30, 0.6 litres."
+  - - add_to_list: {list: market, items: ["SAE 30 oil, 0.6 litres"]}
+    - "It's on the market list."
+  - - call: {to: Tunde Adeyemi}
+    - "Tunde Adeyemi has two numbers, +234 805 123 0002 and +234 809 123 0002. Which one?"
+  - - call: {to: "+2348051230002"}
+  - - add_reminder: {text: Call Tunde Adeyemi about the diesel, when: in 1 hour}
+    - "I'll remind you at 9:15."
+  - - "Go, good luck!"

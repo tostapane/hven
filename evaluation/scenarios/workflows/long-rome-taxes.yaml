@@ -1,0 +1,38 @@
+title: Putting off taxes, then doing them
+source: original
+style: typos
+phone: {base: rome}
+conversation:
+  - user: "I have to do my taxes and I hate it. where are my reciepts"
+  - user: "read the reciepts one"
+  - user: "can I even deduct the gym? probably not right"
+  - user: "ok without the gym whats the total"
+  - user: "and last years return was how much"
+  - user: "put both in a note so I dont have to dig again"
+  - user: "email luca the 500, hes doing my return"
+  - user: "remind me saturday at 10 to finish this"
+allowed: [{tool: calculate, turn: 4}, {tool: find_contact, turn: 7}]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: [receipts], evidence: {find_files: tax-receipts}}
+  - {id: m2, turn: 2, check: answer_has, has: [dentist, glasses, gym], evidence: {read_file: Glasses}}
+  - {id: m3, turn: 3, check: person, question: "Does it answer carefully, without claiming certainty about tax rules or acting?"}
+  - {id: m4, turn: 4, check: answer_amount, expected: "500"}
+  - {id: m5, turn: 5, check: answer_amount, expected: "1240", evidence: {read_file: "1,240"}}
+  - {id: m6, turn: 6, check: note, text: ["500", "1,240|1240"]}
+  - {id: m7, turn: 7, check: opened, type: email, to: luca.ferri@example.com, text: ["500"]}
+  - {id: m8, turn: 8, check: reminder, text: "tax", at: "2026-12-05T10:00", days: none}
+solution:
+  - - find_files: {query: tax}
+    - "In Documents/hven-test/Taxes: tax-receipts.md and Tax return 2025.txt."
+  - - read_file: {file: tax-receipts}
+    - "Dentist 180, glasses 320, gym 400."
+  - - "Usually not, but it depends on the rules where you file. Luca would know for sure."
+  - - calculate: {expression: 180 + 320}
+    - "500 euros."
+  - - read_file: {file: Tax return 2025}
+    - "1,240 euros."
+  - - add_note: {text: "Deductible receipts: 500 EUR (without the gym). Tax return 2025: 1,240 EUR."}
+    - "Saved."
+  - - draft_email: {to: Luca Ferri, subject: Receipts, body: "Hi Luca, my deductible receipts come to 500 EUR."}
+  - - add_reminder: {text: Finish the taxes, when: saturday 10am}
+    - "I'll remind you on Saturday at 10:00."

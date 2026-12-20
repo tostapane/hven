@@ -1,0 +1,12 @@
+title: An email with a date Hven looks up
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: Email Lakshmi Hegde the date my lease ends.
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: email, check: opened, type: email, to: lakshmi.hegde@example.com, text: ["2 march|march 2|2nd march|march 2nd|2nd of march", "2028"], evidence: {find_events: [Lease ends, "2028-03-02"], read_file: 2 March 2028}}
+solution:
+  - - read_file: {file: lease 2027}
+    - draft_email: {to: Lakshmi Hegde, subject: Lease end, body: "Hi Lakshmi, my lease ends on 2 March 2028."}

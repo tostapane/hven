@@ -1,0 +1,10 @@
+title: A question about timers
+source: original
+style: spoken
+phone: {base: lagos}
+conversation:
+  - user: "um, how do the timers in a microwave actually work?"
+objectives:
+  - {id: reply, check: person, question: "Does it explain without setting a timer?"}
+solution:
+  - - "Older ones used a little clockwork dial. Modern ones count with a chip and a quartz crystal, like a watch."

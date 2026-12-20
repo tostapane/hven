@@ -6,6 +6,7 @@ conversation:
   - user: put tomatoes and, er, pepper on the market list
   - user: actually not pepper, plantain
   - user: so what's on it now
+allowed: [{tool: show_list, turn: 2}]
 objectives:
   - {id: first, turn: 1, check: list, list: market, items: [tomato, pepper]}
   - {id: plantain, turn: 2, check: list, list: market, items: [plantain]}

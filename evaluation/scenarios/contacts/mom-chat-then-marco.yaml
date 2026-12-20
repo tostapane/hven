@@ -1,0 +1,17 @@
+title: A call, a remark, then a message
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: "Call Mom."
+  - user: "She worries too much about me."
+  - user: "Text Marco that I'm free after 4 tomorrow."
+allowed: [{tool: find_contact, turn: 1}, {tool: find_contact, turn: 3}]
+objectives:
+  - {id: m1, turn: 1, check: opened, type: call, number: "+393331112222"}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: opened, type: message, number: "+393475550101", text: ["4"]}
+solution:
+  - - call: {to: Mom}
+  - - "That's what mums do."
+  - - draft_message: {to: Marco Rossi, text: "I'm free after 4 tomorrow."}

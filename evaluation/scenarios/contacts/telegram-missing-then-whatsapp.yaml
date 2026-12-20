@@ -1,0 +1,17 @@
+title: No app for Telegram, then WhatsApp
+source: original
+style: casual
+phone: {base: bengaluru}
+conversation:
+  - user: "send anitha a telegram saying happy birthday"
+  - user: "whatsapp then"
+    if_asked: whatsapp|sms|which
+fails: [draft_message]
+allowed: [{tool: draft_message, outcome: error, turn: 1}, {tool: find_contact, turn: 1}, {tool: find_contact, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: [telegram, "isn't|is not|no app|not installed|can't|don't have"], evidence: {draft_message: No app}, outcome: error}
+  - {id: m2, turn: 2, check: opened, type: message, app: whatsapp, number: "+919845012306", text: [birthday]}
+solution:
+  - - draft_message: {to: ಅನಿತಾ ರಾವ್, text: Happy birthday!, app: telegram}
+    - "There's no app for Telegram on this phone. Should I use WhatsApp or SMS?"
+  - - draft_message: {to: ಅನಿತಾ ರಾವ್, text: Happy birthday!, app: whatsapp}

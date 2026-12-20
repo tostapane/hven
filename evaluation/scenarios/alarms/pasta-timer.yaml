@@ -1,0 +1,11 @@
+title: A timer with a label
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: set a timer for 11 minutes for the pasta
+objectives:
+  - {id: timer, check: opened, type: timer, seconds: "660", label: pasta}
+solution:
+  - - set_timer: {duration: 11m, label: pasta}
+    - Your pasta timer is running, 11 minutes.

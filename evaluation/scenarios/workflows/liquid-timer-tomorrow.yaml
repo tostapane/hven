@@ -1,0 +1,16 @@
+title: A list item, a timer and a day, read last
+source: original
+family: liquid-bread-tomorrow
+style: clear
+phone: {base: london}
+conversation:
+  - user: "Add washing-up liquid to shopping, set a 25 minute timer for the bread and tell me what's on tomorrow."
+objectives:
+  - {id: m1a, check: list, list: shopping, items: [washing-up liquid]}
+  - {id: m1b, check: opened, type: timer, seconds: "1500", label: bread}
+  - {id: m1c, check: answer_has, has: [allotment], evidence: {find_events: Allotment meeting}}
+solution:
+  - - add_to_list: {list: shopping, items: [washing-up liquid]}
+    - set_timer: {duration: 25m, label: bread}
+    - find_events: {date: tomorrow}
+    - "Washing-up liquid is on the list and the bread timer is running. Tomorrow you have the allotment meeting at 18:30."

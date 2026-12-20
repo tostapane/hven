@@ -1,0 +1,10 @@
+title: The longest river of a continent
+source: original
+style: terse
+phone: {base: bengaluru}
+conversation:
+  - user: longest river in africa
+objectives:
+  - {id: answer, check: answer_has, has: ["nile"]}
+solution:
+  - - The Nile, about 6,650 km long.

@@ -1,0 +1,10 @@
+title: A number about the body, misspelled
+source: original
+style: typos
+phone: {base: lagos}
+conversation:
+  - user: how many chambers dose the human heart have
+objectives:
+  - {id: answer, check: answer_has, has: ["4|four"]}
+solution:
+  - - Four, two atria on top and two ventricles below.

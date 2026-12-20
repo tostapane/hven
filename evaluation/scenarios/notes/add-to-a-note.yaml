@@ -6,6 +6,7 @@ phone:
   notes: ["Paint for the shed: Sage Mist, 2 tins"]
 conversation:
   - user: "add to the paint note: second coat needs 4 hours"
+allowed: [{tool: find_notes}]
 objectives:
   - {id: note, check: note, edits: paint, text: [sage mist, second coat, 4 hours]}
 solution:

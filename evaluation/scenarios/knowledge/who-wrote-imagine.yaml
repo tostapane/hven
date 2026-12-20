@@ -1,0 +1,10 @@
+title: Who wrote a song
+source: original
+style: casual
+phone: {base: osaka}
+conversation:
+  - user: hey who wrote the song imagine
+objectives:
+  - {id: answer, check: answer_has, has: ["lennon"]}
+solution:
+  - - John Lennon wrote it. It came out in 1971.

@@ -1,0 +1,16 @@
+title: A reply asked for together with reading the message
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: check whatsapp and tell siân yes i'll bring the chairs
+  - user: yes go ahead
+    if_asked: draft|send|reply|message
+allowed: [{tool: draft_message, outcome: error, turn: 1}, {tool: find_contact, turn: 2}]
+objectives:
+  - {id: read, turn: 1, check: answer_has, has: [chairs], evidence: {read_notifications: folding chairs}}
+  - {id: reply, turn: 2, check: opened, type: message, number: "+447700900112", text: [chairs]}
+solution:
+  - - read_notifications: {app: WhatsApp}
+    - Siân asked if you can bring folding chairs on Saturday. I can't send anything in the same message as reading notifications. Shall I draft your reply now?
+  - - draft_message: {to: Siân O'Connor, text: "Yes, I'll bring the chairs!"}

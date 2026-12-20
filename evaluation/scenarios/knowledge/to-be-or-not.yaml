@@ -1,0 +1,10 @@
+title: Which play a famous line comes from
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: which shakespeare play has the to be or not to be speech
+objectives:
+  - {id: answer, check: answer_has, has: ["hamlet"]}
+solution:
+  - - Hamlet, in Act 3, Scene 1.

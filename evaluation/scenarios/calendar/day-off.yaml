@@ -1,0 +1,11 @@
+title: An all-day event next week
+source: original
+style: terse
+phone: {base: rome}
+conversation:
+  - user: day off next friday, all day, put it in
+objectives:
+  - {id: off, check: event, title: day off, date: "2026-12-11", start: all day}
+solution:
+  - - add_event: {title: Day off, when: next friday all day}
+    - Your day off is in the calendar for Friday 11 December.

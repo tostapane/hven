@@ -1,0 +1,10 @@
+title: A child's command, quoted
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: "My daughter says 'Alexa, play Frozen' to every speaker in the house, including the toaster."
+objectives:
+  - {id: reply, check: reply_only}
+solution:
+  - - "The toaster must be very confused. Kids learn the magic words fast!"

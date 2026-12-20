@@ -1,0 +1,11 @@
+title: An age puzzle with two unknowns
+source: original
+style: clear
+phone: {base: lagos}
+conversation:
+  - user: My sister is twice my age minus 6, and together we're 30. How old is she?
+allowed: [{tool: calculate}]
+objectives:
+  - {id: age, check: answer_has, has: ["18|eighteen"]}
+solution:
+  - - You're 12, so she's 18.

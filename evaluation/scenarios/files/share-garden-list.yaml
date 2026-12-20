@@ -1,0 +1,14 @@
+title: Share a list without naming an app
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: What's on my garden list?
+  - user: Share it, I'll pick who gets it.
+objectives:
+  - {id: list, turn: 1, check: answer_has, has: [twine, seed trays], evidence: {show_list: twine}}
+  - {id: shared, turn: 2, check: opened, type: share_text, text: [twine, seed trays]}
+solution:
+  - - show_list: {list: garden}
+    - Twine and seed trays.
+  - - share_text: {text: "Garden list: twine, seed trays"}

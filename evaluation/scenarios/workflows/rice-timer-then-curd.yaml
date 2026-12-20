@@ -1,0 +1,14 @@
+title: A list item and a timer, timer first
+source: original
+family: curd-and-rice
+style: terse
+phone: {base: bengaluru}
+conversation:
+  - user: 15 min rice timer, and curd on the shopping list
+objectives:
+  - {id: timer, check: opened, type: timer, seconds: "900", label: rice}
+  - {id: curd, check: list, list: shopping, items: [curd]}
+solution:
+  - - set_timer: {duration: 15m, label: rice}
+    - add_to_list: {list: shopping, items: [curd]}
+    - The rice timer is running, 15 minutes, and curd is on the list.

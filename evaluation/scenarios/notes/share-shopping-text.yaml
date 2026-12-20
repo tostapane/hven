@@ -1,0 +1,11 @@
+title: Share a list as text
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Share my shopping list as a message."
+objectives:
+  - {id: m1, check: opened, type: share_text, text: [ragi, curry leaves, filter coffee], evidence: {show_list: curry leaves}}
+solution:
+  - - show_list: {list: shopping}
+    - share_text: {text: "Shopping: ragi flour, curry leaves, filter coffee"}

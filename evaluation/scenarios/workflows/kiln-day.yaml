@@ -1,0 +1,22 @@
+title: Getting ready for a kiln opening
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: What time is the kiln opening?
+  - user: Remind me at 11 that morning to load the car.
+  - user: When's my reminder to empty the kiln?
+  - user: Get me directions to Shigaraki.
+objectives:
+  - {id: when, turn: 1, check: answer_has, has: ["13:00|1pm|1 pm"], evidence: {find_events: Kiln opening}}
+  - {id: car, turn: 2, check: reminder, text: car, at: "2027-01-04T11:00", days: none}
+  - {id: empty, turn: 3, check: answer_has, has: ["12:30"], evidence: {find_reminders: "12:30"}}
+  - {id: maps, turn: 4, check: opened, type: maps, destination: shigaraki}
+solution:
+  - - find_events: {date: today, until: +1w, query: kiln}
+    - Monday 4 January at 13:00, in Shigaraki.
+  - - add_reminder: {text: Load the car, when: 01-04 11am}
+    - I'll remind you on Monday at 11:00.
+  - - find_reminders: {query: kiln}
+    - Monday at 12:30, half an hour before the opening.
+  - - navigate: {destination: Shigaraki}

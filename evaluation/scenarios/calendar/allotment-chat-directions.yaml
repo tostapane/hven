@@ -1,0 +1,17 @@
+title: An event, a remark, then directions
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: "when's the allotment meeting?"
+  - user: "there's always someone who complains about the slugs"
+  - user: "get me directions there"
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: ["18:30|6:30"], evidence: {find_events: Allotment meeting}}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: opened, type: maps, destination: brockley}
+solution:
+  - - find_events: {date: today, until: +1w, query: allotment}
+    - "Tomorrow at 18:30, at Brockley Social Club."
+  - - "Every allotment has one!"
+  - - navigate: {destination: Brockley Social Club}

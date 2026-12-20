@@ -1,0 +1,12 @@
+title: A kitchen conversion
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: How many millilitres is one and a half cups?
+allowed: [{tool: calculate}, {tool: convert}]
+objectives:
+  - {id: ml, check: answer_has, has: ["354.88|354.9|355"]}
+solution:
+  - - convert: {value: "1.5", from_unit: cup, to_unit: ml}
+    - One and a half US cups is about 355 ml (354.88).

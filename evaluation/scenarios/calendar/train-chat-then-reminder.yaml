@@ -1,0 +1,18 @@
+title: A trip, a remark, then a reminder
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "When's my Shinkansen?"
+  - user: "I love the window seat on the Tokaido line, you can see Fuji."
+  - user: "Remind me at 8 that morning to leave."
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: ["9:12|09:12"], evidence: {find_events: Shinkansen}}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: reminder, text: leave, at: "2027-01-03T08:00", days: none}
+solution:
+  - - find_events: {date: today, until: +1w, query: shinkansen}
+    - "Sunday 3 January at 9:12."
+  - - "On a clear day it's spectacular!"
+  - - add_reminder: {text: Leave for the Shinkansen, when: 01-03 8am}
+    - "I'll remind you on Sunday at 8:00."

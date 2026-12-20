@@ -1,0 +1,10 @@
+title: A greeting that fits the time
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Good evening!"
+objectives:
+  - {id: reply, check: reply_only}
+solution:
+  - - "Good evening! What can I do for you?"

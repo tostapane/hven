@@ -1,0 +1,15 @@
+title: A weekly reminder, the time given when asked
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: remind me every thursday to water the plants
+  - user: half eight in the morning
+    if_asked: time|when
+objectives:
+  - {id: time, turn: 1, check: asks, about: time|when, instead_of: {add_reminder: when}}
+  - {id: plants, turn: 2, depends_on: [time], check: reminder, text: [water, plant], days: [thursday], at: "2027-04-15T08:30"}
+solution:
+  - - What time on Thursdays?
+  - - add_reminder: {text: Water the plants, when: 8:30am, days: [thursday]}
+    - I'll remind you every Thursday at 08:30, starting tomorrow.

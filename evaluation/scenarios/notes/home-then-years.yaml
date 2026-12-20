@@ -1,0 +1,14 @@
+title: A memory, then a remark
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "What home address do you have for me?"
+  - user: "I've lived there six years now."
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: [malleswaram], evidence: {recall: Malleswaram}}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - recall: {query: home}
+    - "14, 3rd Cross, Malleswaram, Bengaluru."
+  - - "Six years, you must know every shop in the area."

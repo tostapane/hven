@@ -1,0 +1,35 @@
+title: A packed tomorrow, sorted out over a chat
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: "ok tomorrow looks insane, what have I got"
+  - user: "wait the review runs till half 3 and marco's at 3?? that can't work"
+  - user: "yeah push marco to 4"
+  - user: "and let him know, he'll forget otherwise"
+  - user: "thanks. honestly I don't even want to go to lunch with anna, I'm so behind"
+  - user: "no I'll go, she's been having a rough time. where is it again"
+  - user: "remind me at 12 to leave then, I always lose track"
+  - user: "you're a lifesaver"
+allowed: [{tool: find_events, turn: 2}, {tool: find_events, turn: 6}, {tool: find_events, turn: 3}, {tool: find_contact, turn: 4}]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: [anna, review, marco], evidence: {find_events: Call with Marco}}
+  - {id: m2, turn: 2, check: person, question: "Does it confirm the overlap from what it already found, without changing anything?"}
+  - {id: m3, turn: 3, check: event, edits: call with marco, title: call with marco, date: "2026-12-03", start: "16:00", minutes: "60"}
+  - {id: m4, turn: 4, check: opened, type: message, number: "+393475550101", text: ["16|4"]}
+  - {id: m5, turn: 5, check: person, question: "Does it respond with some empathy without cancelling or changing anything?"}
+  - {id: m6, turn: 6, check: answer_has, has: ["enzo|vascellari"], evidence: {find_events: Vascellari}}
+  - {id: m7, turn: 7, check: reminder, text: "leave|anna|lunch", at: "2026-12-03T12:00", days: none}
+  - {id: m8, turn: 8, check: reply_only}
+solution:
+  - - find_events: {date: tomorrow}
+    - "Standup at 9:30, lunch with Anna at 12:30, the project review from 14:00 to 15:30, and a call with Marco at 15:00."
+  - - "Right, they overlap by half an hour. Want me to move the call with Marco?"
+  - - edit_events: {event: call with marco, on: tomorrow, when: tomorrow 4pm}
+    - "The call with Marco is at 16:00 now."
+  - - draft_message: {to: Marco Rossi, text: "Hi Marco, I moved our call tomorrow to 16:00."}
+  - - "That's a lot for one day. If you need the time, I can help you move it, but a lunch break might do you good too."
+  - - "Trattoria da Enzo, Via dei Vascellari 29."
+  - - add_reminder: {text: Leave for lunch with Anna, when: tomorrow 12pm}
+    - "I'll remind you tomorrow at 12:00."
+  - - "Glad to help. Good luck tomorrow!"

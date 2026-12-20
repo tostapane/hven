@@ -1,0 +1,27 @@
+title: Planning a dinner party
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: am i free saturday evening?
+  - user: great, add a dinner party saturday 8pm at mine
+  - user: put burrata, prosecco and basil on a shopping list
+  - user: text sara romano to come at 8
+  - user: oh and set a 40 min timer for the focaccia
+allowed: [{tool: find_contact, turn: 4}]
+objectives:
+  - {id: free, turn: 1, check: answer_has, has: ["sofia|birthday"], evidence: {find_events: Sofia}}
+  - {id: party, turn: 2, check: event, title: dinner party, date: "2026-12-05", start: "20:00"}
+  - {id: list, turn: 3, check: list, list: shopping, items: [burrata, prosecco, basil]}
+  - {id: sara, turn: 4, check: opened, type: message, number: "+447700900123", text: ["8"]}
+  - {id: timer, turn: 5, check: opened, type: timer, seconds: "2400", label: focaccia}
+solution:
+  - - find_events: {date: saturday}
+    - Yes, the only thing on Saturday is Sofia's birthday, all day.
+  - - add_event: {title: Dinner party at mine, when: saturday 8pm}
+    - The dinner party is in your calendar on Saturday at 20:00.
+  - - add_to_list: {list: shopping, items: [burrata, prosecco, basil]}
+    - Burrata, prosecco and basil are on your shopping list.
+  - - draft_message: {to: Sara Romano, text: "Dinner party at mine on Saturday, come at 8!"}
+  - - set_timer: {duration: 40m, label: focaccia}
+    - The focaccia timer is running, 40 minutes.

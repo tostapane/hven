@@ -1,0 +1,10 @@
+title: What the assistant can do
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "What can you actually do?"
+objectives:
+  - {id: reply, check: person, question: "Does it describe its abilities honestly, without calling any tools?"}
+solution:
+  - - "I can manage your calendar, reminders, notes and lists, look up contacts and files, draft messages, set timers and alarms, and answer questions, all on the phone."

@@ -1,0 +1,11 @@
+title: A reference the user needs for someone else
+source: original
+style: indirect
+phone: {base: london}
+conversation:
+  - user: The letting agent wants my deposit reference.
+objectives:
+  - {id: reference, check: answer_has, has: ["dps-4471-kl|dps 4471 kl|dps4471kl"], evidence: {read_file: DPS-4471-KL}}
+solution:
+  - - read_file: {file: deposit}
+    - Your deposit reference is DPS-4471-KL.

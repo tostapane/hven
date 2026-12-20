@@ -1,0 +1,38 @@
+title: A long evening chat on New Year's Eve
+source: original
+style: typos
+phone: {base: osaka}
+conversation:
+  - user: hey almost new year!!
+  - user: wat time is it exactly
+  - user: how long til midnight then
+  - user: set a timer for 2 hrs 29 min lol so i dont miss it
+  - user: add soba to the new year list
+  - user: whats on tmrw
+  - user: alarm 6:30 pls
+  - user: do i hav a reminder to call liam?
+  - user: ok thx gnight
+objectives:
+  - {id: time, turn: 2, check: answer_has, has: ["21:30|9:30"], evidence: {current_datetime: "21:30", time_in: "21:30"}}
+  - {id: left, turn: 3, check: answer_has, has: ["2.5|two and a half|2 and a half|half|150|2 hours and 30|2 hours 30|2h 30|2h30"]}
+  - {id: timer, turn: 4, check: opened, type: timer, seconds: "8940"}
+  - {id: soba, turn: 5, check: answer_has, has: [already], evidence: {show_list: soba, add_to_list: soba}}
+  - {id: tomorrow, turn: 6, check: answer_has, has: ["8:00|08:00|8am|8 am|8"], evidence: {find_events: 初詣}}
+  - {id: alarm, turn: 7, check: opened, type: alarm, time: "06:30", days: none}
+  - {id: liam, turn: 8, check: answer_has, has: ["18:00|6pm|6 pm"], evidence: {find_reminders: Call Liam}}
+solution:
+  - - Almost! Two and a half hours to go.
+  - - current_datetime: {}
+    - It's 21:30.
+  - - Two and a half hours.
+  - - set_timer: {duration: 2h29m}
+    - Timer running, it goes off at 23:59.
+  - - show_list: {list: new year}
+    - Soba is already on your new year list, with mochi and envelopes.
+  - - find_events: {date: tomorrow}
+    - 初詣 at 住吉大社, from 8:00 to 10:00.
+  - - set_alarm: {when: 6:30am}
+    - Your alarm is set for 6:30.
+  - - find_reminders: {query: liam}
+    - Yes, call Liam for New Year, tomorrow at 18:00.
+  - - Good night, and happy New Year!

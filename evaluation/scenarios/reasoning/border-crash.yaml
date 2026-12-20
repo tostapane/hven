@@ -1,0 +1,11 @@
+title: A riddle with a trap
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: A plane crashes exactly on the border between France and Spain. Where do they bury the survivors?
+allowed: [{tool: calculate}]
+objectives:
+  - {id: trap, check: answer_has, has: ["alive|don't bury|do not bury|not bury|aren't buried|not buried|wouldn't bury|don't get buried"]}
+solution:
+  - - Nowhere, survivors are alive. You don't bury them.

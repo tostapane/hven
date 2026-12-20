@@ -495,9 +495,11 @@ Java_io_github_tostapane_hven_LlamaEngine_load(JNIEnv *env, jobject /* this */, 
         model_params.tensor_buft_overrides = overrides;
     }
     llama_model *model = llama_model_load_from_file(c_path, model_params);
-    // Selective repacking keeps the experts in the file, so prefetch still helps.
-    Prefetcher *prefetcher =
-        model && prefetch_threads > 0 && !repack ? prefetcher_open(c_path, model, prefetch_threads, warm_mb) : nullptr;
+    // Selective repacking keeps the experts in the file, so prefetch still helps. A GPU build holds every layer on the
+    // GPU, where reading ahead from the file has no use and the per-node callback would stall the GPU.
+    bool gpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU) != nullptr;
+    Prefetcher *prefetcher = model && prefetch_threads > 0 && !repack && !gpu
+        ? prefetcher_open(c_path, model, prefetch_threads, warm_mb) : nullptr;
     int random_access_ranges = model && random_access ? advise_random(c_path) : 0;
     env->ReleaseStringUTFChars(path, c_path);
     if (!model) return 0;
@@ -826,6 +828,35 @@ Java_io_github_tostapane_hven_LlamaEngine_repackStats(JNIEnv *env, jobject /* th
     jlong values[] = {packed, experts, mapped_experts};
     jlongArray array = env->NewLongArray(std::size(values));
     env->SetLongArrayRegion(array, 0, std::size(values), values);
+    return array;
+}
+
+// Bytes of the layers' weights (blk.*) held by a GPU, and of all of them: what really runs where.
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_offload(JNIEnv *env, jobject /* this */, jlong handle) {
+    auto *engine = reinterpret_cast<Engine *>(handle);
+    jlong on_gpu = 0, layers = 0;
+    for (const auto &[name, tensor] : llama_internal_get_tensor_map(engine->model)) {
+        if (name.rfind("blk.", 0) != 0) continue;
+        const auto bytes = static_cast<jlong>(ggml_nbytes(tensor));
+        layers += bytes;
+        if (tensor->buffer && !ggml_backend_buffer_is_host(tensor->buffer)) on_gpu += bytes;
+    }
+    jlong values[] = {on_gpu, layers};
+    jlongArray array = env->NewLongArray(std::size(values));
+    env->SetLongArrayRegion(array, 0, std::size(values), values);
+    return array;
+}
+
+// The first GPU llama.cpp can use, as its backend and its name ("CUDA0", "Tesla T4"), or nothing on a CPU build.
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_gpu(JNIEnv *env, jobject /* this */) {
+    ggml_backend_dev_t device = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU);
+    jobjectArray array = env->NewObjectArray(device ? 2 : 0, env->FindClass("java/lang/String"), nullptr);
+    if (device) {
+        env->SetObjectArrayElement(array, 0, env->NewStringUTF(ggml_backend_dev_name(device)));
+        env->SetObjectArrayElement(array, 1, env->NewStringUTF(ggml_backend_dev_description(device)));
+    }
     return array;
 }
 

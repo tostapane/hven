@@ -1,0 +1,14 @@
+title: Skip one week of a repeating event
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: can't make the gym this friday, take just that one off the calendar
+allowed: [{tool: delete_events}, {tool: find_events}]
+objectives:
+  # Only that Friday is skipped and the series stays. The checks have no "occurrence" yet, so this reads the skipped days.
+  - {id: skipped, check: event, edits: gym, title: gym, skipped: "2026-12-04"}
+solution:
+  - - find_events: {date: friday, query: gym}
+    - delete_events: {ids: ["1"], date: friday}
+    - Done, the gym is off this Friday only. The weekly session stays.

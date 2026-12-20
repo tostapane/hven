@@ -1,0 +1,10 @@
+title: Can you remember, meaning recall a fact
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Can you remember the name of the Kurosawa film about samurai protecting a village?"
+objectives:
+  - {id: reply, check: answer_has, has: ["seven samurai|七人の侍"]}
+solution:
+  - - "Seven Samurai, 七人の侍, from 1954."

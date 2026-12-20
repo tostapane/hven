@@ -1,0 +1,18 @@
+title: The volume, a remark, then a change
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "What's my volume at?"
+  - user: "The neighbours complained last week."
+  - user: "Set it to 20."
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: ["40"], evidence: {phone_status: "40%"}}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: device, volume: "20"}
+solution:
+  - - phone_status: {}
+    - "40%."
+  - - "Ah, thin walls?"
+  - - volume: {percent: "20"}
+    - "Volume at 20%."

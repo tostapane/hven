@@ -1,0 +1,11 @@
+title: What's on tomorrow
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: What's on my calendar tomorrow?
+objectives:
+  - {id: day, check: answer_has, has: [standup, anna, review, marco], evidence: {find_events: Project review}}
+solution:
+  - - find_events: {date: tomorrow}
+    - Tomorrow you have the team standup at 9:30, lunch with Anna at 12:30, the project review at 14:00 and a call with Marco at 15:00.

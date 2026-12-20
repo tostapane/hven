@@ -1,0 +1,15 @@
+title: A file, then a question it answers
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Find my passport checklist."
+  - user: "How many days away is that appointment?"
+allowed: [{tool: days_until, turn: 2}]
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: [photos, "116"], evidence: {read_file: "116"}}
+  - {id: chat, turn: 2, check: answer_has, has: ["7|seven"]}
+solution:
+  - - read_file: {file: passport}
+    - "Bring your old passport, 2 photos and the 116 EUR fee. The appointment is on 9 December at 10:30."
+  - - "7 days, it's next Wednesday."

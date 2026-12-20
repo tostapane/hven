@@ -1,0 +1,11 @@
+title: Call a number the user gives
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: Call 06-6123-4006.
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: call, check: opened, type: call, number: "0661234006"}
+solution:
+  - - call: {to: 06-6123-4006}

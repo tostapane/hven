@@ -1,0 +1,18 @@
+title: A balance, a remark, then a message
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "What's the balance on my hall receipt?"
+  - user: "The hall manager is very strict about payments."
+  - user: "Message Lakshmi Hegde that I'll pay the balance on the day."
+allowed: [{tool: find_contact, turn: 3}]
+objectives:
+  - {id: m1, turn: 1, check: answer_amount, expected: "7500", evidence: {read_file: "7,500"}}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: opened, type: message, number: "09845012301", text: [balance]}
+solution:
+  - - read_file: {file: hall receipt}
+    - "₹7,500. You paid ₹5,000 in advance."
+  - - "Then it's good you know the exact amount."
+  - - draft_message: {to: Lakshmi Hegde, text: "I'll pay the hall balance on the day."}

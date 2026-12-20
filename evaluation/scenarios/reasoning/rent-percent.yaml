@@ -1,0 +1,12 @@
+title: A percentage rise in shorthand
+source: original
+style: typos
+phone: {base: osaka}
+conversation:
+  - user: my rent went from 64500 to 68000 yen, how many % is that
+allowed: [{tool: calculate}]
+objectives:
+  - {id: percent, check: answer_has, has: ["5.43|5.4"]}
+solution:
+  - - calculate: {expression: (68000 - 64500) / 64500 * 100}
+    - About 5.43%.

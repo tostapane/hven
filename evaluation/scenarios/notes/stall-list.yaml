@@ -1,0 +1,28 @@
+title: Read, change and read again a list
+source: original
+style: terse
+phone: {base: lagos}
+conversation:
+  - user: what lists do i have
+  - user: whats on stall
+  - user: add receipt book
+  - user: remove carrier bags, got them
+  - user: read it again
+allowed: [{tool: show_list, turn: 4}]
+objectives:
+  - {id: lists, turn: 1, check: answer_has, has: [market, stall], evidence: {show_list: stall}}
+  - {id: stall, turn: 2, check: answer_has, has: [price tags, carrier bags], evidence: {show_list: carrier bags}}
+  - {id: book, turn: 3, check: list, list: stall, items: [receipt book]}
+  - {id: bags, turn: 4, check: list, list: stall, items: [carrier bags], gone: "true"}
+  - {id: again, turn: 5, depends_on: [book, bags], check: answer_has, has: [price tags, receipt book], lacks: [carrier], evidence: {show_list: receipt book, add_to_list: receipt book, remove_from_list: receipt book}}
+solution:
+  - - show_list: {}
+    - Two, market and stall.
+  - - show_list: {list: stall}
+    - Price tags and carrier bags.
+  - - add_to_list: {list: stall, items: [receipt book]}
+    - Added.
+  - - remove_from_list: {list: stall, items: [carrier bags]}
+    - Carrier bags are off.
+  - - show_list: {list: stall}
+    - Price tags and receipt book.

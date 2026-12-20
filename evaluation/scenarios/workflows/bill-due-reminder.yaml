@@ -1,0 +1,14 @@
+title: A reminder counted back from a date in a file
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: Remind me three days before my March electricity bill is due, at 9am.
+allowed: [{tool: find_files}]
+objectives:
+  - {id: reminder, check: reminder, text: "electricity|bill", at: "2027-04-29T09:00", days: none, evidence: {read_file: [electricity, Due 2 May 2027]}}
+solution:
+  - - find_files: {query: electricity march}
+    - read_file: {file: "#1"}
+    - add_reminder: {text: "Pay the March electricity bill, £84.60", when: 04-29 9am}
+    - The bill is due on 2 May, so I'll remind you on Thursday 29 April at 9:00.

@@ -1,0 +1,16 @@
+title: A move by days, a reminder and an email
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Move the glaze supplier call two days later, same time, remind me the day before at 6pm, and email Mitsuki the new date."
+allowed: [{tool: find_events}, {tool: find_contact}]
+objectives:
+  - {id: m1a, check: event, edits: glaze supplier, title: glaze supplier call, date: "2027-01-07", start: "10:00"}
+  - {id: m1b, check: reminder, text: "glaze", at: "2027-01-06T18:00", days: none}
+  - {id: m1c, check: opened, type: email, to: m.arai@example.com, text: ["7|thursday"]}
+solution:
+  - - find_events: {date: next week, query: glaze}
+    - edit_events: {ids: ["1"], shift: +2d}
+    - add_reminder: {text: Glaze supplier call tomorrow at 10:00, when: 01-06 6pm}
+    - draft_email: {to: Mitsuki Arai, subject: Glaze call, body: "The glaze supplier call is now on Thursday 7 January at 10:00."}

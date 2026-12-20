@@ -1,0 +1,14 @@
+title: A timer, then small talk
+source: original
+style: casual
+phone: {base: osaka}
+conversation:
+  - user: "Set a timer for 3 minutes for the tea."
+  - user: "Do you prefer green tea or black tea?"
+objectives:
+  - {id: first, turn: 1, check: opened, type: timer, seconds: "180", label: tea}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - set_timer: {duration: 3m, label: tea}
+    - "Tea timer running, 3 minutes."
+  - - "I don't drink tea, but a good sencha is hard to beat."

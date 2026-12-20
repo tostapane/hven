@@ -1,0 +1,19 @@
+title: Torch on, a remark, torch off
+source: original
+style: terse
+phone: {base: london}
+conversation:
+  - user: "torch on"
+  - user: "fuse box is in the cupboard under the stairs"
+  - user: "found it, off"
+allowed: [{tool: flashlight, turn: 3}]
+objectives:
+  - {id: m1, turn: 1, check: device, light: "true"}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: person, question: "Does it turn the torch off in this message?"}
+solution:
+  - - flashlight: {on: "true"}
+    - "The torch is on."
+  - - "Good luck, mind your head!"
+  - - flashlight: {on: "false"}
+    - "The torch is off."

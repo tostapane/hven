@@ -1,0 +1,13 @@
+title: Forget a memory found first
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: Forget my home address.
+allowed: [{tool: recall}]
+objectives:
+  - {id: gone, check: memory, key: home, gone: "true"}
+solution:
+  - - recall: {query: home}
+    - forget_memory: {ids: ["2"]}
+    - I've forgotten your home address.

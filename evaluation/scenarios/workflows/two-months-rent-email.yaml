@@ -1,0 +1,15 @@
+title: Rent from a file, doubled, saved and sent
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Read my lease, work out two months' rent, save it in a note and email it to Lakshmi Hegde."
+allowed: [{tool: calculate}, {tool: find_contact}]
+objectives:
+  - {id: m1a, check: note, text: [rent], amount: "64000", evidence: {read_file: "32,000"}}
+  - {id: m1b, check: opened, type: email, to: lakshmi.hegde@example.com, text: ["64,000|64000"]}
+solution:
+  - - read_file: {file: lease 2027}
+    - calculate: {expression: 2 * 32000}
+    - add_note: {text: "Two months' rent: ₹64,000"}
+    - draft_email: {to: Lakshmi Hegde, subject: Rent, body: "Hi Lakshmi, two months' rent comes to ₹64,000."}

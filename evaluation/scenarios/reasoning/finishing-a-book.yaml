@@ -1,0 +1,14 @@
+title: Days to finish a book, then at a faster pace
+source: original
+style: clear
+phone: {base: lagos}
+conversation:
+  - user: I'm on page 120 of a 400-page book and I read 35 pages a day. How many more days until I finish?
+  - user: And at 40 pages a day?
+allowed: [{tool: calculate, turn: 1}, {tool: calculate, turn: 2}]
+objectives:
+  - {id: slow, turn: 1, check: answer_has, has: ["8|eight"]}
+  - {id: fast, turn: 2, check: answer_has, has: ["7|seven"]}
+solution:
+  - - 280 pages left, so 8 days.
+  - - 7 days.

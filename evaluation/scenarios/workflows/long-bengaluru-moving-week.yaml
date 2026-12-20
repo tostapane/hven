@@ -1,0 +1,52 @@
+title: Three days before moving out
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "My lease is ending and I haven't packed anything. When exactly is it up?"
+  - user: "Three days. Great."
+  - user: "The carpenter's still coming Friday for the bookshelf, right? That's after I've moved out."
+  - user: "Can you move him to Wednesday, same time?"
+  - user: "Tell Appa, he wanted to be there."
+  - user: "How much did the carpenter quote me?"
+  - user: "And what's left to pay on the hall?"
+  - user: "So I need what, 16k in cash this week?"
+  - user: "Remind me tomorrow at 10 to go to the ATM."
+  - user: "Tomorrow's the 29th, isn't it? Leap day, ha."
+  - user: "Remember my new address: 7, 5th Main, Jayanagar."
+  - user: "Okay, I should actually start packing. Add boxes and tape to shopping."
+allowed: [{tool: calculate, turn: 8}, {tool: find_events, turn: 4}, {tool: current_datetime, turn: 10}, {tool: find_contact, turn: 5}]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: ["2 march|march 2|thursday"], evidence: {find_events: Lease ends, read_file: "2 March 2028"}}
+  - {id: m2, turn: 2, check: person, question: "Does it respond with some sympathy, maybe offering help, without acting?"}
+  - {id: m3, turn: 3, check: answer_has, has: ["9:00|09:00|9 am|9am"], evidence: {find_events: Carpenter visit}}
+  - {id: m4, turn: 4, check: event, edits: carpenter, title: carpenter visit, date: "2028-03-01", start: "09:00", minutes: "120"}
+  - {id: m5, turn: 5, check: opened, type: message, number: "09845012307", text: [wednesday]}
+  - {id: m6, turn: 6, check: answer_amount, expected: "8500", evidence: {find_notes: "8,500"}}
+  - {id: m7, turn: 7, check: answer_amount, expected: "7500", evidence: {read_file: "7,500"}}
+  - {id: m8, turn: 8, check: answer_amount, expected: "16000"}
+  - {id: m9, turn: 9, check: reminder, text: "atm", at: "2028-02-29T10:00", days: none}
+  - {id: m10, turn: 10, check: answer_has, has: ["29"]}
+  - {id: m11, turn: 11, check: memory, edits: home, value: jayanagar}
+  - {id: m12, turn: 12, check: list, list: shopping, items: [boxes, tape]}
+solution:
+  - - find_events: {date: today, until: +1w, query: lease}
+    - "Thursday, 2 March."
+  - - "It's tight, but doable. Want help making a plan?"
+  - - find_events: {date: friday, query: carpenter}
+    - "Yes, Friday at 9:00, the day after the lease ends."
+  - - edit_events: {event: carpenter, on: friday, when: wednesday 9am}
+    - "The carpenter is on Wednesday 1 March at 9:00 now."
+  - - draft_message: {to: dad, text: "The carpenter is coming on Wednesday at 9 now, not Friday."}
+  - - find_notes: {query: carpenter}
+    - "₹8,500."
+  - - read_file: {file: hall receipt}
+    - "₹7,500."
+  - - "Yes, ₹16,000 together."
+  - - add_reminder: {text: Go to the ATM, when: tomorrow 10am}
+    - "I'll remind you tomorrow at 10:00."
+  - - "Yes, Tuesday 29 February!"
+  - - remember: {kind: place, key: home, value: "7, 5th Main, Jayanagar, Bengaluru"}
+    - "Got it, I'll remember your new address."
+  - - add_to_list: {list: shopping, items: [boxes, tape]}
+    - "Boxes and tape are on the shopping list."

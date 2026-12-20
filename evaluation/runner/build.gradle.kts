@@ -26,8 +26,12 @@ dependencies {
 }
 
 // The native library for this computer. CMake itself skips what hasn't changed. Ordinary builds and tests don't need it.
+// -Pcuda=75 builds it for NVIDIA GPUs of that architecture (75: T4), with generic CPU code so every rebuild is the same.
+val cuda = providers.gradleProperty("cuda").orNull
 val configureNative = tasks.register<Exec>("configureNative") {
-    commandLine("cmake", "-S", file("../../inference"), "-B", file("build/native"), "-DCMAKE_BUILD_TYPE=Release")
+    val backend = if (cuda == null) listOf("-DGGML_CUDA=OFF", "-DGGML_NATIVE=ON")
+        else listOf("-DGGML_CUDA=ON", "-DGGML_NATIVE=OFF", "-DCMAKE_CUDA_ARCHITECTURES=$cuda")
+    commandLine(listOf("cmake", "-S", file("../../inference").path, "-B", file("build/native").path, "-DCMAKE_BUILD_TYPE=Release") + backend)
 }
 val buildNative = tasks.register<Exec>("buildNative") {
     dependsOn(configureNative)

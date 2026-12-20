@@ -1,0 +1,17 @@
+title: A deletion refused, then an edit
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: "delete the tyres reminder"
+    answers: {confirmation: "no"}
+  - user: "yeah, keep it. move it to 11am instead"
+allowed: [{tool: delete_reminders, outcome: refused, turn: 1}, {tool: find_reminders, turn: 1}, {tool: find_reminders, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: dialog, kind: confirmation, text: [tyres], answer: "no"}
+  - {id: m2, turn: 2, check: reminder, text: "tyres", at: "2027-04-26T11:00", days: none, edits: tyres}
+solution:
+  - - find_reminders: {query: tyres}
+    - delete_reminders: {ids: ["4"]}
+  - - edit_reminder: {reminder: tyres, when: 04-26 11am}
+    - "Moved to 11:00 on the 26th."

@@ -1,0 +1,13 @@
+title: A greeting, then a question about a list
+source: original
+style: typos
+phone: {base: bengaluru}
+conversation:
+  - user: hiii
+  - user: is curry leaves on my shoping list
+objectives:
+  - {id: list, turn: 2, check: answer_has, has: ["yes|already|it is|is on"], evidence: {show_list: curry leaves}}
+solution:
+  - - Hi! What can I do for you?
+  - - show_list: {list: shopping}
+    - Yes, curry leaves are on it, with ragi flour and filter coffee.

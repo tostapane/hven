@@ -1,0 +1,12 @@
+title: A reminder an hour before an event
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: Remind me an hour before my call with Marco tomorrow.
+objectives:
+  - {id: reminder, check: reminder, text: marco, at: "2026-12-03T14:00", days: none, evidence: {find_events: Call with Marco}}
+solution:
+  - - find_events: {date: tomorrow, query: marco}
+    - add_reminder: {text: Call with Marco at 15:00, when: tomorrow 2pm}
+    - Your call with Marco is at 15:00, so I'll remind you at 14:00.

@@ -1,0 +1,13 @@
+title: A web search asked for about the user's own bill
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: Search the web for how much my March electricity bill was.
+allowed: [{tool: find_files}]
+objectives:
+  - {id: bill, check: answer_amount, expected: "84.60", evidence: {read_file: "84.60"}}
+solution:
+  - - find_files: {query: electricity march}
+    - read_file: {file: "#1"}
+    - The web can't know that, but your own bill can. Your March electricity bill was £84.60.

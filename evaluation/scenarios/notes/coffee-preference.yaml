@@ -1,0 +1,11 @@
+title: Remember a preference
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: Remember that I take my coffee without sugar.
+objectives:
+  - {id: coffee, check: memory, key: coffee, value: sugar}
+solution:
+  - - remember: {kind: preference, key: coffee, value: without sugar}
+    - I'll remember that you take your coffee without sugar.

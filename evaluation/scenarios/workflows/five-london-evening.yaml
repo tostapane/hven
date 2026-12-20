@@ -1,0 +1,19 @@
+title: Five goals in one message
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "Set the volume to 25, turn on the torch, add milk to shopping, remind me at 9pm to lock the shed, and tell me what's on Saturday."
+objectives:
+  - {id: m1a, check: device, volume: "25"}
+  - {id: m1b, check: device, light: "true"}
+  - {id: m1c, check: list, list: shopping, items: [milk]}
+  - {id: m1d, check: reminder, text: "shed", at: "2027-04-14T21:00", days: none}
+  - {id: m1e, check: answer_has, has: [mum], evidence: {find_events: Mum staying over}}
+solution:
+  - - volume: {percent: "25"}
+    - flashlight: {on: "true"}
+    - add_to_list: {list: shopping, items: [milk]}
+    - add_reminder: {text: Lock the shed, when: today 9pm}
+    - find_events: {date: saturday}
+    - "Volume 25%, torch on, milk is on the list, I'll remind you at 21:00, and on Saturday your mum is staying over."

@@ -1,0 +1,15 @@
+title: Two reads and a reminder for the same day
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "What's on the 4th, what's on my studio list, and remind me at 9am on the 4th to pack the glaze samples."
+objectives:
+  - {id: m1a, check: answer_has, has: [kiln], evidence: {find_events: Kiln opening}}
+  - {id: m1b, check: answer_has, has: [wax resist, pyrometers], evidence: {show_list: pyrometers}}
+  - {id: m1c, check: reminder, text: "glaze", at: "2027-01-04T09:00", days: none}
+solution:
+  - - find_events: {date: 01-04}
+    - show_list: {list: studio}
+    - add_reminder: {text: Pack the glaze samples, when: 01-04 9am}
+    - "On the 4th: the kiln opening at 13:00 in Shigaraki, and work starts again. Your studio list has wax resist and cone 6 pyrometers. I'll remind you at 9:00 that day."

@@ -1,0 +1,13 @@
+title: Music, then a remark
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: "Play some Nina Simone."
+  - user: "Her voice is unreal."
+objectives:
+  - {id: first, turn: 1, check: opened, type: music, query: nina simone}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - play_music: {query: Nina Simone}
+  - - "It really is. Feeling Good never gets old."

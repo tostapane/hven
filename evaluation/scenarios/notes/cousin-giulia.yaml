@@ -1,0 +1,11 @@
+title: Remember a relative and link the contact
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: Remember that Giulia Conti is my cousin.
+objectives:
+  - {id: cousin, check: memory, kind: person, key: cousin, value: giulia conti, contact: Giulia Conti}
+solution:
+  - - remember: {kind: person, key: cousin, value: Giulia Conti}
+    - I'll remember that Giulia Conti is your cousin.

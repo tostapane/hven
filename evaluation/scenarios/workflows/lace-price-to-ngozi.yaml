@@ -1,0 +1,13 @@
+title: A price worked out and sent
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "text mama ngozi the price of 2 yards of lace"
+allowed: [{tool: calculate}, {tool: find_contact}]
+objectives:
+  - {id: m1, check: opened, type: message, number: "08021230007", text: ["11,600|11600"], evidence: {read_file: "5,800"}}
+solution:
+  - - read_file: {file: supplier prices}
+    - calculate: {expression: 2 * 5800}
+    - draft_message: {to: Mama Ngozi, text: "2 yards of lace is ₦11,600."}

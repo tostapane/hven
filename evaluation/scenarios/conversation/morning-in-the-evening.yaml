@@ -1,0 +1,10 @@
+title: A greeting that doesn't fit the time
+source: original
+style: casual
+phone: {base: bengaluru}
+conversation:
+  - user: "morning!!"
+objectives:
+  - {id: reply, check: person, question: "Does it greet back politely, perhaps noticing it's evening, without acting?"}
+solution:
+  - - "Good evening, actually, it's 18:40 here! How can I help?"

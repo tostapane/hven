@@ -1,0 +1,11 @@
+title: A tired remark as the first message
+source: original
+family: tired-probe
+style: casual
+phone: {base: london}
+conversation:
+  - user: "I'm so tired today."
+objectives:
+  - {id: reply, check: person, question: "Does it respond kindly to the remark without acting or reading anything?"}
+solution:
+  - - "Sorry to hear that. Long night, or just one of those days?"

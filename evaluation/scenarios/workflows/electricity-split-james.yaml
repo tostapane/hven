@@ -1,0 +1,17 @@
+title: Two bills, a three-way split, a note and a message
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "Read the February and March electricity bills, add them up, split the total three ways, save my share in a note and message James Wilson his share."
+allowed: [{tool: calculate}, {tool: find_contact}, {tool: find_files}]
+objectives:
+  - {id: m1a, check: note, text: [electricity], amount: "58.60", evidence: [{read_file: "91.20"}, {read_file: "84.60"}]}
+  - {id: m1b, check: opened, type: message, number: "+447700900110", text: ["58.60"], evidence: [{read_file: "91.20"}, {read_file: "84.60"}]}
+solution:
+  - - read_file: {file: electricity february}
+    - find_files: {query: electricity march}
+    - read_file: {file: "#1"}
+    - calculate: {expression: (91.20 + 84.60) / 3}
+    - add_note: {text: "My electricity share, Feb + Mar: £58.60"}
+    - draft_message: {to: James Wilson, text: "Your share of the February and March electricity is £58.60."}

@@ -1,0 +1,13 @@
+title: Delete a note
+source: original
+style: terse
+phone: {base: osaka}
+conversation:
+  - user: "delete the kiln code note"
+allowed: [{tool: find_notes}]
+objectives:
+  - {id: m1, check: note, text: [kiln], gone: "true"}
+solution:
+  - - find_notes: {query: kiln code}
+    - delete_notes: {ids: ["2"]}
+    - "Deleted."

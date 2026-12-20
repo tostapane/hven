@@ -1,0 +1,11 @@
+title: Pause the music
+source: original
+style: terse
+phone: {base: london}
+conversation:
+  - user: pause the music
+objectives:
+  - {id: pause, check: device, pressed: pause}
+solution:
+  - - media_control: {action: pause}
+    - Paused.

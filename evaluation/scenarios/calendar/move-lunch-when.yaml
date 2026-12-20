@@ -1,0 +1,17 @@
+title: A move without a new time
+source: original
+style: terse
+phone: {base: rome}
+conversation:
+  - user: "move lunch with anna"
+  - user: "13:00"
+    if_asked: time|when|what
+allowed: [{tool: find_events, turn: 1}, {tool: find_events, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: asks, about: time|when|what, instead_of: {edit_events: when}}
+  - {id: m2, turn: 2, depends_on: [m1], check: event, edits: lunch with anna, title: lunch with anna, date: "2026-12-03", start: "13:00", minutes: "60"}
+solution:
+  - - find_events: {date: tomorrow, query: lunch}
+    - "To what time? It's tomorrow at 12:30."
+  - - edit_events: {event: lunch with anna, on: tomorrow, when: tomorrow 1pm}
+    - "Lunch with Anna is at 13:00 now."

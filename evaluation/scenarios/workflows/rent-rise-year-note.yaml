@@ -1,0 +1,14 @@
+title: A yearly difference from a file into a note
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "How much more will the studio rent cost me over a year? Note it down."
+allowed: [{tool: calculate}]
+objectives:
+  - {id: m1, check: note, text: [rent], amount: "42000", evidence: {read_file: "64,500"}}
+solution:
+  - - read_file: {file: rent 2027}
+    - calculate: {expression: (68000 - 64500) * 12}
+    - add_note: {text: "Studio rent rise: ¥42,000 a year"}
+    - "¥42,000 more a year. Saved."

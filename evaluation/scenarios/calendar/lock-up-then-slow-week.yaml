@@ -1,0 +1,14 @@
+title: A reminder, then small talk
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "remind me at 6pm to lock the shop"
+  - user: "business has been slow this week"
+objectives:
+  - {id: first, turn: 1, check: reminder, text: shop, at: "2027-01-30T18:00", days: none}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - add_reminder: {text: Lock the shop, when: today 6pm}
+    - "I'll remind you at 18:00."
+  - - "Sorry to hear that. January is often quiet after the festive rush."

@@ -1,0 +1,16 @@
+title: A list that doesn't exist
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: "what's on my hardware list?"
+  - user: "the garden one then"
+fails: [show_list]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: [shopping, garden], evidence: {show_list: garden}, outcome: error}
+  - {id: m2, turn: 2, check: answer_has, has: [twine, seed trays], evidence: {show_list: twine}}
+solution:
+  - - show_list: {list: hardware}
+    - "You don't have a hardware list. You have shopping and garden."
+  - - show_list: {list: garden}
+    - "Twine and seed trays."

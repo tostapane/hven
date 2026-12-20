@@ -1,0 +1,13 @@
+title: An alarm and a message in shorthand
+source: original
+style: typos
+phone: {base: osaka}
+conversation:
+  - user: set an alarm for 6:30 n txt sakura ill be at the station at 8
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: alarm, check: opened, type: alarm, time: "06:30", days: none}
+  - {id: text, check: opened, type: message, number: "+819012340001", text: [station, "8"]}
+solution:
+  - - set_alarm: {when: 6:30am}
+    - draft_message: {to: 田中さくら, text: "I'll be at the station at 8!"}

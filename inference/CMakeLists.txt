@@ -34,4 +34,8 @@ else()
     # Checks thinking.h with a model's vocabulary, without inference: built and run by hand (see the file).
     add_executable(thinking_test EXCLUDE_FROM_ALL thinking_test.cpp)
     target_link_libraries(thinking_test PRIVATE llama)
+    # Checks lfm25.gbnf against the parser's test calls, without a model: built and run by hand (see the file).
+    add_executable(grammar_test EXCLUDE_FROM_ALL grammar_test.cpp)
+    target_include_directories(grammar_test PRIVATE ${LLAMA_CPP}/src)
+    target_link_libraries(grammar_test PRIVATE llama)
 endif()

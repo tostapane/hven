@@ -12,6 +12,7 @@ conversation:
   - user: hmm make that tuesday, same time
   - user: text my sister that we made 724,000 in january
   - user: that's everything, have a good one
+allowed: [{tool: calculate, turn: 2}, {tool: calculate, turn: 4}, {tool: calculate, turn: 5}, {tool: find_reminders, turn: 7}, {tool: find_contact, turn: 8}, {tool: find_files, turn: 2}]
 objectives:
   - {id: today, check: answer_has, turn: 1, has: [stall|market], evidence: {find_events: market stall}}
   - {id: total, check: answer_amount, turn: 2, expected: "724000", evidence: {read_file: "182,000"}}
@@ -24,7 +25,8 @@ objectives:
 solution:
   - - find_events: {date: today}
     - Good morning! You set up the market stall from 7:00 to 10:00.
-  - - read_file: {file: january}
+  - - find_files: {query: january sales}
+    - read_file: {file: "#1"}
     - calculate: {expression: 182000 + 164500 + 201000 + 176500}
     - The stall made ₦724,000 in January.
   - - add_note: {text: "January sales: ₦724,000"}

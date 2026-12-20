@@ -1,0 +1,18 @@
+title: A timer, a remark, then a file
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Set a 20 minute timer for the rice."
+  - user: "I'm making bisi bele bath tonight."
+  - user: "How long does the recipe say to cook it?"
+objectives:
+  - {id: m1, turn: 1, check: opened, type: timer, seconds: "1200", label: rice}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: answer_has, has: ["25"], evidence: {read_file: 25 minutes}}
+solution:
+  - - set_timer: {duration: 20m, label: rice}
+    - "Rice timer running, 20 minutes."
+  - - "Lovely, perfect for a cool evening."
+  - - read_file: {file: bisi bele bath}
+    - "25 minutes."

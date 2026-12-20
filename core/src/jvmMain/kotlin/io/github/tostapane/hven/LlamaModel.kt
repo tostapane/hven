@@ -155,6 +155,20 @@ class LlamaModel(
     fun tokenTrace(): LongArray = LlamaEngine.tokenTrace(handle)
     fun checkpoints(): DoubleArray = LlamaEngine.checkpoints(handle)
 
+    // Where the layers run, only with a GPU build: its backend and name, and the share of the layers' weights it holds.
+    // Null on a CPU build, so CPU records stay as they were.
+    fun gpu(): JsonObject? {
+        val (backend, name) = LlamaEngine.gpu().takeIf { it.size == 2 } ?: return null
+        val (onGpu, layers) = LlamaEngine.offload(handle)
+        return buildJsonObject {
+            put("backend", backend.trimEnd { it.isDigit() }.lowercase())
+            put("gpu", name)
+            put("gpu_layer_mb", onGpu / 1_048_576)
+            put("layer_mb", layers / 1_048_576)
+            put("offloaded", layers > 0 && onGpu == layers)
+        }
+    }
+
     // How much of the file is in RAM, or null if unknown.
     fun residentBytes(): Long? = if (handle == 0L) null else LlamaEngine.residentBytes(handle, file.path).takeIf { it in 0..file.length() }
 

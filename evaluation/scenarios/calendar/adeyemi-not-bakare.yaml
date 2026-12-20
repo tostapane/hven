@@ -1,0 +1,16 @@
+title: Change the person in a reminder
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "remind me tomorrow at 9 to call tunde bakare"
+  - user: "make it tunde adeyemi, not bakare"
+allowed: [{tool: find_reminders, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: reminder, text: "bakare", at: "2027-01-31T09:00", days: none}
+  - {id: m2, turn: 2, check: reminder, text: "adeyemi", at: "2027-01-31T09:00", days: none, edits: tunde}
+solution:
+  - - add_reminder: {text: Call Tunde Bakare, when: tomorrow 9am}
+    - "I'll remind you tomorrow at 9:00."
+  - - edit_reminder: {reminder: tunde, text: Call Tunde Adeyemi}
+    - "Changed to Tunde Adeyemi, still at 9:00."

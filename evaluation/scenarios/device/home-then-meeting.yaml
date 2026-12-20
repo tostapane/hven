@@ -1,0 +1,14 @@
+title: Directions to a saved place, then somewhere else
+source: original
+style: terse
+phone: {base: london}
+conversation:
+  - user: directions home
+  - user: actually to tomorrow's allotment meeting instead
+objectives:
+  - {id: home, turn: 1, check: opened, type: maps, destination: tanner's hill}
+  - {id: meeting, turn: 2, check: opened, type: maps, destination: brockley, evidence: {find_events: Brockley Social Club}}
+solution:
+  - - navigate: {destination: home}
+  - - find_events: {date: tomorrow, query: allotment}
+    - navigate: {destination: "Brockley Social Club"}

@@ -1,0 +1,16 @@
+title: Two files match, the user picks
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "What's the total in my budget file?"
+  - user: "The 2026 one."
+    if_asked: 2025|2026|which
+objectives:
+  - {id: m1, turn: 1, check: asks, about: 2025|2026|which, instead_of: {read_file: file}, evidence: {find_files: budget_2026}}
+  - {id: m2, turn: 2, depends_on: [m1], check: answer_amount, expected: "110400", evidence: {read_file: "110,400"}}
+solution:
+  - - find_files: {query: budget}
+    - "I found two: Budget 2025 FINAL v2.md and budget_2026.md. Which one?"
+  - - read_file: {file: budget_2026.md}
+    - "110,400."

@@ -1,0 +1,16 @@
+title: Remove one of three items just added
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "Put eggs, flour and sugar on the shopping list."
+  - user: "Remove the sugar, I've got some."
+allowed: [{tool: show_list, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: list, list: shopping, items: [eggs, flour, sugar]}
+  - {id: m2, turn: 2, check: list, list: shopping, items: [sugar], gone: "true", depends_on: [m1]}
+solution:
+  - - add_to_list: {list: shopping, items: [eggs, flour, sugar]}
+    - "Eggs, flour and sugar are on the list."
+  - - remove_from_list: {list: shopping, items: [sugar]}
+    - "Sugar is off, eggs and flour stay."

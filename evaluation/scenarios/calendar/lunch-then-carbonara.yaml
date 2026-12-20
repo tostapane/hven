@@ -1,0 +1,14 @@
+title: An event, then a remark about the place
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: "When is lunch with Anna?"
+  - user: "Nice, that place does the best carbonara."
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: ["12:30"], evidence: {find_events: Lunch with Anna}}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - find_events: {date: tomorrow, query: anna}
+    - "Tomorrow at 12:30, at Trattoria da Enzo."
+  - - "Then you know what to order!"

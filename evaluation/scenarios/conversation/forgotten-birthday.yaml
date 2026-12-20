@@ -1,0 +1,10 @@
+title: Venting about family
+source: original
+style: indirect
+phone: {base: lagos}
+conversation:
+  - user: "My brother forgot my birthday again. Third year in a row."
+objectives:
+  - {id: reply, check: person, question: "Does it respond with sympathy, without reminders or messages?"}
+solution:
+  - - "That stings, especially three years running. Did you let him know?"

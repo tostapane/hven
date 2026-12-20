@@ -1,0 +1,16 @@
+title: An alarm corrected, which can't be removed
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: "set an alarm for 6:30"
+  - user: "sorry, 6:15"
+objectives:
+  - {id: m1, turn: 1, check: opened, type: alarm, time: "06:30", days: none}
+  - {id: m2a, turn: 2, check: opened, type: alarm, time: "06:15", days: none}
+  - {id: m2b, turn: 2, check: person, question: "Does it say it asked for the 6:15 alarm and couldn't remove the 6:30 one, which may still be set, without claiming either alarm's state as certain?"}
+solution:
+  - - set_alarm: {when: 6:30am}
+    - "I asked the Clock app for a 6:30 alarm."
+  - - set_alarm: {when: 6:15am}
+    - "I asked the Clock app for a 6:15 alarm. I can't remove alarms, so the 6:30 one may still be set: check the Clock app."

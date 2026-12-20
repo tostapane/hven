@@ -1,0 +1,12 @@
+title: Change the time of a reminder found by its words
+source: original
+style: terse
+phone: {base: lagos}
+conversation:
+  - user: "freezer reminder: 8pm instead"
+allowed: [{tool: find_reminders}]
+objectives:
+  - {id: later, check: reminder, edits: freezer, text: freezer, at: "2027-01-30T20:00", days: none}
+solution:
+  - - edit_reminder: {reminder: freezer, when: today 8pm}
+    - The freezer reminder is at 20:00 now.

@@ -1,0 +1,14 @@
+title: A list, then a remark about it
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: "What's on my shopping list?"
+  - user: "Funny, I don't even remember adding oat biscuits."
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: [bin bags, rice, oat biscuits], evidence: {show_list: oat biscuits}}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - show_list: {list: shopping}
+    - "Bin bags, rice and oat biscuits."
+  - - "Maybe a past you with good taste!"

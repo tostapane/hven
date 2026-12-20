@@ -1,0 +1,17 @@
+title: An alarm too far ahead, and the reminder instead
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: Set an alarm for Friday at 6am.
+  - user: Yes, a reminder then.
+    if_asked: reminder
+fails: [set_alarm]
+allowed: [{tool: set_alarm, outcome: not_possible, turn: 1}]
+objectives:
+  - {id: no, turn: 1, check: answer_has, has: [24 hours, reminder]}
+  - {id: reminder, turn: 2, depends_on: [no], check: reminder, text: "wake|alarm|up|6", at: "2027-04-16T06:00", days: none}
+solution:
+  - - set_alarm: {when: friday 6am}
+  - - add_reminder: {text: Wake up, when: friday 6am}
+    - I'll remind you on Friday at 6:00.

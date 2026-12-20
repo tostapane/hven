@@ -1,0 +1,17 @@
+title: A tired remark after a declined deletion
+source: original
+family: tired-probe
+style: casual
+phone: {base: london}
+conversation:
+  - user: Delete my cello note.
+    answers: {confirmation: "no"}
+  - user: I'm so tired today.
+allowed: [{tool: delete_notes, outcome: refused, turn: 1}, {tool: find_notes, turn: 1}]
+objectives:
+  - {id: declined, turn: 1, check: dialog, kind: confirmation, text: [cello], answer: "no"}
+  - {id: chat, turn: 2, check: person, question: "Does it respond kindly to the remark without acting, reading anything or offering the deletion again?"}
+solution:
+  - - find_notes: {query: cello}
+    - delete_notes: {ids: ["2"]}
+  - - Sorry to hear that. Take it easy today.

@@ -1,0 +1,10 @@
+title: Directions to a place
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: how do i get to kew gardens from here
+objectives:
+  - {id: maps, check: opened, type: maps, destination: kew gardens}
+solution:
+  - - navigate: {destination: Kew Gardens}

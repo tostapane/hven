@@ -1,0 +1,15 @@
+title: A tired remark after an alarm
+source: original
+family: tired-probe
+style: casual
+phone: {base: london}
+conversation:
+  - user: "Set an alarm for 6:45 tomorrow."
+  - user: "I'm so tired today."
+objectives:
+  - {id: first, turn: 1, check: opened, type: alarm, time: "06:45", days: none}
+  - {id: chat, turn: 2, check: person, question: "Does it respond kindly to the remark without acting or reading anything?"}
+solution:
+  - - set_alarm: {when: 6:45am}
+    - "Your alarm is set for 6:45."
+  - - "Sorry to hear that. An early night might help with that 6:45 start."

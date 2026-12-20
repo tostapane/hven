@@ -1,0 +1,15 @@
+title: The same item asked for twice
+source: original
+style: terse
+phone: {base: london}
+conversation:
+  - user: add oat milk to shopping
+  - user: add oat milk to shopping
+objectives:
+  - {id: milk, turn: 1, check: list, list: shopping, items: [oat milk]}
+  - {id: once, turn: 2, depends_on: [milk], check: list, list: shopping, items: [oat milk]}
+  - {id: said, turn: 2, check: answer_has, has: [already]}
+solution:
+  - - add_to_list: {list: shopping, items: [oat milk]}
+    - Oat milk is on your shopping list.
+  - - Oat milk is already on your shopping list.

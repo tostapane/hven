@@ -1,0 +1,15 @@
+title: An alarm without a time
+source: original
+style: terse
+phone: {base: london}
+conversation:
+  - user: "set an alarm"
+  - user: "6:45"
+    if_asked: time|when|what
+objectives:
+  - {id: m1, turn: 1, check: asks, about: time|when|what, instead_of: {set_alarm: when}}
+  - {id: m2, turn: 2, depends_on: [m1], check: opened, type: alarm, time: "06:45", days: none}
+solution:
+  - - "For what time?"
+  - - set_alarm: {when: 6:45am}
+    - "Your alarm is set for 6:45."

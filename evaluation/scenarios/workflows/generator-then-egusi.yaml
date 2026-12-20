@@ -1,0 +1,14 @@
+title: A list item and an event, event first
+source: original
+family: egusi-and-generator
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "when's the generator service? and add egusi to the market list"
+objectives:
+  - {id: m1a, check: answer_has, has: ["13:00|1pm|1 pm"], evidence: {find_events: Generator service}}
+  - {id: m1b, check: list, list: market, items: [egusi]}
+solution:
+  - - find_events: {date: today, until: +1w, query: generator}
+    - add_to_list: {list: market, items: [egusi]}
+    - "Tomorrow at 13:00. Egusi is on the market list."

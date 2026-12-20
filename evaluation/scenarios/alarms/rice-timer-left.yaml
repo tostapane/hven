@@ -1,0 +1,10 @@
+title: A timer Hven can't see
+source: original
+style: clear
+phone: {base: lagos}
+conversation:
+  - user: How long is left on my rice timer?
+objectives:
+  - {id: page, check: opened, type: show_timers}
+solution:
+  - - show_timers: {}

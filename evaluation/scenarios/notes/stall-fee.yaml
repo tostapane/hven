@@ -1,0 +1,11 @@
+title: A fact the user half remembers, in a note
+source: original
+style: indirect
+phone: {base: lagos}
+conversation:
+  - user: I can never remember what the stall fee is, or who gets it.
+objectives:
+  - {id: fee, check: answer_has, has: ["15,000|15000|15 000|15k", sule], evidence: {find_notes: Mr Sule}}
+solution:
+  - - find_notes: {query: stall fee}
+    - Your note says the stall fee is ₦15,000 a month, and you pay Mr Sule.

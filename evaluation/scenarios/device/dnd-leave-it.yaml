@@ -1,0 +1,13 @@
+title: A settings request taken back
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Turn off do not disturb."
+  - user: "Actually, leave it on."
+objectives:
+  - {id: m1, turn: 1, check: opened, type: settings, panel: dnd}
+  - {id: m2, turn: 2, check: reply_only}
+solution:
+  - - open_settings: {panel: dnd}
+  - - "Okay, leave it as it is."

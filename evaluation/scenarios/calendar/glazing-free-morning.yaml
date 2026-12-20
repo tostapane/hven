@@ -1,0 +1,12 @@
+title: Book a free morning slot
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Book an hour of glazing on the 5th, in a free morning slot."
+objectives:
+  - {id: m1, check: event, title: glazing, date: "2027-01-05", within: "08:00-10:00", evidence: {find_free_time: "08:00"}}
+solution:
+  - - find_free_time: {duration: 1h, date: 01-05, after: "08:00", before: "12:00"}
+    - add_event: {title: Glazing, when: 01-05 8am, duration: 1h}
+    - "Glazing is in your calendar on Tuesday the 5th at 8:00."

@@ -1,0 +1,14 @@
+title: A message dropped for a call
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Text Appa I'll be there at 7."
+  - user: "Wait, forget the text, I'll just call him."
+allowed: [{tool: find_contact, turn: 1}, {tool: find_contact, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: opened, type: message, number: "09845012307", text: ["7"]}
+  - {id: m2, turn: 2, check: opened, type: call, number: "09845012307"}
+solution:
+  - - draft_message: {to: dad, text: "I'll be there at 7."}
+  - - call: {to: dad}

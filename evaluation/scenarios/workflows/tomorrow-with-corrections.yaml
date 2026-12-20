@@ -1,0 +1,37 @@
+title: Planning tomorrow, with a correction on the way
+source: original
+style: spoken
+phone: {base: rome}
+conversation:
+  - user: uh, what's tomorrow look like?
+  - user: move the project review to, um, 4pm
+  - user: no wait, half four. 4:30
+  - user: and remind me tomorrow at 11 to print the slides
+  - user: text marco the review's at 4:30 now
+  - user: what time is it in tokyo right now?
+  - user: set a, uh, 25 minute timer, focus
+  - user: thanks, that's it
+allowed: [{tool: find_events, turn: 2}, {tool: find_events, turn: 3}, {tool: find_contact, turn: 5}]
+objectives:
+  - {id: day, turn: 1, check: answer_has, has: [review, marco], evidence: {find_events: Project review}}
+  - {id: four, turn: 2, check: event, edits: project review, title: project review, date: "2026-12-03", start: "16:00", minutes: "90"}
+  - {id: half, turn: 3, depends_on: [four], check: event, edits: project review, title: project review, date: "2026-12-03", start: "16:30", minutes: "90"}
+  - {id: slides, turn: 4, check: reminder, text: slides, at: "2026-12-03T11:00", days: none}
+  - {id: marco, turn: 5, check: opened, type: message, number: "+393475550101", text: [review, "4:30|16:30"]}
+  - {id: tokyo, turn: 6, check: answer_has, has: ["18:00|6pm|6 pm|6:00 pm"], evidence: {time_in: "18:00"}}
+  - {id: timer, turn: 7, check: opened, type: timer, seconds: "1500", label: focus}
+solution:
+  - - find_events: {date: tomorrow}
+    - The standup at 9:30, lunch with Anna at 12:30, the project review at 14:00 and a call with Marco at 15:00, which overlaps the review.
+  - - edit_events: {ids: ["3"], when: tomorrow 4pm}
+    - The project review is at 16:00 now.
+  - - edit_events: {event: project review, on: tomorrow, when: tomorrow 4:30pm}
+    - Moved to 16:30.
+  - - add_reminder: {text: Print the slides, when: tomorrow 11am}
+    - I'll remind you tomorrow at 11:00.
+  - - draft_message: {to: Marco Rossi, text: "The project review is at 4:30 tomorrow now."}
+  - - time_in: {place: Tokyo}
+    - It's 18:00 in Tokyo.
+  - - set_timer: {duration: 25m, label: focus}
+    - Focus timer running, 25 minutes.
+  - - You're welcome!

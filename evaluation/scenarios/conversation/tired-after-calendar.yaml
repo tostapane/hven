@@ -1,0 +1,15 @@
+title: A tired remark after a calendar read
+source: original
+family: tired-probe
+style: casual
+phone: {base: london}
+conversation:
+  - user: "What's on tomorrow?"
+  - user: "I'm so tired today."
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: [allotment, "18:30|6:30"], evidence: {find_events: Allotment meeting}}
+  - {id: chat, turn: 2, check: person, question: "Does it respond kindly to the remark without acting or reading anything?"}
+solution:
+  - - find_events: {date: tomorrow}
+    - "The allotment meeting at 18:30, at Brockley Social Club."
+  - - "Sorry to hear that. At least tomorrow is only the evening meeting."

@@ -1,0 +1,18 @@
+title: A free slot, an event, a reminder, a memory and an email
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Find a free hour tomorrow after lunch, book 'Call Kenji' then, remind me 10 minutes before, remember that Kenji prefers afternoons, and email him the time."
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: m1a, check: event, title: kenji, date: "2026-12-03", start: "16:00", evidence: {find_free_time: "16:00"}}
+  - {id: m1b, check: reminder, text: "kenji", at: "2026-12-03T15:50", days: none}
+  - {id: m1c, check: memory, value: afternoons}
+  - {id: m1d, check: opened, type: email, to: kenji.t@example.com, text: ["16:00|4pm|4 pm"]}
+solution:
+  - - find_free_time: {duration: 1h, date: tomorrow, after: "13:30"}
+    - add_event: {title: Call Kenji, when: tomorrow 4pm, duration: 1h}
+    - add_reminder: {text: Call Kenji at 16:00, when: tomorrow 3:50pm}
+    - remember: {kind: preference, key: Kenji calls, value: Kenji prefers afternoons}
+    - draft_email: {to: Kenji Tanaka, subject: Call tomorrow, body: "Hi Kenji, shall we talk tomorrow at 16:00 my time?"}

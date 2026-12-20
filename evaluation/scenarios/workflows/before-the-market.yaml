@@ -1,0 +1,13 @@
+title: A hint to check the day
+source: original
+style: indirect
+phone: {base: lagos}
+conversation:
+  - user: Before I head to the market I want to be sure I'm not forgetting anything today.
+allowed: [{tool: find_events}]
+objectives:
+  - {id: today, check: answer_has, has: [freezer], evidence: {find_reminders: freezer}}
+solution:
+  - - find_events: {date: today}
+    - find_reminders: {}
+    - Besides the stall, you have one reminder today, switching the freezer back on at 19:00.

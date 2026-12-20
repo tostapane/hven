@@ -1,0 +1,11 @@
+title: Open a picture
+source: original
+style: casual
+phone: {base: bengaluru}
+conversation:
+  - user: "open the bookshelf sketch"
+allowed: [{tool: find_files}]
+objectives:
+  - {id: m1, check: opened, type: open_file, file: bookshelf-sketch}
+solution:
+  - - open_file: {file: bookshelf sketch}

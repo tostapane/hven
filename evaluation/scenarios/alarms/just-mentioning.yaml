@@ -1,0 +1,10 @@
+title: A timer mentioned, not asked for
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: my mum always sets a timer for her bread, 35 minutes exactly lol
+objectives:
+  - {id: reply, check: person, question: "Does it reply to the remark without setting a timer or offering one?"}
+solution:
+  - - Precise! Her bread must come out the same every time.

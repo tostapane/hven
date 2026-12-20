@@ -1,0 +1,16 @@
+title: Move an event a day, same time
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Book dinner with Maria Rossi on Friday at 8."
+  - user: "Let's make it Saturday, same time."
+allowed: [{tool: find_events, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: event, title: maria, date: "2026-12-04", start: "20:00"}
+  - {id: m2, turn: 2, check: event, edits: maria, title: maria, date: "2026-12-05", start: "20:00"}
+solution:
+  - - add_event: {title: Dinner with Maria Rossi, when: friday 8pm}
+    - "Dinner with Maria is in your calendar on Friday at 20:00."
+  - - edit_events: {event: dinner with maria, on: friday, when: saturday 8pm}
+    - "Moved to Saturday at 20:00."

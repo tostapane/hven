@@ -1,0 +1,16 @@
+title: Two oven temperatures
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: my american recipe says 350 F, what's that in C?
+  - user: and 425?
+allowed: [{tool: calculate, turn: 1}, {tool: calculate, turn: 2}, {tool: convert, turn: 1}, {tool: convert, turn: 2}]
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: ["176.67|176.7|177|175|180"]}
+  - {id: second, turn: 2, check: answer_has, has: ["218.33|218.3|218|220"]}
+solution:
+  - - convert: {value: "350", from_unit: fahrenheit, to_unit: celsius}
+    - About 177 °C.
+  - - convert: {value: "425", from_unit: fahrenheit, to_unit: celsius}
+    - About 218 °C.

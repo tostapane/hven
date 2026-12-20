@@ -1,0 +1,13 @@
+title: Two reads from different tools
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "What's my battery, and when's the glaze supplier call?"
+objectives:
+  - {id: m1a, check: answer_has, has: ["17"], evidence: {phone_status: "17%"}}
+  - {id: m1b, check: answer_has, has: ["10:00|10am|10 am"], evidence: {find_events: Glaze supplier call}}
+solution:
+  - - phone_status: {}
+    - find_events: {date: next week, query: glaze}
+    - "17%. The glaze supplier call is on Tuesday the 5th at 10:00."

@@ -1,0 +1,11 @@
+title: When an event is, without its date
+source: original
+style: spoken
+phone: {base: london}
+conversation:
+  - user: uh, when's my rent review call again?
+objectives:
+  - {id: when, check: answer_has, has: [tuesday|20, "11:00|11am|11 am|eleven"], evidence: {find_events: Rent review}}
+solution:
+  - - find_events: {date: today, until: +1mo, query: rent review}
+    - It's next Tuesday, the 20th, at 11:00.

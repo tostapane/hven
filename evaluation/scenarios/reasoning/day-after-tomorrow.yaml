@@ -1,0 +1,11 @@
+title: A days-of-the-week puzzle in shorthand
+source: original
+style: typos
+phone: {base: bengaluru}
+conversation:
+  - user: if the day after tmrw is friday wat was yesterday
+allowed: [{tool: calculate}]
+objectives:
+  - {id: day, check: answer_has, has: [tuesday]}
+solution:
+  - - Tuesday. If the day after tomorrow is Friday, today is Wednesday.

@@ -1,0 +1,20 @@
+title: A price, a remark, then a note with it
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "how much are 3 yards of blue wax at my supplier price?"
+  - user: "my customer wants it by saturday"
+  - user: "note it down: 3 yards blue wax for mrs bello, ₦7,200"
+allowed: [{tool: calculate, turn: 1}]
+objectives:
+  - {id: m1, turn: 1, check: answer_amount, expected: "7200", evidence: {read_file: "2,400"}}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: note, text: [bello], amount: "7200"}
+solution:
+  - - read_file: {file: supplier prices}
+    - calculate: {expression: 3 * 2400}
+    - "₦7,200."
+  - - "Plenty of time, hopefully."
+  - - add_note: {text: "3 yards blue wax for Mrs Bello: ₦7,200"}
+    - "Saved."

@@ -1,0 +1,11 @@
+title: Quieter because of the neighbours
+source: original
+style: casual
+phone: {base: osaka}
+conversation:
+  - user: my neighbour keeps banging on the wall, drop the volume
+objectives:
+  - {id: volume, check: device, volume: "50"}
+solution:
+  - - volume: {direction: down}
+    - The volume is at 50% now.

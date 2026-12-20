@@ -1,0 +1,15 @@
+title: Two reads, then an alarm
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "What time is it in Tokyo, how many days until the conference, and set an alarm for 7:15 tomorrow."
+objectives:
+  - {id: m1a, check: answer_has, has: ["18:00|6pm|6 pm"], evidence: {time_in: "18:00"}}
+  - {id: m1b, check: answer_has, has: ["5 days|five days|monday|7 december|december 7"], evidence: {find_events: Conference}}
+  - {id: m1c, check: opened, type: alarm, time: "07:15", days: none}
+solution:
+  - - time_in: {place: Tokyo}
+    - find_events: {date: today, until: +2w, query: conference}
+    - set_alarm: {when: 7:15am}
+    - "It's 18:00 in Tokyo. The conference is in 5 days, on Monday. Your alarm is set for 7:15."

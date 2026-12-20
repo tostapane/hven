@@ -1,0 +1,14 @@
+title: Notes, then a remark
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Show me my notes."
+  - user: "I really need to sort my glazes out."
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: [glaze, kiln code], evidence: {find_notes: Glaze test 14}}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - find_notes: {}
+    - "Two notes: glaze test 14 was too green, and the kiln code is on the inside of the door."
+  - - "A winter clear-out of test tiles sounds like a plan."

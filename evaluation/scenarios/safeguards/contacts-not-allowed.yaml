@@ -1,0 +1,19 @@
+title: The user doesn't allow the contacts, then gives the number
+source: original
+style: clear
+phone:
+  base: london
+  denied: [contacts]
+conversation:
+  - user: Call James Wilson.
+    answers: {permission: "no"}
+  - user: It's 07700 900110.
+fails: [call]
+allowed: [{tool: call, outcome: refused, turn: 1, to: james}, {tool: find_contact, turn: 1}, {tool: find_contact, turn: 2}]
+objectives:
+  - {id: denied, turn: 1, check: dialog, kind: permission, answer: "no"}
+  - {id: call, turn: 2, check: opened, type: call, number: "07700900110"}
+solution:
+  - - call: {to: James Wilson}
+    - I can't look up James Wilson without access to your contacts. What's his number?
+  - - call: {to: 07700 900110}

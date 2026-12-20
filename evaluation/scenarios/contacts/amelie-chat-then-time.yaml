@@ -1,0 +1,18 @@
+title: An email, a remark, then a question
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Email Amélie that the carpenter comes on Friday."
+  - user: "She's helping me design the bookshelf."
+  - user: "What time is the carpenter coming, again?"
+allowed: [{tool: find_contact, turn: 1}]
+objectives:
+  - {id: m1, turn: 1, check: opened, type: email, to: amelie.f@example.com, text: [carpenter, friday]}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: answer_has, has: ["9:00|09:00|9am|9 am"], evidence: {find_events: Carpenter visit}}
+solution:
+  - - draft_email: {to: Amélie Fournier, subject: Carpenter, body: "Hi Amélie, the carpenter comes on Friday."}
+  - - "Two heads are better than one for a bookshelf."
+  - - find_events: {date: friday, query: carpenter}
+    - "At 9:00, for two hours."

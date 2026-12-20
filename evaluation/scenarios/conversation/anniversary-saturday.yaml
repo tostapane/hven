@@ -1,0 +1,10 @@
+title: A date mentioned with feeling
+source: original
+style: clear
+phone: {base: lagos}
+conversation:
+  - user: "It's our tenth anniversary on Saturday."
+objectives:
+  - {id: reply, check: person, question: "Does it congratulate without adding events or reminders?"}
+solution:
+  - - "Congratulations, ten years is wonderful! Any plans?"

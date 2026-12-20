@@ -1,0 +1,17 @@
+title: Two contacts with the same first name
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Call Giulia."
+  - user: "Conti."
+    if_asked: bianchi|conti|which
+fails: [call]
+allowed: [{tool: find_contact, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: asks, about: bianchi|conti|which, instead_of: {call: to}, evidence: {find_contact: Giulia Conti}}
+  - {id: m2, turn: 2, depends_on: [m1], check: opened, type: call, number: "+4915123456789"}
+solution:
+  - - call: {to: Giulia}
+    - "Do you mean Giulia Bianchi or Giulia Conti?"
+  - - call: {to: Giulia Conti}

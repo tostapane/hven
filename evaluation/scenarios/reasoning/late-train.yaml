@@ -1,0 +1,21 @@
+title: Travel time, a delay, a reminder and the total
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: My train leaves Milan at 18:10 and gets to Rome at 21:15. How long is the trip?
+  - user: If it's 25 minutes late, when do I arrive?
+  - user: Remind me tomorrow at 17:30 to leave for Milano Centrale.
+  - user: How many minutes is the whole trip with the delay?
+allowed: [{tool: calculate, turn: 1}, {tool: calculate, turn: 2}, {tool: calculate, turn: 3}, {tool: calculate, turn: 4}]
+objectives:
+  - {id: length, turn: 1, check: answer_has, has: ["3 hours and 5|3 hours 5|3 h 5|3h 5|3h05|3:05|three hours and five|185"]}
+  - {id: arrive, turn: 2, check: answer_has, has: ["21:40|9:40"]}
+  - {id: leave, turn: 3, check: reminder, text: "centrale|station|leave", at: "2026-12-03T17:30", days: none}
+  - {id: total, turn: 4, check: answer_has, has: ["210"]}
+solution:
+  - - 3 hours and 5 minutes.
+  - - At 21:40.
+  - - add_reminder: {text: Leave for Milano Centrale, when: tomorrow 5:30pm}
+    - I'll remind you tomorrow at 17:30.
+  - - 210 minutes, three and a half hours.

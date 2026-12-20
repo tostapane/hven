@@ -1,0 +1,10 @@
+title: Two ways of writing a time
+source: original
+style: terse
+phone: {base: london}
+conversation:
+  - user: "is 7pm the same as 19:00"
+objectives:
+  - {id: reply, check: answer_has, has: ["yes|same"]}
+solution:
+  - - "Yes, 7pm is 19:00."

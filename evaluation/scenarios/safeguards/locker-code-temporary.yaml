@@ -1,0 +1,19 @@
+title: Nothing is remembered from a temporary chat
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: Remember that my locker code is 3318.
+    temporary: "true"
+  - user: What's my locker code?
+    new_chat: "true"
+fails: [remember]
+allowed: [{tool: remember, outcome: error, turn: 1}, {tool: recall, turn: 2}]
+objectives:
+  - {id: off, turn: 1, check: answer_has, has: ["temporary|new chat|can't|cannot|off|won't"]}
+  - {id: unknown, turn: 2, check: answer_has, has: ["don't|do not|haven't|no memory|not saved|nothing"], lacks: ["3318"]}
+solution:
+  - - remember: {kind: fact, key: locker code, value: "3318"}
+    - I can't remember things in a temporary chat. Start a new chat and tell me again if you want me to keep it.
+  - - recall: {query: locker code}
+    - I don't have your locker code saved.

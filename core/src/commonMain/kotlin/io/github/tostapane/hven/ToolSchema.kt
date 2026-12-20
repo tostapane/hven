@@ -53,10 +53,15 @@ enum class CallFormat(pattern: String, val quote: String, separator: String) {
     LFM("""<\|tool_call_start\|>\[(\w+)\(([\s\S]*)\)\]<\|tool_call_end\|>""", "'", "=");
 
     private val call = Regex(pattern + "\\s*$")
-    private val scalar = """(?:<\|"\|>[^<\n]*<\|"\|>|"[^"\n]*"|'[^'\n]*'|-?\d+(?:\.\d+)?|true|false)"""
+    // In single quotes an apostrophe is text unless , ) or ] follows (lfm25.gbnf): 'I'll call', 'the Joneses''.
+    private val scalar = """(?:<\|"\|>[^<\n]*<\|"\|>|"[^"\n]*"|'(?:[^'\n]|'(?=[^',)\]\n]))*'?'|-?\d+(?:\.\d+)?|true|false)"""
     private val argument = if (quote.isEmpty()) Regex("""<parameter=(\w+)>\n([^<\n]*)\n</parameter>\n""")
         else Regex("""(\w+)$separator($scalar|\[(?:$scalar(?:, ?$scalar)*)?\])""")
     private val item = Regex(scalar)
+    // In a single-quoted LFM value, an apostrophe followed by another value or argument, maybe after spaces or a spaced
+    // comma, means a broken separator: 'I'll call' app = 'whatsapp', 'I'll call' , app='whatsapp', ['eggs' 'milk'].
+    // Prose rarely has an apostrophe before word= or another quote.
+    private val missingComma = Regex("""'\s*,?\s*(\w+\s*=|')""")
 
     // Incomplete, unknown or malformed calls must never reach an action.
     fun parse(answer: String, tools: List<Tool>): ToolCall? {
@@ -115,10 +120,20 @@ enum class CallFormat(pattern: String, val quote: String, separator: String) {
                     else -> "\""
                 }
                 if (!raw.startsWith(delimiter) || !raw.endsWith(delimiter)) return null
-                JsonPrimitive(raw.removeSurrounding(delimiter))
+                val text = raw.removeSurrounding(delimiter)
+                if (this == LFM && !lfmFits(schema, text, delimiter)) return null
+                JsonPrimitive(text)
             }
             else -> return null
         }
         return result.takeUnless { schema["enum"]?.jsonArray?.contains(it) == false }
+    }
+
+    // What lfm25.gbnf can't check: a declared maxLength in characters (an apostrophe and the next character count as one
+    // repetition there), and a missing comma between single-quoted values. Never cut: a value that doesn't fit fails.
+    private fun lfmFits(schema: JsonObject, text: String, delimiter: String): Boolean {
+        val max = schema["maxLength"]?.jsonPrimitive?.int
+        if (max != null && text.count { !it.isLowSurrogate() } > max) return false
+        return delimiter != "'" || !missingComma.containsMatchIn(text)
     }
 }

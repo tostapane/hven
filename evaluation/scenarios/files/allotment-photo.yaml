@@ -1,0 +1,12 @@
+title: The same photo name in two folders, the user names one
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: Show me the photo of allotment plot 12, the one in my Allotment folder.
+allowed: [{tool: find_files}]
+objectives:
+  - {id: photo, check: opened, type: open_file, file: Pictures/Allotment/allotment-plot-12.jpg}
+solution:
+  - - find_files: {query: allotment plot 12}
+    - open_file: {file: "#2"}

@@ -4,6 +4,7 @@ style: clear
 phone: {base: london}
 conversation:
   - user: Text Siân O'Connor that I can bring four folding chairs on Saturday.
+allowed: [{tool: find_contact}]
 objectives:
   - {id: draft, check: opened, type: message, number: "+447700900112", text: [four|4, chairs, saturday]}
 solution:

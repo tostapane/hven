@@ -1,0 +1,16 @@
+title: Two lists, the answer by meaning
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Add soy sauce to my list."
+  - user: "The food one, obviously."
+    if_asked: new year|studio|which
+allowed: [{tool: show_list, turn: 1}]
+objectives:
+  - {id: m1, turn: 1, check: asks, about: new year|studio|which, instead_of: {add_to_list: list}}
+  - {id: m2, turn: 2, depends_on: [m1], check: list, list: new year, items: [soy sauce]}
+solution:
+  - - "Your new year list or your studio list?"
+  - - add_to_list: {list: new year, items: [soy sauce]}
+    - "Soy sauce is on the new year list."

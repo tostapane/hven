@@ -1,0 +1,11 @@
+title: An email with a subject
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: Email Luca Ferri with the subject "Thursday" and tell him the meeting has moved to 3pm.
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: email, check: opened, type: email, to: luca.ferri@example.com, subject: thursday, text: [meeting, "3"]}
+solution:
+  - - draft_email: {to: Luca Ferri, subject: Thursday, body: "Hi Luca, the meeting has moved to 3pm."}

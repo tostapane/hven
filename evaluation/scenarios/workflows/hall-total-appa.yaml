@@ -1,0 +1,17 @@
+title: A receipt, a total, a note, a reminder and a message
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Read the hall receipt, work out the total cost, save it in a note, remind me to pay the balance the day before at 10am, and message Appa the balance."
+allowed: [{tool: calculate}, {tool: find_contact}]
+objectives:
+  - {id: m1a, check: note, text: [hall], amount: "12500", evidence: {read_file: "7,500"}}
+  - {id: m1b, check: reminder, text: "hall|balance", at: "2028-03-10T10:00", days: none}
+  - {id: m1c, check: opened, type: message, number: "09845012307", text: ["7,500|7500"]}
+solution:
+  - - read_file: {file: hall receipt}
+    - calculate: {expression: 5000 + 7500}
+    - add_note: {text: "Community hall total ₹12,500 (balance ₹7,500)"}
+    - add_reminder: {text: "Pay the hall balance, ₹7,500", when: 03-10 10am}
+    - draft_message: {to: dad, text: "The hall balance is ₹7,500."}

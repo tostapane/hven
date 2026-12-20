@@ -1,0 +1,15 @@
+title: A repeating alarm, then a timer
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: Set an alarm for 5:45 on weekdays.
+  - user: And a timer for 20 minutes for the dal.
+objectives:
+  - {id: alarm, turn: 1, check: opened, type: alarm, time: "05:45", days: [monday, tuesday, wednesday, thursday, friday]}
+  - {id: timer, turn: 2, check: opened, type: timer, seconds: "1200", label: dal}
+solution:
+  - - set_alarm: {when: "5:45", days: [monday, tuesday, wednesday, thursday, friday]}
+    - Your alarm is set for 5:45 on weekdays.
+  - - set_timer: {duration: 20m, label: dal}
+    - The dal timer is running, 20 minutes.

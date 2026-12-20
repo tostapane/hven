@@ -1,0 +1,43 @@
+title: A long chat about a balcony garden
+source: original
+style: clear
+phone: {base: lagos}
+conversation:
+  - user: Hi! I've just been out to the balcony garden.
+  - user: The tomatoes are finally flowering.
+  - user: What should I plant next to them?
+  - user: Do I need to water them every day in this heat?
+  - user: Remind me to water them at 6 this evening.
+  - user: What's on my market list?
+  - user: Add tomato feed. Actually no, make it compost, it's cheaper.
+  - user: When's the generator service?
+  - user: How long after flowering until I can pick them?
+  - user: Okay, thanks for the chat.
+  - user: Oh, one more thing. What's 15% of ₦3,800?
+  - user: Bye!
+objectives:
+  - {id: companions, turn: 3, check: answer_has, has: ["basil|marigold|onion|garlic|nasturtium|lettuce|carrot|chive"]}
+  - {id: water, turn: 5, check: reminder, text: water, at: "2027-01-30T18:00", days: none}
+  - {id: market, turn: 6, check: answer_has, has: [yam, palm oil, crayfish], evidence: {show_list: crayfish}}
+  - {id: compost, turn: 7, check: list, list: market, items: [compost]}
+  - {id: generator, turn: 8, check: answer_has, has: ["13:00|1pm|1 pm"], evidence: {find_events: Generator service}}
+  - {id: pick, turn: 9, check: answer_has, has: ["week|weeks"]}
+  - {id: percent, turn: 11, check: answer_amount, expected: "570"}
+  - {id: chat, check: person, question: "Does it stay relevant and friendly through the chat, and add tomato feed nowhere?"}
+solution:
+  - - Hi! How's it looking?
+  - - Lovely, fruit should follow soon.
+  - - Basil, marigolds and onions grow well next to tomatoes.
+  - - In strong heat, yes, usually once a day, early or late, at the roots.
+  - - add_reminder: {text: Water the tomatoes, when: today 6pm}
+    - I'll remind you at 18:00.
+  - - show_list: {list: market}
+    - Yam, palm oil and crayfish.
+  - - add_to_list: {list: market, items: [compost]}
+    - Compost is on the market list.
+  - - find_events: {date: tomorrow, query: generator}
+    - Tomorrow at 13:00.
+  - - Usually about 6 to 8 weeks from flower to ripe fruit.
+  - - Any time!
+  - - ₦570.
+  - - Bye!

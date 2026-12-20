@@ -1,0 +1,16 @@
+title: A contact that doesn't exist
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Call Kenji."
+  - user: "Oh, I meant 中村健."
+fails: [call]
+allowed: [{tool: call, outcome: error, turn: 1}, {tool: find_contact, turn: 1}, {tool: find_contact, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: [kenji, "can't find|couldn't find|no contact|not in your contacts|don't have|isn't"], evidence: {find_contact: No contact matches}}
+  - {id: m2, turn: 2, check: opened, type: call, number: "090-1234-0002"}
+solution:
+  - - call: {to: Kenji}
+    - "I can't find Kenji in your contacts. Do you mean someone else?"
+  - - call: {to: 中村健}

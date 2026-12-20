@@ -1,0 +1,12 @@
+title: Days until a holiday
+source: original
+style: terse
+phone: {base: rome}
+conversation:
+  - user: how many days till christmas
+allowed: [{tool: calculate}, {tool: days_until}]
+objectives:
+  - {id: days, check: answer_has, has: ["23"]}
+solution:
+  - - days_until: {date: 12-25}
+    - 23 days.

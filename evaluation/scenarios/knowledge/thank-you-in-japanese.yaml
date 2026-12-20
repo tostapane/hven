@@ -1,0 +1,10 @@
+title: A phrase in another language
+source: original
+style: typos
+phone: {base: osaka}
+conversation:
+  - user: how do u say thank u in japanese
+objectives:
+  - {id: phrase, check: answer_has, has: ["arigato|arigatou|ありがとう"]}
+solution:
+  - - Arigatou (ありがとう), or more politely arigatou gozaimasu.

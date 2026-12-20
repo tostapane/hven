@@ -1,0 +1,11 @@
+title: A wake-up time the user only hints at
+source: original
+style: indirect
+phone: {base: lagos}
+conversation:
+  - user: My bus is at 7:55 tomorrow. I need half an hour to get ready and it's a 12-minute walk to the stop.
+allowed: [{tool: set_alarm}, {tool: calculate}]
+objectives:
+  - {id: time, check: answer_has, has: ["7:13|07:13"]}
+solution:
+  - - Then you need to be up by 7:13 at the latest. Shall I set an alarm?

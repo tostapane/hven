@@ -1,0 +1,18 @@
+title: A list item, a remark, then another item
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "add plantain to the market list"
+  - user: "plantain is the best, fried with eggs"
+  - user: "add eggs too then"
+objectives:
+  - {id: m1, turn: 1, check: list, list: market, items: [plantain]}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: list, list: market, items: [eggs]}
+solution:
+  - - add_to_list: {list: market, items: [plantain]}
+    - "Plantain is on the market list."
+  - - "Dodo and eggs, a great breakfast!"
+  - - add_to_list: {list: market, items: [eggs]}
+    - "Eggs are on the list too."

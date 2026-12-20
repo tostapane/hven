@@ -4,6 +4,7 @@ style: casual
 phone: {base: london}
 conversation:
   - user: my rent review call next tuesday needs to be an hour later, can you sort that
+allowed: [{tool: find_events}]
 objectives:
   - {id: moved, check: event, edits: rent review, title: rent review, date: "2027-04-20", start: "12:00", minutes: 45}
 solution:

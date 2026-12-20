@@ -1,0 +1,10 @@
+title: A spoken science question
+source: original
+style: spoken
+phone: {base: osaka}
+conversation:
+  - user: um, how long does sunlight take to, like, get here?
+objectives:
+  - {id: minutes, check: answer_has, has: ["8|eight"]}
+solution:
+  - - About 8 minutes and 20 seconds.

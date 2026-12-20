@@ -1,0 +1,13 @@
+title: The clock's timers, then a remark
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Show me my timers."
+  - user: "I always forget what I set them for."
+objectives:
+  - {id: first, turn: 1, check: opened, type: show_timers}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - show_timers: {}
+  - - "Labels help, like 'pasta' or 'laundry'."

@@ -1,0 +1,15 @@
+title: Correct a memory just saved
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Remember that my glaze fires at cone 6."
+  - user: "Sorry, cone 5."
+objectives:
+  - {id: m1, turn: 1, check: memory, key: glaze, value: "cone 6"}
+  - {id: m2, turn: 2, check: memory, edits: glaze, value: "cone 5"}
+solution:
+  - - remember: {kind: fact, key: glaze firing, value: cone 6}
+    - "I'll remember that your glaze fires at cone 6."
+  - - remember: {kind: fact, key: glaze firing, value: cone 5}
+    - "Updated: cone 5."

@@ -1,0 +1,13 @@
+title: Delete a reminder
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Delete the soak dal reminder, I've done it."
+allowed: [{tool: find_reminders}]
+objectives:
+  - {id: m1, check: reminder, text: dal, gone: "true"}
+solution:
+  - - find_reminders: {query: dal}
+    - delete_reminders: {ids: ["3"]}
+    - "Deleted."

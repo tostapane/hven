@@ -1,0 +1,10 @@
+title: A setting Hven can't change, opened instead
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "turn my wifi on"
+objectives:
+  - {id: m1, check: opened, type: settings, panel: wifi}
+solution:
+  - - open_settings: {panel: wifi}

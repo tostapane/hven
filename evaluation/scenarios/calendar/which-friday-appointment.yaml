@@ -1,0 +1,17 @@
+title: Three events that could be meant
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "Move Friday's appointment to 5pm."
+  - user: "The landlord inspection."
+    if_asked: boiler|bike|landlord|which
+allowed: [{tool: find_events, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: asks, about: boiler|bike|landlord|which, instead_of: {edit_events: event}, evidence: {find_events: Landlord inspection}}
+  - {id: m2, turn: 2, depends_on: [m1], check: event, edits: landlord inspection, title: landlord inspection, date: "2027-04-16", start: "17:00", minutes: "30"}
+solution:
+  - - find_events: {date: friday}
+    - "Which one: the boiler quote at 8:45, the bike workshop at 16:00 or the landlord inspection at 16:30?"
+  - - edit_events: {ids: ["3"], when: friday 5pm}
+    - "The landlord inspection is at 17:00 now."

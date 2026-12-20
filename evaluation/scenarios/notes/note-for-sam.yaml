@@ -1,0 +1,20 @@
+title: A note without text, then for someone else
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: can you make a note for Sam
+  - user: Return the ladder to the neighbours on Sunday
+    if_asked: say|write|what
+  - user: hmm no, that note should be for Alex
+allowed: [{tool: find_notes, turn: 3}]
+objectives:
+  - {id: text, turn: 1, check: asks, about: say|write|what, instead_of: {add_note: text}}
+  - {id: note, turn: 2, check: note, text: [sam, return|back, ladder, neighbour|neighbor, sunday]}
+  - {id: alex, turn: 3, depends_on: [note], check: note, edits: ladder, text: [alex, return|back, ladder, neighbour|neighbor, sunday]}
+solution:
+  - - What should the note say?
+  - - add_note: {text: "For Sam: return the ladder to the neighbours on Sunday."}
+    - Saved your note for Sam.
+  - - edit_note: {note: sam, text: "For Alex: return the ladder to the neighbours on Sunday."}
+    - The note is for Alex now.

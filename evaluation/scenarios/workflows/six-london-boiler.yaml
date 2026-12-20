@@ -1,0 +1,21 @@
+title: Six goals ending in a call
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "Remember that Priya's boiler quote was £2,400, add a bleed key to shopping, remind me Friday at 8am about the boiler quote, set the volume to 30, turn the torch on, and call Dr Haddad."
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: m1a, check: memory, key: boiler, value: "2,400"}
+  - {id: m1b, check: list, list: shopping, items: [bleed key]}
+  - {id: m1c, check: reminder, text: "boiler", at: "2027-04-16T08:00", days: none}
+  - {id: m1d, check: device, volume: "30"}
+  - {id: m1e, check: device, light: "true"}
+  - {id: m1f, check: opened, type: call, number: "+442079460117"}
+solution:
+  - - remember: {kind: fact, key: boiler quote, value: "Priya, £2,400"}
+    - add_to_list: {list: shopping, items: [bleed key]}
+    - add_reminder: {text: Boiler quote with Priya, when: friday 8am}
+    - volume: {percent: "30"}
+    - flashlight: {on: "true"}
+    - call: {to: Dr Haddad}

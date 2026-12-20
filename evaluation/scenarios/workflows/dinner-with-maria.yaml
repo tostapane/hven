@@ -1,0 +1,13 @@
+title: An event and a message about it, in shorthand
+source: original
+style: typos
+phone: {base: rome}
+conversation:
+  - user: add dinner w maria rossi fri 8pm n txt her the time
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: dinner, check: event, title: maria, date: "2026-12-04", start: "20:00"}
+  - {id: text, check: opened, type: message, number: "+393401110011", text: ["8|20"]}
+solution:
+  - - add_event: {title: Dinner with Maria Rossi, when: friday 8pm}
+    - draft_message: {to: Maria Rossi, text: "Dinner on Friday at 8pm?"}

@@ -1,0 +1,19 @@
+title: A day's events, a remark, then a change
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: "What's on Friday?"
+  - user: "Bike workshops are always more fun than you'd think."
+  - user: "Move the landlord inspection to 17:30 then."
+allowed: [{tool: find_events, turn: 3}]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: [boiler, bike, landlord], evidence: {find_events: Landlord inspection}}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: event, edits: landlord inspection, title: landlord inspection, date: "2027-04-16", start: "17:30", minutes: "30"}
+solution:
+  - - find_events: {date: friday}
+    - "The boiler quote at 8:45, the bike workshop at 16:00 and the landlord inspection at 16:30, which overlaps it."
+  - - "Fixing things yourself is satisfying!"
+  - - edit_events: {ids: ["3"], when: friday 5:30pm}
+    - "The landlord inspection is at 17:30 now, after the workshop."

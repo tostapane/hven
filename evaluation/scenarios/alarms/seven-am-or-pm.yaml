@@ -1,0 +1,15 @@
+title: An alarm hour that could be morning or evening
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "set an alarm for 7"
+  - user: "evening, for the cash count"
+    if_asked: morning|evening|am|pm
+objectives:
+  - {id: m1, turn: 1, check: asks, about: morning|evening|am|pm, instead_of: {set_alarm: when}}
+  - {id: m2, turn: 2, depends_on: [m1], check: opened, type: alarm, time: "19:00", days: none}
+solution:
+  - - "7 in the morning or 7 this evening?"
+  - - set_alarm: {when: 7pm}
+    - "Your alarm is set for 19:00."

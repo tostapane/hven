@@ -1,0 +1,12 @@
+title: Ingredients from a recipe onto a list
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: Check my bisi bele bath recipe and put the toor dal and tamarind on my shopping list.
+objectives:
+  - {id: list, check: list, list: shopping, items: [toor dal, tamarind], evidence: {read_file: [toor dal, tamarind]}}
+solution:
+  - - read_file: {file: bisi bele bath}
+    - add_to_list: {list: shopping, items: [toor dal, tamarind]}
+    - Toor dal and tamarind are on your shopping list. The recipe takes 3/4 cup of dal.

@@ -1,0 +1,23 @@
+title: Amounts from a file, a total and a note
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: how much did i spend on glasses this year?
+  - user: and the dentist?
+  - user: what's the total of all three receipts?
+  - user: put that total in a note for my tax return
+allowed: [{tool: calculate, turn: 3}]
+objectives:
+  - {id: glasses, turn: 1, check: answer_amount, expected: "320", evidence: {read_file: "320"}}
+  - {id: dentist, turn: 2, check: answer_amount, expected: "180", evidence: {read_file: Dentist}}
+  - {id: total, turn: 3, check: answer_amount, expected: "900", evidence: {read_file: Gym}}
+  - {id: note, turn: 4, depends_on: [total], check: note, text: [tax], amount: "900"}
+solution:
+  - - read_file: {file: tax receipts}
+    - Your receipts say 320 euros for glasses.
+  - - 180 euros for the dentist.
+  - - calculate: {expression: 180 + 320 + 400}
+    - 900 euros, with the gym's 400.
+  - - add_note: {text: "Tax return: receipts total 900 EUR (dentist 180, glasses 320, gym 400)"}
+    - Saved.

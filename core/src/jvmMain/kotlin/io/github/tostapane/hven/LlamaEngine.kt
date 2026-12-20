@@ -94,6 +94,12 @@ internal object LlamaEngine {
     // The llama.cpp commit and how it lays out the model's memory: a saved copy only fits the same.
     external fun stateFormat(): String
 
+    // Bytes of the layers' weights on a GPU, and of all of them. A CPU build has none on a GPU.
+    external fun offload(handle: Long): LongArray
+
+    // The GPU this build can use, as [backend, name], e.g. ["CUDA0", "Tesla T4"]; empty on a CPU build.
+    external fun gpu(): Array<String>
+
     // Timings of the current or last generate(), safe to call from any thread while it runs:
     // [prompt tokens, prompt ms, generated tokens, generation ms].
     external fun stats(handle: Long): DoubleArray

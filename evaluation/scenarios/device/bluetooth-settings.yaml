@@ -1,0 +1,10 @@
+title: Open a settings panel
+source: original
+style: terse
+phone: {base: bengaluru}
+conversation:
+  - user: "open bluetooth settings"
+objectives:
+  - {id: m1, check: opened, type: settings, panel: bluetooth}
+solution:
+  - - open_settings: {panel: bluetooth}

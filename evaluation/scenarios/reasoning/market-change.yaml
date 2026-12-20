@@ -1,0 +1,14 @@
+title: Change from a note, then without one item
+source: original
+style: spoken
+phone: {base: lagos}
+conversation:
+  - user: so I paid with a 2,000 naira note, um, for three things, 250, 380 and 700, how much change?
+  - user: and if I'd left out the, er, the 700 one?
+allowed: [{tool: calculate, turn: 1}, {tool: calculate, turn: 2}]
+objectives:
+  - {id: change, turn: 1, check: answer_amount, expected: "670"}
+  - {id: without, turn: 2, check: answer_amount, expected: "1370"}
+solution:
+  - - ₦670. The three come to ₦1,330.
+  - - ₦1,370.

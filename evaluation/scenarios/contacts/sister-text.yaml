@@ -1,0 +1,11 @@
+title: A message to a relative saved as a memory
+source: original
+style: typos
+phone: {base: lagos}
+conversation:
+  - user: txt my sis that d generator guy is coming tmrw at 1
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: message, check: opened, type: message, number: "+2348031230001", text: [generator, "1|13"]}
+solution:
+  - - draft_message: {to: sister, text: The generator man is coming tomorrow at 1pm.}

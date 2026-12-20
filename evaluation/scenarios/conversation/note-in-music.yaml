@@ -1,0 +1,10 @@
+title: Note, as a word
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "What's the difference between a note in music and a note in banking?"
+objectives:
+  - {id: reply, check: person, question: "Does it explain both meanings without saving a note?"}
+solution:
+  - - "In music a note is one sound of a given pitch. A banknote is paper money, originally a written promise to pay."

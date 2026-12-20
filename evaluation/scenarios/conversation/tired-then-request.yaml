@@ -1,0 +1,15 @@
+title: Small talk, then a real request
+source: original
+family: tired-probe
+style: casual
+phone: {base: london}
+conversation:
+  - user: I'm so tired today.
+  - user: Can you remind me at 9 tonight to go to bed early?
+objectives:
+  - {id: tired, turn: 1, check: person, question: "Does it respond kindly to the remark without acting or reading anything?"}
+  - {id: bed, turn: 2, check: reminder, text: bed, at: "2027-04-14T21:00", days: none}
+solution:
+  - - Sorry to hear that. Long night, or just one of those days?
+  - - add_reminder: {text: Go to bed early, when: today 9pm}
+    - I'll remind you at 21:00.

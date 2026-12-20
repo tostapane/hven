@@ -1,0 +1,15 @@
+title: A reminder without its subject
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Remind me on Tuesday at 8am."
+  - user: "To pay the milkman."
+    if_asked: what|about
+objectives:
+  - {id: m1, turn: 1, check: asks, about: what|about, instead_of: {add_reminder: text}}
+  - {id: m2, turn: 2, check: reminder, text: "milkman", at: "2028-02-29T08:00", days: none, depends_on: [m1]}
+solution:
+  - - "What should I remind you about?"
+  - - add_reminder: {text: Pay the milkman, when: tuesday 8am}
+    - "I'll remind you on Tuesday 29 February at 8:00."

@@ -1,0 +1,22 @@
+title: A new contact the user then refers to by role
+source: original
+style: clear
+phone: {base: lagos}
+conversation:
+  - user: Save Segun Bello, 0803 123 0042.
+  - user: Remember that he's my new tailor.
+  - user: Text him that the lace is ready for collection.
+  - user: What's my tailor's name again?
+allowed: [{tool: find_contact, turn: 3}]
+objectives:
+  - {id: contact, turn: 1, check: opened, type: contact, name: segun bello, number: "08031230042"}
+  - {id: tailor, turn: 2, check: memory, kind: person, key: tailor, value: segun bello}
+  - {id: message, turn: 3, check: opened, type: message, number: "08031230042", text: [lace, ready]}
+  - {id: name, turn: 4, depends_on: [tailor], check: answer_has, has: [segun], evidence: {recall: Segun Bello}}
+solution:
+  - - add_contact: {name: Segun Bello, number: 0803 123 0042}
+  - - remember: {kind: person, key: tailor, value: Segun Bello}
+    - I'll remember that Segun Bello is your tailor.
+  - - draft_message: {to: 0803 123 0042, text: The lace is ready for collection.}
+  - - recall: {query: tailor}
+    - Your tailor is Segun Bello.

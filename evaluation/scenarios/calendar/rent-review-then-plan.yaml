@@ -1,0 +1,14 @@
+title: An event, then the user's plan
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "When is my rent review call?"
+  - user: "I'm going to ask for a smaller increase this time."
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: ["11:00|11am|11 am"], evidence: {find_events: Rent review}}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - find_events: {date: today, until: +1mo, query: rent review}
+    - "Tuesday the 20th at 11:00."
+  - - "Good idea. Having local rents to hand helps."

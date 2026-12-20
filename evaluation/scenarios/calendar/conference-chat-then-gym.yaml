@@ -1,0 +1,18 @@
+title: An event, a remark, then another day
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "When is the conference?"
+  - user: "Milan in December is grey but lovely."
+  - user: "Am I free on Friday at 6pm?"
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: ["7|monday"], evidence: {find_events: Conference}}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: answer_has, has: [gym], evidence: {find_events: Gym}}
+solution:
+  - - find_events: {date: today, until: +2w, query: conference}
+    - "Monday 7 December, all day, in Milan."
+  - - "And the Christmas lights make up for the grey."
+  - - find_events: {date: friday}
+    - "No, you have the gym at 18:00."

@@ -1,0 +1,19 @@
+title: Five goals in one evening message
+source: original
+style: terse
+phone: {base: bengaluru}
+conversation:
+  - user: "volume 40, coconut on shopping, remind me tomorrow 7am to call the tanker people, what's on thursday, and an 8 minute timer"
+objectives:
+  - {id: m1a, check: device, volume: "40"}
+  - {id: m1b, check: list, list: shopping, items: [coconut]}
+  - {id: m1c, check: reminder, text: "tanker", at: "2028-02-29T07:00", days: none}
+  - {id: m1d, check: answer_has, has: [lease], evidence: {find_events: Lease ends}}
+  - {id: m1e, check: opened, type: timer, seconds: "480"}
+solution:
+  - - volume: {percent: "40"}
+    - add_to_list: {list: shopping, items: [coconut]}
+    - add_reminder: {text: Call the tanker people, when: tomorrow 7am}
+    - find_events: {date: thursday}
+    - set_timer: {duration: 8m}
+    - "Volume 40%, coconut added, I'll remind you tomorrow at 7:00, your lease ends on Thursday, and the timer is running."

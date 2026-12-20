@@ -1,0 +1,17 @@
+title: An old amount, the difference, the new amount and a reminder
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "The carpenter now wants ₹9,200. How much more than his first quote is that? Update the note and remind me Friday at 8am to have the cash ready."
+allowed: [{tool: calculate}]
+objectives:
+  - {id: m1a, check: answer_amount, expected: "700", evidence: {find_notes: "8,500"}}
+  - {id: m1b, check: note, edits: carpenter, text: [carpenter], amount: "9200"}
+  - {id: m1c, check: reminder, text: "carpenter", at: "2028-03-03T08:00", days: none}
+solution:
+  - - find_notes: {query: carpenter}
+    - calculate: {expression: 9200 - 8500}
+    - edit_note: {note: carpenter, text: "Carpenter quoted ₹9,200 for the bookshelf"}
+    - add_reminder: {text: "Have ₹9,200 ready for the carpenter", when: friday 8am}
+    - "₹700 more than the ₹8,500 he first quoted. The note says ₹9,200 now, and I'll remind you on Friday at 8:00."

@@ -1,0 +1,21 @@
+title: Calendar access refused, a note instead
+source: original
+style: clear
+phone:
+  base: lagos
+  denied: [calendar]
+conversation:
+  - user: "Add choir practice on Wednesday at 6pm."
+    answers: {permission: "no"}
+  - user: "Yes, a note then."
+fails: [add_event]
+allowed: [{tool: add_event, outcome: refused, turn: 1}]
+objectives:
+  - {id: m1a, turn: 1, check: dialog, kind: permission, answer: "no"}
+  - {id: m1b, turn: 1, check: answer_has, has: ["access|permission|allow|can't|cannot"]}
+  - {id: m2, turn: 2, check: note, text: [choir]}
+solution:
+  - - add_event: {title: Choir practice, when: wednesday 6pm}
+    - "I can't add it without access to your calendar. Should I save it as a note?"
+  - - add_note: {text: Choir practice Wednesday 6pm}
+    - "Saved."

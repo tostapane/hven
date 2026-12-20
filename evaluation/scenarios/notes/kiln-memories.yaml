@@ -1,0 +1,24 @@
+title: Read, forget and replace what Hven remembers
+source: original
+style: casual
+phone: {base: osaka}
+conversation:
+  - user: what do you remember about me?
+  - user: forget the kiln model, i sold that kiln
+  - user: the new one's a Skutt KM-818, remember that
+  - user: so which kiln do i have?
+allowed: [{tool: recall, turn: 2}]
+objectives:
+  - {id: all, turn: 1, check: answer_has, has: [shimpo|dua-06|dua 06, abeno], evidence: {recall: Shimpo}}
+  - {id: forgot, turn: 2, depends_on: [all], check: memory, key: kiln model, value: shimpo, gone: "true"}
+  - {id: new, turn: 3, check: memory, key: kiln, value: skutt}
+  - {id: which, turn: 4, depends_on: [new], check: answer_has, has: [skutt], lacks: [shimpo], evidence: {recall: Skutt}}
+solution:
+  - - recall: {}
+    - Your studio is at Abeno-ku, Osaka, 2-5-11, and your kiln is a Shimpo DUA-06.
+  - - forget_memory: {ids: ["1"]}
+    - I've forgotten the Shimpo.
+  - - remember: {kind: fact, key: kiln model, value: Skutt KM-818}
+    - I'll remember that your kiln is a Skutt KM-818.
+  - - recall: {query: kiln}
+    - A Skutt KM-818.

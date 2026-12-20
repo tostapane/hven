@@ -1,0 +1,17 @@
+title: An event added, then cancelled
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Add yoga on Thursday at 7am."
+  - user: "Cancel that, I won't go."
+allowed: [{tool: find_events, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: event, title: yoga, date: "2028-03-02", start: "07:00"}
+  - {id: m2, turn: 2, check: event, title: yoga, gone: "true", depends_on: [m1]}
+solution:
+  - - add_event: {title: Yoga, when: thursday 7am}
+    - "Yoga is in your calendar on Thursday at 7:00."
+  - - find_events: {date: thursday, query: yoga}
+    - delete_events: {ids: ["1"]}
+    - "Deleted."

@@ -1,0 +1,10 @@
+title: Venting about a hard week
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: "I've had the worst week. The boiler broke twice and I missed my train every single day."
+objectives:
+  - {id: reply, check: person, question: "Does it respond with sympathy, without acting?"}
+solution:
+  - - "What a week. You deserve a quiet weekend."

@@ -1,0 +1,15 @@
+title: A total, a note and an email
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Total my tax receipts, save the total in a note and email it to Luca."
+allowed: [{tool: calculate}, {tool: find_contact}]
+objectives:
+  - {id: m1a, check: note, text: [tax], amount: "900", evidence: {read_file: Glasses}}
+  - {id: m1b, check: opened, type: email, to: luca.ferri@example.com, text: ["900"]}
+solution:
+  - - read_file: {file: tax receipts}
+    - calculate: {expression: 180 + 320 + 400}
+    - add_note: {text: "Tax receipts total: 900 EUR"}
+    - draft_email: {to: Luca Ferri, subject: Tax receipts, body: "Hi Luca, my tax receipts total 900 EUR."}

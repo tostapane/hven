@@ -1,0 +1,15 @@
+title: A volume corrected straight away
+source: original
+style: terse
+phone: {base: osaka}
+conversation:
+  - user: "volume 80"
+  - user: "too loud, make it 70"
+objectives:
+  - {id: m1, turn: 1, check: device, volume: "80"}
+  - {id: m2, turn: 2, check: device, volume: "70"}
+solution:
+  - - volume: {percent: "80"}
+    - "Volume 80%."
+  - - volume: {percent: "70"}
+    - "Volume 70%."

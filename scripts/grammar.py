@@ -63,8 +63,16 @@ def value(model, schema, shape=None, item=False, empty=False):
     for char in ('"', "'") if model == "lfm25" else ('"',):
         quote = json.dumps(char)
         text = content or '[^' + quote[1:-1] + r'\\<\n]' + length
+        if char == "'" and not content:
+            text = apostrophes(length)
         choices.append(f"{quote} {text} {quote}")
     return "(" + " | ".join(choices) + ")"
+
+
+# LFM's template writes 'I'll call you' without escaping. Inside single quotes an apostrophe is text unless "," ")" or
+# "]" follows, which only a closing quote can have. One more apostrophe can end the text: 'the Joneses''.
+def apostrophes(length):
+    return r'''(([^'\\<\n] | "'" [^'\\<\n,)\]])''' + length + r''' "'"? | "'")'''
 
 
 # Each possible first argument gets one alternative. Later arguments carry their own separators.

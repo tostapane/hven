@@ -1,0 +1,17 @@
+title: A file that can't be read here, then opened
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Read march-invoice.pdf to me."
+  - user: "Yes, open it."
+    if_asked: open
+fails: [read_file]
+allowed: [{tool: find_files, turn: 1}, {tool: find_files, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: ["pdf|text"], evidence: {read_file: march-invoice.pdf}, outcome: error}
+  - {id: m2, turn: 2, check: opened, type: open_file, file: march-invoice.pdf}
+solution:
+  - - read_file: {file: march-invoice.pdf}
+    - "I can only read text files, not PDFs. Should I open it instead?"
+  - - open_file: {file: march-invoice.pdf}

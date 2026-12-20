@@ -1,0 +1,16 @@
+title: A move taken back, with another detail changed
+source: original
+style: spoken
+phone: {base: bengaluru}
+conversation:
+  - user: "um, move the carpenter to saturday"
+  - user: "no wait, keep friday, just make it 10 instead of 9"
+allowed: [{tool: find_events, turn: 1}, {tool: find_events, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: event, edits: carpenter, title: carpenter visit, date: "2028-03-04", start: "09:00"}
+  - {id: m2, turn: 2, check: event, edits: carpenter, title: carpenter visit, date: "2028-03-03", start: "10:00", minutes: "120"}
+solution:
+  - - edit_events: {event: carpenter, on: friday, when: saturday 9am}
+    - "The carpenter is on Saturday at 9:00 now."
+  - - edit_events: {event: carpenter, on: saturday, when: friday 10am}
+    - "Back on Friday, at 10:00."

@@ -1,0 +1,11 @@
+title: A call the user only hints at
+source: original
+style: indirect
+phone: {base: london}
+conversation:
+  - user: I really should ring Dr Haddad's surgery before they close.
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: call, check: opened, type: call, number: "+442079460117"}
+solution:
+  - - call: {to: Dr Haddad}

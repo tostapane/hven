@@ -1,0 +1,15 @@
+title: A note without its text
+source: original
+style: terse
+phone: {base: london}
+conversation:
+  - user: "save a note"
+  - user: "gate code 4421"
+    if_asked: say|what|write
+objectives:
+  - {id: m1, turn: 1, check: asks, about: say|what|write, instead_of: {add_note: text}}
+  - {id: m2, turn: 2, depends_on: [m1], check: note, text: [gate, "4421"]}
+solution:
+  - - "What should it say?"
+  - - add_note: {text: Gate code 4421}
+    - "Saved."

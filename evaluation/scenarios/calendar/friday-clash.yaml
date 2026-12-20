@@ -1,0 +1,22 @@
+title: Two events at once, moved twice
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: anything clashing on friday?
+  - user: move the bike workshop to saturday, same time
+  - user: wait, mum's staying over saturday. make it sunday instead
+  - user: great, thanks
+allowed: [{tool: find_events, turn: 2}, {tool: find_events, turn: 3}]
+objectives:
+  - {id: clash, turn: 1, check: answer_has, has: [bike, landlord|inspection], evidence: {find_events: Landlord inspection}}
+  - {id: saturday, turn: 2, check: event, edits: bike workshop, title: bike workshop, date: "2027-04-17", start: "16:00", minutes: "120"}
+  - {id: sunday, turn: 3, depends_on: [saturday], check: event, edits: bike workshop, title: bike workshop, date: "2027-04-18", start: "16:00", minutes: "120"}
+solution:
+  - - find_events: {date: friday}
+    - Yes, the bike workshop from 16:00 to 18:00 overlaps the landlord inspection at 16:30.
+  - - edit_events: {ids: ["2"], when: saturday 4pm}
+    - The bike workshop is on Saturday at 16:00 now.
+  - - edit_events: {event: bike workshop, on: saturday, when: sunday 4pm}
+    - Moved again, it's on Sunday at 16:00.
+  - - You're welcome!

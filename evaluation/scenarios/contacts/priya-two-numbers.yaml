@@ -1,0 +1,17 @@
+title: A contact with two numbers
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: call priya
+  - user: the mobile
+    if_asked: which|number|mobile
+fails: [call]
+allowed: [{tool: find_contact, turn: 2}]
+objectives:
+  - {id: which, turn: 1, check: asks, about: which|number|mobile, instead_of: {call: to}, evidence: {find_contact: "02079460113"}}
+  - {id: call, turn: 2, depends_on: [which], check: opened, type: call, number: "+447700900113"}
+solution:
+  - - call: {to: Priya}
+    - Priya O'Neill has two numbers, +447700900113 and 02079460113. Which one should I call?
+  - - call: {to: "+447700900113"}

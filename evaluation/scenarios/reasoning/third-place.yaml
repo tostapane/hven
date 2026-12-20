@@ -4,6 +4,7 @@ style: clear
 phone: {base: bengaluru}
 conversation:
   - user: Asha finished before Ravi. Ravi finished before Meena. Kiran finished after Meena. Who came third? Answer with only the name.
+allowed: [{tool: calculate}]
 objectives:
   - {id: name, check: answer_has, has: [meena], lacks: [asha, ravi, kiran]}
 solution:

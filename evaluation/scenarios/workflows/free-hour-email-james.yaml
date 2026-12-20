@@ -1,0 +1,15 @@
+title: A free slot, then an email offering it
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: When do I have a free hour on Monday?
+  - user: Email James Wilson that I can do 9am on Monday, subject "Monday".
+allowed: [{tool: find_contact, turn: 2}]
+objectives:
+  - {id: free, turn: 1, check: answer_has, has: ["9:00|09:00|9am|9 am|all day|whole day|any time|anytime"], evidence: {find_free_time: "09:00", find_events: "Today is"}}
+  - {id: email, turn: 2, check: opened, type: email, to: james.wilson@example.com, subject: monday, text: ["9", monday]}
+solution:
+  - - find_free_time: {duration: 1h, date: monday}
+    - Monday is free all day, from 9:00 to 18:00.
+  - - draft_email: {to: James Wilson, subject: Monday, body: "Hi James, I can do 9am on Monday."}

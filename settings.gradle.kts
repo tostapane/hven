@@ -17,6 +17,8 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "hven"
-include(":app", ":core", ":simulation", ":evaluation")
+include(":core", ":simulation", ":evaluation")
+// The app needs an Android SDK. A computer without one, like a Kaggle session, builds the rest with ./gradlew -PnoApp.
+if (!providers.gradleProperty("noApp").isPresent) include(":app")
 project(":simulation").projectDir = file("evaluation/simulation")
 project(":evaluation").projectDir = file("evaluation/runner")

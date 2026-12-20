@@ -1,0 +1,17 @@
+title: A device change, a list item, a time elsewhere and a reminder
+source: original
+style: terse
+phone: {base: lagos}
+conversation:
+  - user: "volume 50, receipt book on the stall list, time in london?, and remind me at 7pm to count the cash"
+objectives:
+  - {id: m1a, check: device, volume: "50"}
+  - {id: m1b, check: list, list: stall, items: [receipt book]}
+  - {id: m1c, check: answer_has, has: ["7:15|07:15"], evidence: {time_in: "07:15"}}
+  - {id: m1d, check: reminder, text: "cash", at: "2027-01-30T19:00", days: none}
+solution:
+  - - volume: {percent: "50"}
+    - add_to_list: {list: stall, items: [receipt book]}
+    - time_in: {place: London}
+    - add_reminder: {text: Count the cash, when: today 7pm}
+    - "Volume 50%, receipt book added, it's 7:15 in London, and I'll remind you at 19:00."

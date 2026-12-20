@@ -307,7 +307,7 @@ class ToolsTest {
         assertTrue(run("read_file(file='march invoice')").line.startsWith("Several files match"))
         assertTrue(run("read_file(file='bugdet 2026')").line.let { it.startsWith("No file name has all the words") && "budget_2026.md" in it })
         assertEquals(null, trace.target)
-        run("share_file(file='tax return')")
+        run("share_file(file='tax return 2025')")
         assertEquals("Share:\nTax return 2025.txt (Documents/hven-test/Taxes/)", (asked.single() as ToolResult.NeedsConfirmation).summary)
         assertEquals(1, opened.size)
     }

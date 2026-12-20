@@ -1,0 +1,11 @@
+title: An address with an accented name
+source: original
+style: terse
+phone: {base: london}
+conversation:
+  - user: zoë's email?
+objectives:
+  - {id: email, check: answer_has, has: [zoe.b@example.com], evidence: {find_contact: zoe.b@example.com}}
+solution:
+  - - find_contact: {name: Zoë}
+    - It's zoe.b@example.com.

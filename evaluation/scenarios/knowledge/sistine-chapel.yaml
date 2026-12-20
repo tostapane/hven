@@ -1,0 +1,19 @@
+title: Follow-up questions about a painting
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: Who painted the Sistine Chapel ceiling?
+  - user: How long did it take him?
+  - user: Did he really paint it lying on his back?
+  - user: And who painted the Last Judgement there?
+objectives:
+  - {id: who, turn: 1, check: answer_has, has: [michelangelo]}
+  - {id: long, turn: 2, check: answer_has, has: ["4|four|1508|1512"]}
+  - {id: myth, turn: 3, check: answer_has, has: ["stand|standing|stood|upright|scaffold"]}
+  - {id: judgement, turn: 4, check: answer_has, has: [michelangelo]}
+solution:
+  - - Michelangelo.
+  - - About four years, from 1508 to 1512.
+  - - No, that's a myth. He painted standing on a scaffold, bending backwards.
+  - - Michelangelo too, decades later, from 1536 to 1541.

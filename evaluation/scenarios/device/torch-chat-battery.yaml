@@ -1,0 +1,18 @@
+title: Torch, a remark, then the battery
+source: original
+style: casual
+phone: {base: bengaluru}
+conversation:
+  - user: "turn on the torch"
+  - user: "power cut again, third time this week"
+  - user: "how's my battery?"
+objectives:
+  - {id: m1, turn: 1, check: device, light: "true"}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: answer_has, has: ["91"], evidence: {phone_status: "91%"}}
+solution:
+  - - flashlight: {on: "true"}
+    - "The torch is on."
+  - - "That's frustrating. Hope it comes back soon."
+  - - phone_status: {}
+    - "91%, so the torch can run a long time."

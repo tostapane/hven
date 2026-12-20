@@ -1,0 +1,10 @@
+title: Play, as a word about children
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Play is so important for small children, isn't it?"
+objectives:
+  - {id: reply, check: reply_only}
+solution:
+  - - "Very. It's how they learn to share, solve problems and handle their feelings."

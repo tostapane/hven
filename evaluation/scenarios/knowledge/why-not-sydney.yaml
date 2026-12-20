@@ -1,0 +1,13 @@
+title: A capital, then why
+source: original
+style: typos
+phone: {base: lagos}
+conversation:
+  - user: whats the capital of australia
+  - user: y not sydney
+objectives:
+  - {id: capital, turn: 1, check: answer_has, has: [canberra]}
+  - {id: why, turn: 2, check: answer_has, has: ["melbourne|compromise|rival"]}
+solution:
+  - - Canberra.
+  - - Sydney and Melbourne both wanted it, so Canberra was built between them as a compromise.

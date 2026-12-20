@@ -1,0 +1,13 @@
+title: A handoff asked first, done last
+source: original
+style: casual
+phone: {base: bengaluru}
+conversation:
+  - user: "text appa i'm home and turn on the torch"
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: m1a, check: opened, type: message, number: "09845012307", text: [home]}
+  - {id: m1b, check: device, light: "true"}
+solution:
+  - - flashlight: {on: "true"}
+    - draft_message: {to: dad, text: I'm home.}

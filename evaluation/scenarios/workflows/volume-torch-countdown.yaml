@@ -1,0 +1,15 @@
+title: Two device changes and a reminder past 23:00
+source: original
+style: terse
+phone: {base: osaka}
+conversation:
+  - user: "volume 30, torch on, and remind me at 23:50 to watch the countdown"
+objectives:
+  - {id: m1a, check: device, volume: "30"}
+  - {id: m1b, check: device, light: "true"}
+  - {id: m1c, check: reminder, text: "countdown", at: "2026-12-31T23:50", days: none}
+solution:
+  - - volume: {percent: "30"}
+    - flashlight: {on: "true"}
+    - add_reminder: {text: Watch the countdown, when: today 11:50pm}
+    - "Volume 30%, torch on, and I'll remind you at 23:50."

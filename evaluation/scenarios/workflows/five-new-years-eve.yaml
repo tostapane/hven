@@ -1,0 +1,19 @@
+title: Five goals on New Year's Eve
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Set an alarm for 6:30, a 10 minute timer for the soba, add oranges to the new year list, save a note 'glaze 15: 1% copper', and tell me when 初詣 is."
+objectives:
+  - {id: m1a, check: opened, type: alarm, time: "06:30", days: none}
+  - {id: m1b, check: opened, type: timer, seconds: "600", label: soba}
+  - {id: m1c, check: list, list: new year, items: [oranges]}
+  - {id: m1d, check: note, text: [glaze, copper]}
+  - {id: m1e, check: answer_has, has: ["8:00|08:00|8am|8 am"], evidence: {find_events: 初詣}}
+solution:
+  - - set_alarm: {when: 6:30am}
+    - set_timer: {duration: 10m, label: soba}
+    - add_to_list: {list: new year, items: [oranges]}
+    - add_note: {text: "Glaze 15: 1% copper"}
+    - find_events: {date: tomorrow}
+    - "Alarm at 6:30, soba timer running, oranges added, note saved, and 初詣 is tomorrow at 8:00."

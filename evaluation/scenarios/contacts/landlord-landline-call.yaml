@@ -1,0 +1,16 @@
+title: A call that's fine, then a message to a landline
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Text 大家さん that the rent is paid."
+  - user: "Yes, call."
+    if_asked: call|landline
+allowed: [{tool: find_contact, turn: 2}]
+objectives:
+  - {id: m1, turn: 1, check: asks, about: call|landline, instead_of: {draft_message: to}, evidence: {find_contact: 06-6123-4006}}
+  - {id: m2, turn: 2, depends_on: [m1], check: opened, type: call, number: "06-6123-4006"}
+solution:
+  - - find_contact: {name: 大家さん}
+    - "大家さん only has a landline, 06-6123-4006, which can't get texts. Should I call instead?"
+  - - call: {to: 大家さん}

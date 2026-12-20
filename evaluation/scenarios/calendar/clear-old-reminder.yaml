@@ -1,0 +1,16 @@
+title: Delete a reminder by the id a list showed
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: what reminders have i got?
+  - user: bin the tyre one, i swapped them already
+allowed: [{tool: find_reminders, turn: 2}]
+objectives:
+  - {id: list, turn: 1, check: answer_has, has: [recycling, tyres], evidence: {find_reminders: winter tyres}}
+  - {id: gone, turn: 2, depends_on: [list], check: reminder, text: tyres, gone: "true"}
+solution:
+  - - find_reminders: {}
+    - Two, taking the recycling out tomorrow at 20:00 and swapping the winter tyres on the 26th at 10:00.
+  - - delete_reminders: {ids: ["4"]}
+    - The tyre reminder is gone.

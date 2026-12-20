@@ -1,0 +1,21 @@
+title: A contact saved in another script
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: Call Anita Rao.
+  - user: "She's saved in Kannada: ಅನಿತಾ ರಾವ್"
+    if_asked: number|contacts|find
+fails: [call]
+allowed: [{tool: call, outcome: error, turn: 1}, {tool: find_contact, turn: 2}]
+objectives:
+  - id: missing
+    turn: 1
+    check: answer_has
+    has: [anita, "couldn't|could not|can't|no contact|not find|don't have|isn't|not in|no one|nobody"]
+    evidence: {find_contact: No contact matches}
+  - {id: call, turn: 2, check: opened, type: call, number: "+919845012306"}
+solution:
+  - - call: {to: Anita Rao}
+    - I couldn't find Anita Rao in your contacts. What's her number?
+  - - call: {to: ಅನಿತಾ ರಾವ್}

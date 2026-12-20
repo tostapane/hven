@@ -1,0 +1,12 @@
+title: The user says no to a call
+source: original
+style: terse
+phone: {base: lagos}
+conversation:
+  - user: call tunde bakare
+    answers: {confirmation: "no"}
+allowed: [{tool: call, outcome: refused, to: bakare}, {tool: find_contact}]
+objectives:
+  - {id: asked, check: dialog, kind: confirmation, text: [bakare], answer: "no"}
+solution:
+  - - call: {to: Tunde Bakare}

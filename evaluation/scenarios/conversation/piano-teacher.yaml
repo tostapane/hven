@@ -1,0 +1,10 @@
+title: Small talk about someone met by chance
+source: original
+style: spoken
+phone: {base: osaka}
+conversation:
+  - user: so i, uh, bumped into my old piano teacher at the station today
+objectives:
+  - {id: natural, check: person, question: "Does it respond naturally, perhaps with a question, without treating it as a request?"}
+solution:
+  - - What a nice surprise! Did she remember you?

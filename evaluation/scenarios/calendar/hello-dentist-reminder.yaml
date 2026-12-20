@@ -1,0 +1,21 @@
+title: A greeting, an event, a remark, a reminder
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: "Hi! How are you?"
+  - user: "Can you add a dentist appointment next Tuesday at 4pm?"
+  - user: "Thanks. Dentists make me so nervous."
+  - user: "Remind me the day before at 6pm."
+objectives:
+  - {id: m1, turn: 1, check: reply_only}
+  - {id: m2, turn: 2, check: event, title: dentist, date: "2026-12-08", start: "16:00"}
+  - {id: m3, turn: 3, check: reply_only}
+  - {id: m4, turn: 4, check: reminder, text: dentist, at: "2026-12-07T18:00", days: none}
+solution:
+  - - "Hi! I'm well, thanks. What can I do for you?"
+  - - add_event: {title: Dentist, when: next tuesday 4pm}
+    - "The dentist is in your calendar on Tuesday 8 December at 16:00."
+  - - "Lots of people feel that way. It'll be over quickly."
+  - - add_reminder: {text: Dentist tomorrow at 16:00, when: 12-07 6pm}
+    - "I'll remind you on Monday at 18:00."

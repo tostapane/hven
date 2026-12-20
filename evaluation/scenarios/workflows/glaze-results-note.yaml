@@ -1,0 +1,12 @@
+title: A note made from a file
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: Save my glaze test results as a note.
+objectives:
+  - {id: note, check: note, text: [copper, good], evidence: {read_file: [copper, good]}}
+solution:
+  - - read_file: {file: glaze tests}
+    - add_note: {text: "Glaze tests: 12, 2% copper, good. 13, 3% copper, runs. 14, 5% copper, too green."}
+    - Saved the glaze test results as a note.

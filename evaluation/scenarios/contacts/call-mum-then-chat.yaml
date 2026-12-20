@@ -1,0 +1,14 @@
+title: A call, then a remark
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: "Call Mum."
+  - user: "She always talks for an hour, haha."
+allowed: [{tool: find_contact, turn: 1}]
+objectives:
+  - {id: first, turn: 1, check: opened, type: call, number: "+447700900116"}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - call: {to: mum}
+  - - "Ha, hope you had a cup of tea ready!"

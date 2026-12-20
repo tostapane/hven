@@ -1,0 +1,14 @@
+title: A day, then a plan
+source: original
+style: casual
+phone: {base: london}
+conversation:
+  - user: "anything on saturday?"
+  - user: "mum's coming, I'd better tidy up"
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: [mum], evidence: {find_events: Mum staying over}}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - find_events: {date: saturday}
+    - "Your mum is staying over, all day."
+  - - "Good luck! Start with the spare room."

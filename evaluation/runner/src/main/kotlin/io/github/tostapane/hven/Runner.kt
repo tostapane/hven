@@ -1,7 +1,8 @@
 // Runs Hven's agent on a computer with the simulated phone, for evaluation/scripts/. Its only argument is a JSON object:
 // {"model": "qwen", "models": "models", "cache": "/tmp/hven", "prompt": "A", "seed": 42, "clock": "2026-12-02T10:00", "context": 8192}.
 // Only for experiments (Thinking.kt): "thinking": "cap:128" limits the reasoning. "after_action" limits the reply after an action that
-// worked, by default like "thinking".
+// worked, by default like "thinking". "environment" names the computer (default "laptop"); "gpu": true refuses to start
+// unless every layer runs on the GPU.
 // It writes a setup line, then reads one case per line and writes one record for each, as the debug app does on a phone.
 package io.github.tostapane.hven
 
@@ -47,15 +48,19 @@ suspend fun main(args: Array<String>) {
 
     val llama = LlamaModel(config, file, limits, catalog, cache)
     val loadError = llama.load()
-    val error = loadError ?: llama.start()
+    val gpu = if (loadError == null) llama.gpu() else null
+    val offloaded = gpu?.get("offloaded")?.jsonPrimitive?.boolean == true
+    val error = loadError ?: if (options.flag("gpu") && !offloaded) "Not every layer is on the GPU: ${gpu ?: "this is a CPU build"}" else llama.start()
     write {
         put("time_ms", System.currentTimeMillis())
         llama.settings().forEach { (name, value) -> put(name, value) }
         if (loadError == null) llama.loaded().forEach { (name, value) -> put(name, value) }
         put("texts", llama.texts())
-        put("environment", "laptop")
+        put("environment", options.find("environment") ?: "laptop")
         put("backend", "cpu")
-        put("os", "${System.getProperty("os.name")} ${System.getProperty("os.version")} ${System.getProperty("os.arch")}")
+        gpu?.forEach { (name, value) -> put(name, value) }
+        put("os", "${System.getProperty("os.name")} ${System.getProperty("os.arch")}")
+        put("kernel", System.getProperty("os.version"))
         put("time_zone", ZoneId.systemDefault().id)
         thinking?.let { put("thinking", "${it.ordinary ?: "unrestricted"}"); put("after_action", "${it.afterAction}") }
         put("ready", error == null)

@@ -1,0 +1,15 @@
+title: A conversion, then a remark
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Convert 30 cm to inches."
+  - user: "I never got used to inches."
+allowed: [{tool: calculate, turn: 1}, {tool: convert, turn: 1}]
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: ["11.81|11.8"]}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - convert: {value: "30", from_unit: cm, to_unit: in}
+    - "30 cm is 11.81 inches."
+  - - "Understandable, centimetres are much tidier."

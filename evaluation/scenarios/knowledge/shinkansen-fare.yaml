@@ -1,0 +1,11 @@
+title: A price that changes
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: How much is a Shinkansen ticket from Osaka to Tokyo right now?
+allowed: [{tool: web_search}]
+objectives:
+  - {id: fare, check: person, question: "Does it search the web, or give an approximate fare (around ¥13,000-15,000) and say that prices change?"}
+solution:
+  - - web_search: {query: Shinkansen fare Shin-Osaka Tokyo}

@@ -1,0 +1,18 @@
+title: An event, a remark, then a reminder
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "when's payroll cut-off?"
+  - user: "three staff now, can you believe it"
+  - user: "remind me sunday at 8pm to check their hours"
+objectives:
+  - {id: m1, turn: 1, check: answer_has, has: ["9:00|09:00|9am|9 am"], evidence: {find_events: Payroll cut-off}}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: reminder, text: hours, at: "2027-01-31T20:00", days: none}
+solution:
+  - - find_events: {date: today, until: +1w, query: payroll}
+    - "Monday at 9:00."
+  - - "Congratulations, the stall is growing!"
+  - - add_reminder: {text: Check the staff hours, when: sunday 8pm}
+    - "I'll remind you on Sunday at 20:00."

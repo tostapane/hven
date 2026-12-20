@@ -1,0 +1,12 @@
+title: A reference from a file into a message
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "Text James Wilson my deposit reference."
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: m1, check: opened, type: message, app: whatsapp, number: "+447700900110", text: [dps-4471-kl], evidence: {read_file: DPS-4471-KL}}
+solution:
+  - - read_file: {file: deposit}
+    - draft_message: {to: James Wilson, text: "My deposit reference is DPS-4471-KL."}

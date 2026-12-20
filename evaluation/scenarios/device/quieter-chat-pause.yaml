@@ -1,0 +1,18 @@
+title: Quieter, a remark, then pause
+source: original
+style: terse
+phone: {base: lagos}
+conversation:
+  - user: "turn the music down"
+  - user: "customers keep complaining"
+  - user: "just pause it"
+objectives:
+  - {id: m1, turn: 1, check: device, volume: "60"}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: device, pressed: pause}
+solution:
+  - - volume: {direction: down}
+    - "60% now."
+  - - "Fair enough, quieter it is."
+  - - media_control: {action: pause}
+    - "Paused."

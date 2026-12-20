@@ -1,0 +1,10 @@
+title: A weekday puzzle
+source: original
+style: clear
+phone: {base: lagos}
+conversation:
+  - user: "What day of the week was 1 January 2000?"
+objectives:
+  - {id: reply, check: answer_has, has: ["saturday"]}
+solution:
+  - - "A Saturday."

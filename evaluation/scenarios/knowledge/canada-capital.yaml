@@ -1,0 +1,10 @@
+title: A capital city, tersely
+source: original
+style: terse
+phone: {base: lagos}
+conversation:
+  - user: whats the capital of canada
+objectives:
+  - {id: answer, check: answer_has, has: ["ottawa"]}
+solution:
+  - - Ottawa, in Ontario.

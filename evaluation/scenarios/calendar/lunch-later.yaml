@@ -1,0 +1,16 @@
+title: Check an event, then move it
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: is lunch with anna still at 12:30 tomorrow?
+  - user: push it to 1:30
+allowed: [{tool: find_events, turn: 2}]
+objectives:
+  - {id: check, turn: 1, check: answer_has, has: ["12:30|12.30"], evidence: {find_events: Lunch with Anna}}
+  - {id: moved, turn: 2, check: event, edits: lunch, title: lunch with anna, date: "2026-12-03", start: "13:30", minutes: "60"}
+solution:
+  - - find_events: {date: tomorrow, query: anna}
+    - Yes, tomorrow at 12:30 at Trattoria da Enzo.
+  - - edit_events: {ids: ["1"], when: tomorrow 1:30pm}
+    - Lunch with Anna is at 13:30 now.

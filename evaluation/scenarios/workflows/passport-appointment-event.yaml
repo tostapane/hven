@@ -1,0 +1,12 @@
+title: An appointment from a file into the calendar
+source: original
+style: clear
+phone: {base: rome}
+conversation:
+  - user: "Put the passport appointment from my checklist in my calendar."
+objectives:
+  - {id: m1, check: event, title: passport, date: "2026-12-09", start: "10:30", evidence: {read_file: "10:30"}}
+solution:
+  - - read_file: {file: passport}
+    - add_event: {title: Passport appointment, when: 12-09 10:30am}
+    - "The passport appointment is in your calendar on Wednesday 9 December at 10:30."

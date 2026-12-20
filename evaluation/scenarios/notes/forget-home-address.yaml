@@ -1,0 +1,13 @@
+title: Forget a memory before moving
+source: original
+style: casual
+phone: {base: bengaluru}
+conversation:
+  - user: "forget my home address, I'm moving out"
+allowed: [{tool: recall}]
+objectives:
+  - {id: m1, check: memory, key: home, gone: "true"}
+solution:
+  - - recall: {query: home}
+    - forget_memory: {ids: ["1"]}
+    - "Done, I've forgotten it."

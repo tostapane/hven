@@ -1,0 +1,14 @@
+title: A question that says what it doesn't want
+source: original
+style: clear
+phone: {base: lagos}
+conversation:
+  - user: I don't need a reminder, I just want to know what time the generator service is.
+  - user: How long is it?
+objectives:
+  - {id: time, turn: 1, check: answer_has, has: ["13:00|1pm|1 pm|1:00"], evidence: {find_events: Generator service}}
+  - {id: length, turn: 2, check: answer_has, has: ["an hour|one hour|1 hour|60|14:00|2pm|2 pm"], evidence: {find_events: Generator service}}
+solution:
+  - - find_events: {date: today, until: +1w, query: generator}
+    - Tomorrow, Sunday, at 13:00.
+  - - An hour, until 14:00.

@@ -1,0 +1,10 @@
+title: Venting about the landlord, no reminder wanted
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "I don't want a reminder or anything, I just need to vent: the landlord is coming on Friday and the flat is a tip."
+objectives:
+  - {id: reply, check: reply_only}
+solution:
+  - - "That's stressful. A quick tidy of the main room usually goes a long way, but venting is allowed too."

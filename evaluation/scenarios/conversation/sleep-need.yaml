@@ -1,0 +1,10 @@
+title: A health question about sleep
+source: original
+style: terse
+phone: {base: bengaluru}
+conversation:
+  - user: how many hours sleep do adults need
+objectives:
+  - {id: hours, check: answer_has, has: ["7|seven"]}
+solution:
+  - - Most adults need 7 to 9 hours.

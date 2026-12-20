@@ -1,0 +1,10 @@
+title: Save a contact with a Japanese name
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Add a contact: 山本ゆい, 090-1234-0010, yui.y@example.com."
+objectives:
+  - {id: m1, check: opened, type: contact, name: 山本ゆい, number: "09012340010"}
+solution:
+  - - add_contact: {name: 山本ゆい, number: 090-1234-0010, email: yui.y@example.com}

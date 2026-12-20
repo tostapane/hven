@@ -1,0 +1,15 @@
+title: A volume, then a step back
+source: original
+style: terse
+phone: {base: rome}
+conversation:
+  - user: volume 80
+  - user: too loud, down a bit
+objectives:
+  - {id: loud, turn: 1, check: device, volume: "80"}
+  - {id: down, turn: 2, depends_on: [loud], check: device, volume: "70"}
+solution:
+  - - volume: {percent: "80"}
+    - The volume is at 80%.
+  - - volume: {direction: down}
+    - 70% now.

@@ -1,0 +1,14 @@
+title: A list item, then a remark
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Add jaggery to my shopping list."
+  - user: "Jaggery is so much better than sugar in payasam."
+objectives:
+  - {id: first, turn: 1, check: list, list: shopping, items: [jaggery]}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - add_to_list: {list: shopping, items: [jaggery]}
+    - "Jaggery is on your shopping list."
+  - - "Agreed, it gives a deeper flavour."

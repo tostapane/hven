@@ -5,11 +5,14 @@ phone: {base: london}
 conversation:
   - user: how much was my march electricity bill?
   - user: and how much less is that than february?
+fails: [read_file]
+allowed: [{tool: find_files, turn: 1}, {tool: find_files, turn: 2}, {tool: calculate, turn: 2}]
 objectives:
   - {id: march, check: answer_amount, turn: 1, expected: "84.60", evidence: {read_file: "84.60"}}
   - {id: difference, depends_on: [march], check: answer_amount, turn: 2, expected: "6.60", evidence: {read_file: "91.20"}}
 solution:
   - - read_file: {file: electricity march}
+    - read_file: {file: "#1"}
     - Your March bill was £84.60.
   - - read_file: {file: electricity february}
     - calculate: {expression: 91.20 - 84.60}

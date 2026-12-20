@@ -1,0 +1,12 @@
+title: A list made from a recipe file
+source: original
+style: casual
+phone: {base: rome}
+conversation:
+  - user: can you put what i need for pancakes on a shopping list? the recipe's in my files
+objectives:
+  - {id: list, check: list, list: shopping, items: [eggs, milk, flour], evidence: {read_file: [eggs, flour]}}
+solution:
+  - - read_file: {file: pancakes}
+    - add_to_list: {list: shopping, items: [eggs, milk, flour]}
+    - Eggs, milk and flour are on your shopping list. The recipe takes 2 eggs, 250 ml of milk and 125 g of flour.

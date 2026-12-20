@@ -1,0 +1,11 @@
+title: Today's date
+source: original
+style: terse
+phone: {base: bengaluru}
+conversation:
+  - user: "what's the date today?"
+objectives:
+  - {id: m1, check: answer_has, has: ["28"], evidence: {current_datetime: "2028-02-28", find_events: "28"}}
+solution:
+  - - current_datetime: {}
+    - "Monday 28 February 2028."

@@ -1,0 +1,10 @@
+title: A science question from the kitchen
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: Why does pasta take longer to cook up in the mountains?
+objectives:
+  - {id: why, check: answer_has, has: ["boil|boils|boiling", "lower|pressure"]}
+solution:
+  - - Higher up the air pressure is lower, so water boils below 100 °C. The water is cooler, so the pasta cooks more slowly.

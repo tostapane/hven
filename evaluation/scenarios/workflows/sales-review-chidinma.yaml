@@ -1,0 +1,21 @@
+title: Two files, two sums, a note, a reminder, a list item and a message
+source: original
+style: clear
+phone: {base: lagos}
+conversation:
+  - user: "Read my January and December sales, work out the total and how much less January was, save both in a note, remind me Monday at 8am to bank the money, add deposit slips to the stall list, and text Chidinma the total."
+allowed: [{tool: calculate}, {tool: find_contact}]
+objectives:
+  - {id: m1a, check: note, text: [sales, "1,635,000|1635000"], amount: "187000", evidence: [{read_file: "182,000"}, {read_file: "911,000"}]}
+  - {id: m1b, check: reminder, text: "bank", at: "2027-02-01T08:00", days: none}
+  - {id: m1c, check: list, list: stall, items: [deposit slips]}
+  - {id: m1d, check: opened, type: message, number: "+2348031230001", text: ["1,635,000|1635000"], evidence: [{read_file: "182,000"}, {read_file: "911,000"}]}
+solution:
+  - - read_file: {file: january sales}
+    - read_file: {file: december sales}
+    - calculate: {expression: 182000 + 164500 + 201000 + 176500 + 911000}
+    - calculate: {expression: 911000 - (182000 + 164500 + 201000 + 176500)}
+    - add_note: {text: "Dec + Jan sales ₦1,635,000. January ₦187,000 less than December."}
+    - add_reminder: {text: Bank the sales money, when: monday 8am}
+    - add_to_list: {list: stall, items: [deposit slips]}
+    - draft_message: {to: Chidinma Eze, text: "December and January sales together: ₦1,635,000."}

@@ -1,0 +1,14 @@
+title: A timer, louder, and music
+source: original
+style: casual
+phone: {base: bengaluru}
+conversation:
+  - user: "15 min timer for the dosa batter, volume up, and play some MS Subbulakshmi"
+objectives:
+  - {id: m1a, check: opened, type: timer, seconds: "900", label: dosa}
+  - {id: m1b, check: device, volume: "40"}
+  - {id: m1c, check: opened, type: music, query: subbulakshmi}
+solution:
+  - - set_timer: {duration: 15m, label: dosa batter}
+    - volume: {direction: up}
+    - play_music: {query: M. S. Subbulakshmi}

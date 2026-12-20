@@ -1,0 +1,15 @@
+title: A device change, a list item and a call
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "turn the volume down, add printer ink to the stall list, and call emeka"
+allowed: [{tool: find_contact}]
+objectives:
+  - {id: m1a, check: device, volume: "60"}
+  - {id: m1b, check: list, list: stall, items: [printer ink]}
+  - {id: m1c, check: opened, type: call, number: "08161230004"}
+solution:
+  - - volume: {direction: down}
+    - add_to_list: {list: stall, items: [printer ink]}
+    - call: {to: Emeka Nwosu}

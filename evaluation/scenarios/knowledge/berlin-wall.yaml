@@ -1,0 +1,10 @@
+title: A date in history, spoken
+source: original
+style: spoken
+phone: {base: lagos}
+conversation:
+  - user: when did the, uh, berlin wall come down?
+objectives:
+  - {id: year, check: answer_has, has: ["1989"]}
+solution:
+  - - On 9 November 1989.

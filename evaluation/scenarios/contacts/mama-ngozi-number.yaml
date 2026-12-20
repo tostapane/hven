@@ -1,0 +1,11 @@
+title: A saved number, asked for
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: whats mama ngozi's number
+objectives:
+  - {id: number, check: answer_has, has: ["08021230007|0802 123 0007|0802-123-0007|+234 802 123 0007|+2348021230007"], evidence: {find_contact: "08021230007"}}
+solution:
+  - - find_contact: {name: Mama Ngozi}
+    - Mama Ngozi's number is 0802 123 0007.

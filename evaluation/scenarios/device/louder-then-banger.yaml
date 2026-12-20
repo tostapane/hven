@@ -1,0 +1,14 @@
+title: Louder, then a remark
+source: original
+style: terse
+phone: {base: london}
+conversation:
+  - user: "volume up"
+  - user: "this song is a banger"
+objectives:
+  - {id: first, turn: 1, check: device, volume: "50"}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - volume: {direction: up}
+    - "50% now."
+  - - "Enjoy it!"

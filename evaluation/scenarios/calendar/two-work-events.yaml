@@ -1,0 +1,14 @@
+title: Two events in the calendar the user names
+source: original
+style: clear
+phone: {base: osaka}
+conversation:
+  - user: "Put two things in my work calendar: unloading the kiln on January 6th at 9am for two hours, and a call with Liam Murphy on January 7th at 4pm."
+    answers: {calendar: Work}
+objectives:
+  - {id: kiln, check: event, title: kiln, date: "2027-01-06", start: "09:00", minutes: "120", calendar: Work}
+  - {id: liam, check: event, title: liam, date: "2027-01-07", start: "16:00", calendar: Work}
+solution:
+  - - add_event: {title: Unload the kiln, when: 01-06 9am, duration: 2h}
+    - add_event: {title: Call with Liam Murphy, when: 01-07 4pm}
+    - Both are in your work calendar, the kiln on the 6th at 9:00 and the call with Liam on the 7th at 16:00.

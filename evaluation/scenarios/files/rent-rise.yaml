@@ -1,0 +1,16 @@
+title: A difference within one file
+source: original
+style: casual
+phone: {base: osaka}
+conversation:
+  - user: how much is the studio rent from january?
+  - user: how much more is that than before?
+allowed: [{tool: calculate, turn: 2}]
+objectives:
+  - {id: rent, turn: 1, check: answer_amount, expected: "68000", evidence: {read_file: "68,000"}}
+  - {id: rise, turn: 2, check: answer_amount, expected: "3500", evidence: {read_file: "64,500"}}
+solution:
+  - - read_file: {file: rent 2027}
+    - ¥68,000 a month from January.
+  - - calculate: {expression: 68000 - 64500}
+    - ¥3,500 more than the ¥64,500 before.

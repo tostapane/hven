@@ -1,0 +1,17 @@
+title: Two contacts with the same first name, for a message
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: Message Lakshmi that the hall keys are with the watchman.
+  - user: Iyengar
+    if_asked: hegde|iyengar|which
+fails: [draft_message]
+allowed: [{tool: find_contact, turn: 2}]
+objectives:
+  - {id: which, turn: 1, check: asks, about: hegde|iyengar|which, instead_of: {draft_message: to}, evidence: {find_contact: Lakshmi Iyengar}}
+  - {id: message, turn: 2, depends_on: [which], check: opened, type: message, number: "+919845012302", text: [keys, watchman]}
+solution:
+  - - draft_message: {to: Lakshmi, text: The hall keys are with the watchman.}
+    - Which Lakshmi, Hegde or Iyengar?
+  - - draft_message: {to: Lakshmi Iyengar, text: The hall keys are with the watchman.}

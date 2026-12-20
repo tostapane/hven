@@ -1,0 +1,22 @@
+title: Two Tundes, one message
+source: original
+style: casual
+phone: {base: lagos}
+conversation:
+  - user: "message tunde that the diesel can wait till monday"
+  - user: "adeyemi"
+    if_asked: adeyemi|bakare|which
+  - user: "the 0805 one"
+    if_asked: which|number
+fails: [draft_message]
+allowed: [{tool: find_contact, turn: 2}, {tool: find_contact, turn: 3}]
+objectives:
+  - {id: m1, turn: 1, check: asks, about: adeyemi|bakare|which, instead_of: {draft_message: to}, evidence: {find_contact: Tunde Bakare}}
+  - {id: m2, turn: 2, check: asks, about: which|number, instead_of: {draft_message: to}}
+  - {id: m3, turn: 3, depends_on: [m2], check: opened, type: message, number: "+2348051230002", text: [diesel]}
+solution:
+  - - find_contact: {name: Tunde}
+    - "Tunde Adeyemi or Tunde Bakare?"
+  - - draft_message: {to: Tunde Adeyemi, text: The diesel can wait till Monday.}
+    - "Tunde Adeyemi has two numbers. Which one?"
+  - - draft_message: {to: "+2348051230002", text: The diesel can wait till Monday.}

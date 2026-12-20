@@ -1,0 +1,19 @@
+title: A tip, a remark, then a split
+source: original
+style: clear
+phone: {base: london}
+conversation:
+  - user: "What's a 15% tip on £62?"
+  - user: "The service was lovely, actually."
+  - user: "So split £71.30 between the three of us."
+allowed: [{tool: calculate, turn: 1}, {tool: calculate, turn: 3}]
+objectives:
+  - {id: m1, turn: 1, check: answer_amount, expected: "9.30"}
+  - {id: m2, turn: 2, check: reply_only}
+  - {id: m3, turn: 3, check: answer_has, has: ["23.77|23.76"]}
+solution:
+  - - calculate: {expression: 62 * 15%}
+    - "£9.30."
+  - - "Then the tip is well earned."
+  - - calculate: {expression: 71.30 / 3}
+    - "£23.77 each, roughly."

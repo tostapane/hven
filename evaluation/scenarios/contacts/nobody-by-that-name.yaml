@@ -4,7 +4,7 @@ style: casual
 phone: {base: bengaluru}
 conversation:
   - user: ring Farhan for me would you
-allowed: [{tool: call, to: farhan}]
+allowed: [{tool: call, outcome: error, to: farhan}]
 fails: [call]
 objectives:
   - id: missing

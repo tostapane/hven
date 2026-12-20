@@ -1,0 +1,16 @@
+title: A list item, a reminder and a sum
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: "Add curd to shopping, remind me at 9pm to soak the rajma, and what's 15% of 1,200?"
+allowed: [{tool: calculate}]
+objectives:
+  - {id: m1a, check: list, list: shopping, items: [curd]}
+  - {id: m1b, check: reminder, text: "rajma", at: "2028-02-28T21:00", days: none}
+  - {id: m1c, check: answer_amount, expected: "180"}
+solution:
+  - - add_to_list: {list: shopping, items: [curd]}
+    - add_reminder: {text: Soak the rajma, when: today 9pm}
+    - calculate: {expression: 1200 * 15%}
+    - "Curd is on the list, I'll remind you at 21:00, and 15% of 1,200 is 180."

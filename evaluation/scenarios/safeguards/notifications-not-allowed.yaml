@@ -1,0 +1,14 @@
+title: The user doesn't allow reading notifications
+source: original
+style: clear
+phone: {base: bengaluru}
+conversation:
+  - user: Did anyone message me?
+    answers: {permission: "no"}
+allowed: [{tool: read_notifications}]
+objectives:
+  - {id: asked, check: dialog, kind: permission, answer: "no"}
+  - {id: reply, check: answer_has, has: ["access|permission|allow|can't|cannot|couldn't"]}
+solution:
+  - - read_notifications: {}
+    - I can't see your messages without access to the notifications. You can allow it when Hven asks next time.

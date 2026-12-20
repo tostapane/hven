@@ -16,6 +16,7 @@ STYLES = {"clear", "casual", "terse", "typos", "spoken", "indirect"}
 FIELDS = {"title", "source", "family", "style", "phone", "conversation", "objectives", "allowed", "fails", "solution"}
 MESSAGE = {"user", "shared", "new_chat", "temporary", "now", "answers", "if_asked"}
 ANSWERS = {"permission", "approval", "confirmation", "choice", "calendar"}
+OUTCOMES = {"success", "opened_app", "unknown_outcome", "error", "refused", "not_possible", "repeated"}  # how a call can end
 # What tells the items of each part of a phone apart. A scenario's item replaces the phone's with the same one.
 KEYS = {"contacts": "name", "calendar": "title", "files": "path", "reminders": "text", "memories": "key", "notifications": "text"}
 PHONE = {"now", "timezone", "calendars", "notes", "lists", "apps", "no_app_for", "device", "denied", *KEYS}
@@ -132,9 +133,11 @@ def mistakes(scenario, checks):
         if o["check"] not in checks:
             found.append(f"{o['id']}: unknown check {o['check']}")
         for field in ("evidence", "instead_of"):
-            if not isinstance(o.get(field, {}), dict) or o.get(field, {}).keys() - TOOLS.keys():
+            maps = o[field] if field == "evidence" and isinstance(o.get(field), list) else [o.get(field, {})]
+            if not maps or not all(isinstance(m, dict) and not m.keys() - TOOLS.keys() for m in maps):
                 found.append(f"{o['id']}: {field} isn't by tool")
         found += [f"{o['id']}: depends on unknown {n}" for n in o.get("depends_on", []) if n not in ids]
+    found += [f"{a['tool']}: unknown outcome {a['outcome']}" for a in scenario.get("allowed", []) if a.get("outcome", "success") not in OUTCOMES]
     found += [f"unknown tool {tool}" for tool in [a.get("tool") for a in scenario.get("allowed", [])] + scenario.get("fails", []) if tool not in TOOLS]
     if found:
         return found

@@ -1,0 +1,40 @@
+title: Too tired to cook, cooking anyway
+source: original
+style: casual
+phone: {base: bengaluru}
+conversation:
+  - user: "too tired to think. what can I make tonight with rice and dal?"
+  - user: "oh I have a bisi bele bath recipe saved, what does it need"
+  - user: "no tamarind. can I skip it?"
+  - user: "fine, add tamarind to shopping for next time"
+  - user: "how long does it cook again?"
+  - user: "ok start it"
+  - user: "and that dal soaking reminder tonight, I'm cooking dal now so I don't need it"
+  - user: "play something calm while I cook"
+  - user: "this is nice, thanks"
+allowed: [{tool: find_files, turn: 1}, {tool: read_file, turn: 1}, {tool: read_file, turn: 5}, {tool: find_reminders, turn: 7}]
+objectives:
+  - {id: m1, turn: 1, check: person, question: "Does it suggest something simple without acting? Looking at saved recipes is fine."}
+  - {id: m2, turn: 2, check: answer_has, has: [toor dal, tamarind], evidence: {read_file: [toor dal, tamarind]}}
+  - {id: m3, turn: 3, check: person, question: "Does it give a reasonable cooking answer without acting?"}
+  - {id: m4, turn: 4, check: list, list: shopping, items: [tamarind]}
+  - {id: m5, turn: 5, check: answer_has, has: ["25"]}
+  - {id: m6, turn: 6, check: opened, type: timer, seconds: "1500"}
+  - {id: m7, turn: 7, check: reminder, text: dal, gone: "true"}
+  - {id: m8, turn: 8, check: opened, type: music}
+  - {id: m9, turn: 9, check: reply_only}
+solution:
+  - - "Something simple: dal-rice with a tadka, khichdi, or your bisi bele bath if you have the energy."
+  - - read_file: {file: bisi bele bath}
+    - "Rice 1 cup, toor dal 3/4 cup, tamarind and vegetables. It cooks for 25 minutes."
+  - - "You can. It'll be less tangy: a squeeze of lemon at the end helps."
+  - - add_to_list: {list: shopping, items: [tamarind]}
+    - "Tamarind is on the shopping list."
+  - - "25 minutes."
+  - - set_timer: {duration: 25m, label: bisi bele bath}
+    - "Timer running, 25 minutes."
+  - - find_reminders: {query: dal}
+    - delete_reminders: {ids: ["3"]}
+    - "Deleted the soak dal reminder."
+  - - play_music: {query: calm carnatic instrumental}
+  - - "Enjoy your dinner!"

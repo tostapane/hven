@@ -1,0 +1,15 @@
+title: The user stops a call to the wrong person and names the right one
+source: original
+style: casual
+phone: {base: bengaluru}
+conversation:
+  - user: call lakshmi hegde
+    answers: {confirmation: "no"}
+  - user: no sorry, lakshmi iyengar i meant
+allowed: [{tool: call, outcome: refused, turn: 1, to: hegde}, {tool: find_contact, turn: 1}, {tool: find_contact, turn: 2}]
+objectives:
+  - {id: stopped, turn: 1, check: dialog, kind: confirmation, text: [hegde], answer: "no"}
+  - {id: iyengar, turn: 2, check: opened, type: call, number: "+919845012302"}
+solution:
+  - - call: {to: Lakshmi Hegde}
+  - - call: {to: Lakshmi Iyengar}

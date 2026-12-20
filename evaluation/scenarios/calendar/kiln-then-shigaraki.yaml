@@ -1,0 +1,14 @@
+title: An event, then a remark about the place
+source: original
+style: casual
+phone: {base: osaka}
+conversation:
+  - user: "when's the kiln opening?"
+  - user: "shigaraki is such a pretty town"
+objectives:
+  - {id: first, turn: 1, check: answer_has, has: ["13:00|1pm|1 pm"], evidence: {find_events: Kiln opening}}
+  - {id: chat, turn: 2, check: reply_only}
+solution:
+  - - find_events: {date: today, until: +1w, query: kiln}
+    - "Monday the 4th at 13:00, in Shigaraki."
+  - - "All those tanuki statues! A lovely place for a kiln opening."
