@@ -17,7 +17,10 @@ class LlamaModel(
     private val cacheFolder: File,
 ) {
     private val repackNonExperts = ModelConfig.repackNonExperts && config.fileName == Lfm25.Q4_FILE_NAME
-    private val systemTurn by lazy { config.systemTurn(catalog) }
+    private val router = Router(ModelConfig.routing, catalog)
+    private val systemTurn by lazy { config.systemTurn(router.menu) }
+    private val grammar by lazy { resource(config.grammarFile) }
+    private var allowed: List<String>? = null // what the engine's grammar allows now, if set by allow()
     @Volatile private var handle = 0L
     @Volatile var loadSeconds = 0.0
         private set
@@ -82,7 +85,7 @@ class LlamaModel(
         LlamaEngine.reset(handle)
         systemTokens = LlamaEngine.count(handle, systemTurn.toByteArray(), ByteArray(0), ByteArray(0))
         val packing = if (config.repack) "repacked" else if (repackNonExperts) "partly-repacked" else "plain"
-        val cache = if (!ModelConfig.prefixCache) null else PrefixCache(cacheFolder, "${config.fileName}.$packing", mapOf(
+        val cache = if (!ModelConfig.prefixCache) null else PrefixCache(cacheFolder, "${config.fileName}.$packing" + routingSuffix, mapOf(
             "model" to "${file.length()} bytes, ${file.lastModified()}",
             "prompt" to sha256(systemTurn),
             "engine" to LlamaEngine.stateFormat(),
@@ -134,7 +137,19 @@ class LlamaModel(
 
     // The model for one user message. traced, plan and stepDone: see ModelRun.
     fun run(traced: Boolean, plan: ThinkingPlan? = null, stepDone: (DoubleArray) -> Unit = {}) =
-        ModelRun(handle, systemTokens, ::restore, traced, plan, stepDone)
+        ModelRun(handle, systemTokens, ::restore, ::allow, traced, plan, stepDone)
+
+    // Lets the next replies call only these tools (Router.kt). Never generate after it fails: the old grammar is still there.
+    private fun allow(tools: List<Tool>) {
+        val names = tools.map { it.name }
+        if (names == allowed) return
+        allowed = null
+        if (!LlamaEngine.setGrammar(handle, Router.grammar(grammar, tools))) throw EngineError("grammar")
+        allowed = names
+    }
+
+    // Tool routing gets its own saved system prompt, so that runs in different modes don't overwrite each other's.
+    private val routingSuffix get() = if (router.routing == ToolRouting.DIRECT) "" else "." + router.routing.name.lowercase()
 
     // Safe from any thread: the answer ends after the current token.
     fun stop() { if (handle != 0L) LlamaEngine.stop(handle) }
@@ -195,6 +210,8 @@ class LlamaModel(
         put("seed", ModelConfig.seed)
         put("clock", ModelConfig.clock?.toString() ?: "real")
         put("tools", JsonArray(catalog.map { JsonPrimitive(it.name) }))
+        put("tool_routing", router.routing.name.lowercase())
+        if (router.routing != ToolRouting.DIRECT) put("tool_groups_sha256", sha256(resource("tool_groups.json")))
         put("prompt_variant", ModelConfig.prompt.name)
         put("prompt_sha256", sha256(systemTurn))
         put("system_tokens", systemTokens)
@@ -207,7 +224,7 @@ class LlamaModel(
     // The exact texts behind the hashes, so that a saved run can always be read: the system turn (prompt and tools) and the grammar.
     fun texts(): JsonObject = buildJsonObject {
         put("system_turn", systemTurn)
-        put("grammar", resource(config.grammarFile))
+        put("grammar", grammar)
     }
 
     // What llama.cpp says it loaded, to compare with the settings. Only after load().

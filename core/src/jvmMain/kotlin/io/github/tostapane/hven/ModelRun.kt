@@ -14,11 +14,12 @@ import kotlinx.serialization.json.putJsonObject
 // A speed test: the prompt is cut to promptTokens and exactly outputTokens are written. counters: measure CPU and storage too.
 class Probe(val promptTokens: Int, val outputTokens: Int, val counters: Boolean)
 
-// Made by LlamaModel.run. restore: puts back the system prompt. traced: count exact tokens for the benchmark.
-// plan: ends the reasoning early, only for an experiment. stepDone: gets the engine's stats after every step.
+// Made by LlamaModel.run. restore: puts back the system prompt. allow: sets the grammar for tool routing. traced: count
+// exact tokens for the benchmark. plan: ends the reasoning early, only for an experiment. stepDone: gets the engine's stats
+// after every step.
 class ModelRun internal constructor(
-    private val handle: Long, override val systemTokens: Int, private val restore: () -> Boolean, private val traced: Boolean,
-    private val plan: ThinkingPlan?, private val stepDone: (DoubleArray) -> Unit,
+    private val handle: Long, override val systemTokens: Int, private val restore: () -> Boolean, private val allow: (List<Tool>) -> Unit,
+    private val traced: Boolean, private val plan: ThinkingPlan?, private val stepDone: (DoubleArray) -> Unit,
 ) : Model {
     private val start = System.nanoTime()
     var firstWordSeconds = 0.0 // what the user waits for, 0 until something is written
@@ -61,6 +62,8 @@ class ModelRun internal constructor(
         if (!restore()) throw EngineError("restore")
         settle()
     }
+
+    override fun allow(tools: List<Tool>) = allow.invoke(tools)
 
     private fun settle() {
         phase = Phase.IDLE
@@ -146,11 +149,14 @@ class ModelRun internal constructor(
     }
 
     // What a test message logs, for the Python graders: the answer, the tools and how the agent loop went. It holds the
-    // whole conversation turn, so never write it for a chat with the user's own data.
+    // whole conversation turn, so never write it for a chat with the user's own data. Selector calls of tool routing go in
+    // "routing", with their own output: "outputs", "results" and "tool_calls" stay one per phone call, then the answer.
     fun record(message: String, report: Report, seconds: Double): JsonObject = buildJsonObject {
         val ran = traces.iterator()
+        val selections = report.routing.associateBy { it.write }
+        val modelSteps = steps.filter { "tool" !in it }
         put("message", message)
-        put("outputs", JsonArray(outputs))
+        put("outputs", JsonArray(outputs.filterIndexed { i, _ -> i !in selections }))
         put("results", JsonArray(report.attempts.map { JsonPrimitive(it.result.line) }))
         put("tool_calls", buildJsonArray {
             for (attempt in report.attempts) add(attempt.record(if (attempt.ran && ran.hasNext()) ran.next() else Trace()))
@@ -186,6 +192,7 @@ class ModelRun internal constructor(
         put("final_answer", report.answer)
         put("processed_prompt_tokens", processedPrompt)
         put("end_tokens", endTokens)
+        if (report.routing.isNotEmpty()) put("routing", JsonArray(report.routing.map { it.record(outputs[it.write].content, modelSteps.getOrNull(it.write)) }))
     }
 
     private fun thinking(output: CharSequence) = output.startsWith("<think>") && "</think>" !in output
@@ -195,6 +202,24 @@ class ModelRun internal constructor(
         if ("<think>" in output) count(ModelConfig.Turn(output.substringBeforeLast("</think>"), "", "")) else 0
 
     private fun Int.checked(what: String) = also { if (it < 0) throw EngineError(what) }
+}
+
+// One selector call in the record. step: the model's step that wrote it, with its tokens and time.
+fun Selection.record(output: String, step: JsonObject?) = buildJsonObject {
+    put("write", write)
+    put("selector", name)
+    put("before", before)
+    put("shown", JsonArray(shown.map(::JsonPrimitive)))
+    put("outcome", when (result) {
+        is ToolResult.Success -> "success"
+        is ToolResult.Error -> if (result.line == ALREADY_SHOWN) "repeated" else "error"
+        is ToolResult.Final -> result.stop
+    })
+    if (result !is ToolResult.Success) put("result", result.line)
+    put("result_tokens", tokens)
+    step?.get("output_tokens")?.let { put("output_tokens", it) }
+    step?.get("model_s")?.let { put("model_s", it) }
+    put("output", output)
 }
 
 // One call in the record. Without the fields that don't apply.
@@ -215,7 +240,7 @@ fun Attempt.record(trace: Trace) = buildJsonObject {
     put("action", call.tool.action)
     put("outcome", when (result) {
         is ToolResult.Success -> "success"
-        is ToolResult.Error -> if (ran && result.line != ALREADY_DONE) "error" else "repeated"
+        is ToolResult.Error -> if (malformed || ran && result.line != ALREADY_DONE) "error" else "repeated"
         is ToolResult.Final -> result.stop
     })
 }

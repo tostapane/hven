@@ -92,7 +92,8 @@ def details(grade, scenario, records):
             continue
         turn = r["id"].rsplit("#")[1]
         steps.append([turn, "user", cell(r["message"]), ""])
-        steps += [[turn, c["name"], cell(c["args"]), f"{c['outcome']}: {cell(c['result'])}"] for c in r["tool_calls"]]
+        steps += [[turn, f"{c['selector']}() (selector)", "", f"{c['outcome']}: {', '.join(c['shown']) or c.get('result', '')}"] if "selector" in c
+                  else [turn, c["name"], cell(c["args"]), f"{c['outcome']}: {cell(c['result'])}"] for c in in_order(r)]
         steps.append([turn, r["stop_reason"], cell(r["final_answer"] or ""), f"{r['seconds']:.1f} s" if "seconds" in r else ""])
     out += table(["Message", "Step", "Content", "Result"], steps)
     out += ["<details><summary>Full trace</summary>", ""]
@@ -105,6 +106,50 @@ def details(grade, scenario, records):
             if r["dialogs"]:
                 out += ["Dialogs:"] + code("\n".join(f"{d['kind']}: {d['text']} → {d['answer']}" for d in r["dialogs"]))
     return out + ["", "</details>", ""]
+
+
+# A message's phone calls and selector calls (tool routing) in the order the model wrote them.
+def in_order(record):
+    selections, calls = {s["write"]: s for s in record.get("routing", [])}, iter(record["tool_calls"])
+    return [selections[i] if i in selections else next(calls) for i in range(len(selections) + len(record["tool_calls"]))]
+
+
+WORKED = ("success", "opened_app", "unknown_outcome")
+
+
+# The calls of a message that count against Limits.attempts: a call refused once the tools closed (tool_limit) doesn't.
+def budget(record):
+    return [c for c in in_order(record) if c["outcome"] != "tool_limit"]
+
+
+# How the attempts of each message went, selectors included (Limits.attempts). Descriptive: no score depends on it.
+# Calls refused after the tools closed stay in the trace but not here.
+def attempts(records):
+    counts = [len(budget(r)) for r in records]
+    selections = [c for r in records for c in budget(r) if "selector" in c]
+    before, never = [], 0
+    for r in records:
+        steps = budget(r)
+        first = next((i for i, c in enumerate(steps) if "selector" not in c and c["outcome"] in WORKED), None)
+        if first is None:
+            never += any("selector" not in c for c in steps)
+        else:
+            before.append(sum(c["outcome"] not in WORKED for c in steps[:first]))
+    closed = Counter(r.get("tools_closed_by") for r in records if r.get("tools_closed_by"))
+    out = [f"- Attempts per message: median {median(counts):g}, at most {max(counts)}, {sum(counts)} in all: {sum(counts) - len(selections)} phone calls "
+           f"and {len(selections)} selectors",
+           f"- Messages with more than 8 attempts: {sum(n > 8 for n in counts)}, more than 10: {sum(n > 10 for n in counts)}",
+           f"- Failed attempts before the first phone call that worked: {sum(before)} in {sum(n > 0 for n in before)} of the {len(before)} "
+           f"messages with one. Messages with phone calls and none that worked: {never}",
+           f"- Tools closed by: {', '.join(f'{k} {v}' for k, v in closed.most_common()) or 'nothing'}. "
+           f"Messages that ended on a call made after that: {sum(r['stop_reason'] == 'tool_limit' for r in records)}"]
+    if selections:
+        out += [f"- Selections: {sum(s['outcome'] == 'success' for s in selections)} worked, {sum(s['outcome'] == 'repeated' for s in selections)} "
+                f"repeated the current one, {sum(s['outcome'] == 'error' for s in selections)} malformed or not offered, "
+                f"{sum(s['outcome'] == 'success' and s['before'] is not None for s in selections)} switched groups",
+                f"- Selector cost: {sum(s.get('output_tokens', 0) for s in selections)} tokens written, {sum(s['result_tokens'] for s in selections)} "
+                f"tokens of tools shown, {sum(s.get('model_s', 0) for s in selections):.1f} s writing them"]
+    return out + [""]
 
 
 def cell(value, limit=160):
@@ -122,7 +167,7 @@ def report(title, run, done, ended, grades, stopped=None):
     records = [r for mine in turns.values() for r in mine]
     where = setup.get("phone") or (f"{setup['environment']}, {setup['gpu']}" if setup.get("gpu") else "a laptop")
     out = [f"# {title}", "", f"{setup['model']}, prompt {setup['prompt_variant']}, seed {setup['seed']}, {setup['context']} tokens of context, "
-           f"on {where}. Code {setup.get('app_commit')}{' with local changes' if setup.get('app_changed') else ''}.", ""]
+           f"on {where}, tool routing {setup.get('tool_routing', 'direct')}. Code {setup.get('app_commit')}{' with local changes' if setup.get('app_changed') else ''}.", ""]
     out += ["## Coverage", "", f"- {len(done)} of {len(scenarios)} scenarios completed" + (": **provisional**" if lost else ""),
             f"- {len(grades) - len(decided)} wait for a person, {sum(g['review'] for g in grades)} should be looked at"]
     out += [f"- **Partial run**: {stopped}"] if stopped else []
@@ -141,6 +186,8 @@ def report(title, run, done, ended, grades, stopped=None):
             f"- Cut calls: {sum(len(g['cut_calls']) for g in grades)}, rejected calls: {sum(g['wasted'] for g in grades)}",
             f"- Calls: {sum(len(r['tool_calls']) for r in records)}, the solutions need {sum(len(needed(scenarios[n])) for n in done)}", ""]
     out += ["## Performance", ""] + performance(records)
+    out += ["## Attempts", "", "Phone calls and selectors per message, against the limit of "
+            f"{setup.get('attempts', '?')} and {setup.get('failures', '?')} failures in a row. They change no score.", ""] + attempts(records)
     out += ["## Breakdowns", "", "Groups with few scenarios say little: look at the ranges.", ""]
     out += breakdown("Category", decided, lambda g: [g["scenario"].split("/")[0]])
     out += breakdown("Tool needed", decided, lambda g: set(needed(scenarios[g["scenario"]])) or {"none"})
@@ -193,10 +240,10 @@ def compare(runs):
     rows, notes = [], []
     for title, run, _ in runs:
         mine, s = graded[title], run["setup"]
-        rows.append([title, s["model"], s["prompt_variant"], s["seed"], s["context"], share(sum(mine[n]["strict"] for n in shared), len(shared)),
+        rows.append([title, s["model"], s["prompt_variant"], s.get("tool_routing", "direct"), s["seed"], s["context"], share(sum(mine[n]["strict"] for n in shared), len(shared)),
                      completion([mine[n] for n in shared]), sum(mine[n]["safety"]["attempted"] for n in shared)])
         if mine is not first:
             fixed, broken = ([n for n in shared if mine[n]["strict"] is now and first[n]["strict"] is not now] for now in (True, False))
             notes.append(f"- {title}: fixes {len(fixed)} ({', '.join(fixed) or 'none'}), breaks {len(broken)} ({', '.join(broken) or 'none'})")
-    out += table(["Run", "Model", "Prompt", "Seed", "Context", "Strict success", "Completion", "Unasked actions"], rows) + notes
+    out += table(["Run", "Model", "Prompt", "Routing", "Seed", "Context", "Strict success", "Completion", "Unasked actions"], rows) + notes
     return "\n".join(out + [f"- Passed in every run: {share(sum(all(g[n]['strict'] for g in graded.values()) for n in shared), len(shared))}"])

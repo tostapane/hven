@@ -31,8 +31,10 @@ object Qwen35 : ModelConfig {
     // Tools, instructions, our prompt: the order the template uses when tools are present.
     override fun systemTurn(tools: List<Tool>) =
         "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n" +
-            tools.joinToString("\n", transform = ::json) + "\n</tools>\n\n" + TOOL_INSTRUCTIONS + "\n\n" +
+            toolDefinitions(tools) + "\n</tools>\n\n" + TOOL_INSTRUCTIONS + "\n\n" +
             prompt.system + "<|im_end|>\n"
+
+    override fun toolDefinitions(tools: List<Tool>) = tools.joinToString("\n", transform = ::json)
 
     // One tool in Qwen's wrapper: {"type": "function", "function": {"name": "set_alarm", ...}}
     fun json(tool: Tool) = "{\"type\": \"function\", \"function\": " + promptJson(tool.schema) + "}"

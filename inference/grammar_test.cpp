@@ -1,7 +1,9 @@
-// Checks a tool-call grammar against the calls LfmQuotesTest.kt gives the parser: it must accept exactly the calls that
-// run. No model is loaded. Run from hven/:
+// Checks a tool-call grammar against calls the parser reads: it must accept exactly the calls that run. No model is loaded.
+// The cases: lfm-quotes.tsv (LfmQuotesTest.kt) for lfm25.gbnf, and the grammars of tool routing that RoutingTest.kt writes
+// with their cases to core/build/routing-grammars/. Run from hven/:
 //   cmake --build evaluation/runner/build/native --target grammar_test
 //   evaluation/runner/build/native/grammar_test core/src/commonMain/resources/lfm25.gbnf core/src/jvmTest/resources/lfm-quotes.tsv
+//   for g in core/build/routing-grammars/*.gbnf; do evaluation/runner/build/native/grammar_test $g ${g%.gbnf}.tsv || break; done
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -11,14 +13,22 @@
 #include "llama-grammar.h"
 #include "unicode.h"
 
-// Without a vocabulary the grammar can't name tokens, so LFM's call markers become plain text.
+// Without a vocabulary the grammar can't name tokens, so the call markers of LFM and Gemma become plain text.
 static std::string plain_markers(std::string grammar) {
-    for (const std::string marker : {"<|tool_call_start|>", "<|tool_call_end|>"}) {
-        for (size_t at = grammar.find(marker); at != std::string::npos; at = grammar.find(marker, at + marker.size() + 2)) {
-            grammar.replace(at, marker.size(), "\"" + marker + "\"");
+    for (const std::string marker : {"<|tool_call_start|>", "<|tool_call_end|>", "<|tool_call>", "<tool_call|>", "<|\"|>"}) {
+        std::string text = marker == "<|\"|>" ? "\"<|\\\"|>\"" : "\"" + marker + "\"";
+        for (size_t at = grammar.find(marker); at != std::string::npos; at = grammar.find(marker, at + text.size())) {
+            if (at > 0 && grammar[at - 1] == '"') continue;  // already in a string
+            grammar.replace(at, marker.size(), text);
         }
     }
     return grammar;
+}
+
+// A case's call, where "\n" stands for a line break (Qwen's calls have them).
+static std::string unescaped(std::string call) {
+    for (size_t at = call.find("\\n"); at != std::string::npos; at = call.find("\\n", at + 1)) call.replace(at, 2, "\n");
+    return call;
 }
 
 // Whether the grammar matches the whole text, one character at a time.
@@ -56,7 +66,7 @@ int main(int argc, char **argv) {
         if (line.empty()) continue;
         size_t tab = line.find('\t');
         bool runs = line.substr(0, tab) != "-";
-        std::string call = line.substr(tab + 1);
+        std::string call = unescaped(line.substr(tab + 1));
         total++;
         if (accepts(grammar, call) != runs) {
             wrong++;

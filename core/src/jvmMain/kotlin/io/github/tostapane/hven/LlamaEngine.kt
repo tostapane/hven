@@ -131,6 +131,10 @@ internal object LlamaEngine {
     // Safe to call from any thread: asks generate() to finish after the current token.
     external fun stop(handle: Long)
 
+    // Replaces the tool-call grammar for the next answers, with the same trigger (tool routing, Router.kt).
+    // False if it doesn't parse: the old grammar stays, and nothing may be generated with it.
+    external fun setGrammar(handle: Long, grammar: String): Boolean
+
     // Forgets the conversation; the model stays loaded.
     external fun reset(handle: Long)
 

@@ -4,7 +4,7 @@ package io.github.tostapane.hven
 
 data class Limits(
     val context: Int = 16384, // tokens the model can hold: system prompt, conversation, results and answers
-    val attempts: Int = 10, // tool calls per user message
+    val attempts: Int = 16, // tool calls per user message, selectors included (Router.kt)
     val stepTokens: Int = 1536, // the longest one model step can be, thinking included. The longest good one had 1,213
     val messageTokens: Int = 4096, // what the model can write for one user message, over every step
     val answerTokens: Int = 512, // kept free for the final answer

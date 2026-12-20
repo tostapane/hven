@@ -22,7 +22,7 @@ from laptop_test import BUILD, MEASURED, identity, read, start
 from phone import ANSWERS, APP, adb, awake_setting, check_awake, restore_awake
 from scenario_checks import CHECKS, broken, grade, has, spoken
 from scenario_report import compare, report
-from scenarios import ROOT, SCENARIOS, Text, load, mistakes, replies, turns
+from scenarios import ROOT, ROUTINGS, SCENARIOS, Text, load, mistakes, replies, turns
 
 RESULTS, PLANS = ROOT / "evaluation/results", ROOT / "evaluation/plans"
 DEVICE_DIR = os.path.dirname(ANSWERS)
@@ -38,7 +38,7 @@ class Laptop:
         limits = {name: int(value) for name, value in (limit.split("=") for limit in args.limit)}
         thinking = {name: value for name, value in (("thinking", args.thinking), ("after_action", args.after_action)) if value}
         self.options = {"model": args.model, "models": args.models, "cache": str(BUILD / "prefix"), "prompt": args.prompt, "seed": args.seed,
-                        "environment": args.environment, "gpu": args.gpu, **limits, **thinking}
+                        "environment": args.environment, "gpu": args.gpu, "tool_routing": args.tool_routing, **limits, **thinking}
         self.timeout, self.models, self.runner = args.timeout, Path(args.models), None
 
     def start(self):
@@ -144,14 +144,14 @@ def play(ask, name, scenario):
 
 # Solves every scenario with its own solution, through the real tools: it must pass. Then with a model that only says
 # "OK.": no objective may pass by itself.
-def check_all(scenarios):
+def check_all(scenarios, routing="direct"):
     bad = {name: found for name, scenario in scenarios.items() if (found := mistakes(scenario, CHECKS))}
     jars = BUILD / "install/evaluation/lib"
-    runner = subprocess.Popen(["java", "-cp", f"{jars}/*", "io.github.tostapane.hven.SolutionsKt"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
+    runner = subprocess.Popen(["java", "-cp", f"{jars}/*", "io.github.tostapane.hven.SolutionsKt", routing], stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
 
     def verdict(name, scenario, solution):
         def ask(turn):
-            runner.stdin.write(json.dumps({**turn, "replies": replies(solution[int(turn["id"].rsplit("#")[1]) - 1])}) + "\n")
+            runner.stdin.write(json.dumps({**turn, "replies": replies(solution[int(turn["id"].rsplit("#")[1]) - 1], routing)}) + "\n")
             runner.stdin.flush()
             return read(runner, turn["id"], 60)
         records = list(play(ask, name, scenario))
@@ -169,6 +169,8 @@ def check_all(scenarios):
         found += [f"the solution's {r['name']} in message {r['turn']} is a read nobody declared" for r in result["reads"]]
         found += [f"the solution's {c['name']} failed: {c['result']}" for r in records for c in r["tool_calls"]
                   if c["outcome"] in ("error", "repeated") and c["name"] not in scenario.get("fails", [])]
+        found += [f"the solution's {s['selector']} in message {r['id'].rsplit('#')[1]} ended {s['outcome']}" for r in records
+                  for s in r.get("routing", []) if s["outcome"] != "success"]
         idle, _, _ = verdict(name, scenario, [["OK."]] * len(scenario["conversation"]))
         found += [f"{g['id']} passes without doing anything" for g in idle["goals"] if g["status"] == "passed" and g["check"] != "reply_only"]
         if any(o["check"] == "reply_only" for o in scenario["objectives"]):  # "OK." is a fine reply, an empty answer isn't
@@ -237,7 +239,8 @@ def open_run(setup, texts, scenarios, wanted=None):
         if json.loads(path.read_text())["key"] == key:
             print(f"Continuing {path.parent.name}")
             return path.parent
-    title = f"{time.strftime('%Y-%m-%d')}_{Path(setup['model']).stem.lower()}_{setup['context'] // 1024}k_"
+    routing = "" if setup.get("tool_routing", "direct") == "direct" else f"{setup['tool_routing']}_"
+    title = f"{time.strftime('%Y-%m-%d')}_{Path(setup['model']).stem.lower()}_{setup['context'] // 1024}k_{routing}"
     folder = wanted or RESULTS / f"{title}{1 + max((int(p.name[-2:]) for p in RESULTS.glob(title + '[0-9][0-9]')), default=0):02}"
     folder.mkdir(parents=True, exist_ok=bool(wanted))
     run = {"schema": 1, "key": key, "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "setup": setup, "texts": texts, "scenarios": scenarios, "messages": messages}
@@ -339,6 +342,7 @@ def main():
     parser.add_argument("--environment", default="laptop", help="the name of this computer in the records, e.g. kaggle")
     parser.add_argument("--run", type=Path, metavar="DIR", help="exactly this run folder: continue the same run there, or start one")
     parser.add_argument("--deadline", type=float, metavar="UNIX_TIME", help="start no scenario after this time")
+    parser.add_argument("--tool-routing", default="direct", choices=ROUTINGS, help="which tools the model sees in a message (Router.kt); --check tries the solutions so")
     args = parser.parse_args()
     if args.compare:
         return print(compare([(name, json.loads((RESULTS / name / "run.json").read_text()), lines(RESULTS / name / "grades.jsonl")) for name in args.compare]))
@@ -355,11 +359,11 @@ def main():
     if not scenarios:
         raise SystemExit("No scenario matches.")
     if args.check:
-        sys.exit(not check_all(scenarios))
+        sys.exit(not check_all(scenarios, args.tool_routing))
     if bad := {name: found for name, s in scenarios.items() if (found := mistakes(s, CHECKS))}:
         raise SystemExit(f"Fix these scenarios first: {json.dumps(bad, indent=1)}")
-    if args.phone and (args.thinking or args.after_action or args.gpu):
-        raise SystemExit("--thinking and --gpu are only for this computer")
+    if args.phone and (args.thinking or args.after_action or args.gpu or args.tool_routing != "direct"):
+        raise SystemExit("--thinking, --gpu and --tool-routing are only for this computer")
     host = Phone(args) if args.phone else Laptop(args)
     try:
         folder = run(host, scenarios, args.run, args.deadline)

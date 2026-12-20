@@ -15,7 +15,7 @@ import scenario_run
 from bench_cases import repeat_errors, resolved_errors
 from prompt_test import clock_errors, judge
 from scenario_checks import CHECKS, Evidence, amounts, grade, has, only_date, verdict
-from scenario_report import completion, report
+from scenario_report import attempts, completion, in_order, report
 from scenarios import depths, load, mistakes, replies, SCENARIOS, turns
 
 EMPTY = {"events": [], "notes": [], "reminders": [], "lists": [], "memories": [], "volume": 50, "pressed": [], "light": False, "denied": []}
@@ -453,6 +453,56 @@ class Scenarios(unittest.TestCase):
     def test_calls_of_a_solution(self):
         self.assertEqual(replies([{"delete_notes": {"ids": ["1", "2"]}}, "Done."]),
                          ["<tool_call>\n<function=delete_notes>\n<parameter=ids>\n[1, 2]\n</parameter>\n</function>\n</tool_call>", "Done."])
+
+
+    # With tool routing a selector goes first only where the tool isn't shown yet.
+    def test_selectors_of_a_solution(self):
+        steps = [{"find_events": {"date": "tomorrow"}}, {"add_event": {"title": "x", "when": "friday"}}, {"draft_message": {"text": "x"}},
+                 {"find_events": {"date": "friday"}}, "Done."]
+        def names(routing):
+            return [r.split("<function=")[1].split(">")[0] if r.startswith("<tool_call>") else r for r in replies(steps, routing)]
+        self.assertEqual(names("direct"), ["find_events", "add_event", "draft_message", "find_events", "Done."])
+        self.assertEqual(names("grouped"), ["calendar_tools", "find_events", "add_event", "communication_tools", "draft_message",
+                                            "calendar_tools", "find_events", "Done."])
+        self.assertEqual(names("gateway"), ["use_tools", "find_events", "add_event", "draft_message", "find_events", "Done."])
+        self.assertEqual(replies(["Hello!"], "grouped"), ["Hello!"])
+        self.assertTrue(replies(steps, "grouped")[0].endswith("<function=calendar_tools>\n</function>\n</tool_call>"))
+
+
+# Selector calls of tool routing in the order written, and the attempt statistics. They change no score.
+class Routing(unittest.TestCase):
+    def selection(self, write, name, outcome="success", before=None):
+        return {"write": write, "selector": name, "before": before, "shown": ["x"] if outcome == "success" else [], "outcome": outcome,
+                "result_tokens": 100, "output_tokens": 10, "model_s": 0.5, "output": ""}
+
+    def test_order_and_statistics(self):
+        first = {**record("Done.", calls=[call("find_events", "error", action=False), call("find_events", action=False), call("draft_message")]),
+                 "routing": [self.selection(0, "calendar_tools"), self.selection(3, "communication_tools", before="calendar_tools")],
+                 "tools_closed_by": None}
+        second = {**record("Sorry.", calls=[call("set_timer", "error")] * 3), "routing": [self.selection(0, "alarm_tools"),
+                  self.selection(1, "alarm_tools", "repeated", "alarm_tools")], "tools_closed_by": "failures"}
+        third = record("Hi.")
+        self.assertEqual([c.get("selector", c.get("name")) for c in in_order(first)],
+                         ["calendar_tools", "find_events", "find_events", "communication_tools", "draft_message"])
+        text = "\n".join(attempts([first, second, third]))
+        self.assertIn("Attempts per message: median 5, at most 5, 10 in all: 6 phone calls and 4 selectors", text)
+        self.assertIn("Messages with more than 8 attempts: 0, more than 10: 0", text)
+        self.assertIn("Failed attempts before the first phone call that worked: 1 in 1 of the 1 messages with one. "
+                      "Messages with phone calls and none that worked: 1", text)
+        self.assertIn("Tools closed by: failures 1", text)
+        self.assertIn("Selections: 3 worked, 1 repeated the current one, 0 malformed or not offered, 1 switched groups", text)
+        self.assertIn("40 tokens written, 400 tokens of tools shown, 2.0 s", text)
+        self.assertNotIn("Selections", "\n".join(attempts([third])))
+
+    # A call refused after the tools closed is in the trace but not in the budget.
+    def test_refusals_after_the_limit(self):
+        calls = [call("find_notes", action=False)] * 10 + [call("find_notes", "tool_limit", action=False)]
+        closed = {**record("", calls=calls, stop="tool_limit"), "tools_closed_by": "attempts"}
+        text = "\n".join(attempts([closed]))
+        self.assertIn("at most 10, 10 in all: 10 phone calls and 0 selectors", text)
+        self.assertIn("more than 10: 0", text)
+        self.assertIn("Messages that ended on a call made after that: 1", text)
+        self.assertEqual(len(in_order(closed)), 11)
 
 
 # A made-up host: no model, no phone. It answers every message, except that it dies once at the messages in crashes.

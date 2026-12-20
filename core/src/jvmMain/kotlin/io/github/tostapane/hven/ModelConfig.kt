@@ -22,6 +22,7 @@ interface ModelConfig {
     val reasoning get() = "<think>" to "</think>" // what the model writes around its reasoning
     val bannedTokens: List<String> get() = emptyList() // tokens the model may never write
     fun systemTurn(tools: List<Tool>): String // read into the model's memory once, before the first message (ChatViewModel.warmUp)
+    fun toolDefinitions(tools: List<Tool>): String // the tools as systemTurn lists them, for a selector's result (Router.kt)
 
     // The new part of the chat (the system turn and earlier turns are already in the model's memory):
     // close the last answer, the user's message with the current time, open the model's answer.
@@ -70,6 +71,8 @@ interface ModelConfig {
         var clock: LocalDateTime? = null
         // The prompt being tried, from adb or the laptop runner. Choose it before the model loads.
         var prompt = PromptVariant.A
+        // Which tools the model sees during a message (Router.kt), from the laptop runner. The app keeps DIRECT.
+        var routing = ToolRouting.DIRECT
 
         // Added to the result after which no more tools can run (Limits).
         const val LAST_CALL = "That was the last tool call for this message: answer the user now."

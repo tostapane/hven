@@ -1,0 +1,25 @@
+{
+  "gateway": {"name": "use_tools", "description": "Shows the tools to manage alarms, reminders, the calendar, contacts, messages, notes, lists, files, calculations, the phone, memories and web searches."},
+  "groups": [
+    {"name": "alarm_tools", "description": "Shows the tools to manage alarms, timers and reminders.",
+     "tools": ["set_timer", "stop_ringing_timers", "show_timers", "set_alarm", "add_reminder", "edit_reminder", "find_reminders", "delete_reminders"]},
+    {"name": "calendar_tools", "description": "Shows the tools to find free time and manage calendar events.",
+     "tools": ["find_events", "find_free_time", "add_event", "edit_events", "delete_events"]},
+    {"name": "contact_tools", "description": "Shows the tools to look up or add contacts.",
+     "tools": ["find_contact", "add_contact"]},
+    {"name": "communication_tools", "description": "Shows the tools to call, draft messages or emails, share text and read notifications.",
+     "tools": ["call", "draft_message", "draft_email", "share_text", "read_notifications"]},
+    {"name": "note_tools", "description": "Shows the tools to manage notes and lists.",
+     "tools": ["add_note", "find_notes", "edit_note", "delete_notes", "add_to_list", "remove_from_list", "show_list"]},
+    {"name": "file_tools", "description": "Shows the tools to find, read, open or share files.",
+     "tools": ["find_files", "read_file", "open_file", "share_file"]},
+    {"name": "calculation_tools", "description": "Shows the tools to calculate, convert and check dates, times or time zones.",
+     "tools": ["calculate", "days_until", "convert", "time_in", "current_datetime"]},
+    {"name": "device_tools", "description": "Shows the tools to control the phone, apps, settings, audio and music.",
+     "tools": ["open_app", "open_settings", "phone_status", "flashlight", "media_control", "volume", "play_music"]},
+    {"name": "memory_tools", "description": "Shows the tools to remember, recall or forget personal information.",
+     "tools": ["remember", "recall", "forget_memory"]},
+    {"name": "search_tools", "description": "Shows the tools to search the web or get directions.",
+     "tools": ["web_search", "navigate"]}
+  ]
+}

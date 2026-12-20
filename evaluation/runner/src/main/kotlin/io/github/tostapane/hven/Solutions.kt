@@ -11,10 +11,12 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 // Reads one message per line and writes one record for each, with the fields of ModelRun.record that the checks use.
-suspend fun main() {
+// The only argument, optional, is the tool routing: direct (default), grouped or gateway. The replies then include selectors.
+suspend fun main(args: Array<String>) {
     val catalog = Tool.load(resource("tools.json"))
+    val routing = ToolRouting.valueOf((args.firstOrNull() ?: "direct").uppercase())
     // The scripted model counts characters, so it needs much more room than tokens would.
-    val agent = Agent(Qwen35, catalog, Limits(context = 10_000_000, stepTokens = 100_000, messageTokens = 1_000_000))
+    val agent = Agent(Qwen35, catalog, Limits(context = 10_000_000, stepTokens = 100_000, messageTokens = 1_000_000), routing)
     var phone: SimulatedPhone? = null
     var tools: Tools? = null
     for (line in System.`in`.bufferedReader().lineSequence()) {
@@ -37,10 +39,13 @@ suspend fun main() {
             chat.run(it, Trace().also(traces::add))
         }
         val ran = traces.iterator()
+        val selections = report.routing.map { it.write }.toSet()
+        val written = replies.take(report.attempts.size + report.routing.size + 1)
         out.println(JsonObject(simulated.record() + mapOf(
             "id" to turn.getValue("id"),
             "message" to JsonPrimitive(message),
-            "outputs" to JsonArray(replies.take(report.attempts.size + 1).map(::JsonPrimitive)),
+            "outputs" to JsonArray(written.filterIndexed { i, _ -> i !in selections }.map(::JsonPrimitive)),
+            "routing" to JsonArray(report.routing.map { it.record(replies[it.write], null) }),
             "results" to JsonArray(report.attempts.map { JsonPrimitive(it.result.line) }),
             "tool_calls" to JsonArray(report.attempts.map { it.record(if (it.ran) ran.next() else Trace()) }),
             "stop_reason" to JsonPrimitive(report.stop),

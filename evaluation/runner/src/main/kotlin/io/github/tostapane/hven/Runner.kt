@@ -2,7 +2,7 @@
 // {"model": "qwen", "models": "models", "cache": "/tmp/hven", "prompt": "A", "seed": 42, "clock": "2026-12-02T10:00", "context": 8192}.
 // Only for experiments (Thinking.kt): "thinking": "cap:128" limits the reasoning. "after_action" limits the reply after an action that
 // worked, by default like "thinking". "environment" names the computer (default "laptop"); "gpu": true refuses to start
-// unless every layer runs on the GPU.
+// unless every layer runs on the GPU. "tool_routing": direct (default), grouped or gateway (Router.kt).
 // It writes a setup line, then reads one case per line and writes one record for each, as the debug app does on a phone.
 package io.github.tostapane.hven
 
@@ -35,6 +35,7 @@ suspend fun main(args: Array<String>) {
     ModelConfig.seed = options.number("seed", ModelConfig.seed)
     ModelConfig.clock = options.find("clock")?.let(LocalDateTime::parse)
     ModelConfig.prompt = PromptVariant.valueOf(options.find("prompt") ?: "A")
+    ModelConfig.routing = ToolRouting.valueOf((options.find("tool_routing") ?: "direct").uppercase())
     ModelConfig.promptThreads = options.number("prompt_threads", ModelConfig.promptThreads)
     ModelConfig.generationThreads = options.number("generation_threads", ModelConfig.generationThreads)
     ModelConfig.prefixCache = options.flag("prefix_cache", default = true)

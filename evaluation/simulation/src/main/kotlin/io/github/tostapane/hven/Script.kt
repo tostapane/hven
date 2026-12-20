@@ -8,6 +8,7 @@ class Script(private vararg val replies: String) : Model {
     var restarts = 0
     val afterActions = mutableListOf<Boolean>() // for each reply, whether it followed an action that worked
     val template = StringBuilder() // the parts where control markers are real
+    val allowed = mutableListOf<List<String>>() // the tools of each allow(), only with tool routing
     override val systemTokens = context.length
     override fun used() = context.length
     override fun count(turn: ModelConfig.Turn) = (turn.before + turn.userText + turn.after).length
@@ -21,6 +22,9 @@ class Script(private vararg val replies: String) : Model {
         val reply = replies[next++]
         context += reply.take(limit)
         return Reply(reply.take(limit), minOf(reply.length, limit), if (reply.length > limit) Ending.TOKEN_LIMIT else Ending.DONE)
+    }
+    override fun allow(tools: List<Tool>) {
+        allowed += tools.map { it.name }
     }
     override fun restart() {
         restarts++

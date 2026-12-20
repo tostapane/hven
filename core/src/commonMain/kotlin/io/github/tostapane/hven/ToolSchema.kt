@@ -29,6 +29,10 @@ class Tool(source: JsonObject) {
     companion object {
         // Preserve declaration order, including the order of optional arguments.
         fun load(text: String) = Json.parseToJsonElement(text).jsonArray.map { Tool(it.jsonObject) }
+
+        // Stands for a name no tool has (name is \w+), so that a call to it can be refused and recorded.
+        fun unknown(name: String) = Tool(Json.parseToJsonElement(
+            """{"name": "$name", "parameters": {"properties": {}, "required": []}, "hven": {"kind": "read"}}""").jsonObject)
     }
 }
 
@@ -62,6 +66,9 @@ enum class CallFormat(pattern: String, val quote: String, separator: String) {
     // comma, means a broken separator: 'I'll call' app = 'whatsapp', 'I'll call' , app='whatsapp', ['eggs' 'milk'].
     // Prose rarely has an apostrophe before word= or another quote.
     private val missingComma = Regex("""'\s*,?\s*(\w+\s*=|')""")
+
+    // The tool named by a whole call at the end of the answer, valid or not. Null: the answer has no call.
+    fun calledName(answer: String) = call.find(answer)?.groupValues?.get(1)
 
     // Incomplete, unknown or malformed calls must never reach an action.
     fun parse(answer: String, tools: List<Tool>): ToolCall? {

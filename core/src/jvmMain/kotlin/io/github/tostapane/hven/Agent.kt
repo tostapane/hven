@@ -4,6 +4,7 @@ package io.github.tostapane.hven
 
 import io.github.tostapane.hven.ModelConfig.Turn
 import java.time.ZonedDateTime
+import kotlinx.serialization.json.JsonObject
 
 // The model as the loop sees it: text to read, and a context that fills up. The real one is ModelRun, tests script one.
 interface Model {
@@ -14,6 +15,7 @@ interface Model {
     // Reads the turn, then writes up to limit tokens. afterAction: the turn is the result of an action that worked.
     fun write(turn: Turn, limit: Int, afterAction: Boolean, show: (String) -> Unit): Reply
     fun restart() // back to only the system prompt
+    fun allow(tools: List<Tool>) {} // the calls the next replies may write (tool routing); can throw EngineError
 }
 
 // Why the model stopped writing.
@@ -24,8 +26,12 @@ class Reply(val text: String, val tokens: Int, val ending: Ending)
 // The engine failed: what the context holds is unknown.
 class EngineError(message: String) : Exception(message)
 
-// ran: false if Kotlin refused the call without trying it.
-class Attempt(val call: ToolCall, val result: ToolResult.Finished, val ran: Boolean)
+// ran: false if Kotlin refused the call without trying it. malformed: the call couldn't be read, so its args are empty.
+class Attempt(val call: ToolCall, val result: ToolResult.Finished, val ran: Boolean, val malformed: Boolean = false)
+
+// One selector call of tool routing (Router.kt), never a phone call. before: the selector chosen earlier in the message.
+// shown: the tools it made available, none if refused. tokens: its result's. write: which of the message's replies it was.
+class Selection(val name: String, val before: String?, val shown: List<String>, val result: ToolResult.Finished, val tokens: Int, val write: Int)
 
 class Rebuild(val keptTokens: Int, val keptExchanges: Int, val droppedExchanges: Int, val taskTokens: Int, val ms: Double)
 
@@ -38,12 +44,16 @@ class Report {
     var writtenTokens = 0
     var contextPeak = 0
     val attempts = mutableListOf<Attempt>()
+    val routing = mutableListOf<Selection>()
 
     // What certainly happened, from the tools and not from the model.
     val done get() = attempts.filter { it.call.tool.action && it.result is ToolResult.Success }.map { it.result.line }
 }
 
-class Agent(private val config: ModelConfig, private val catalog: List<Tool>, private val limits: Limits) {
+// routing: which tools the model sees in each message (Router.kt). The app keeps DIRECT.
+class Agent(private val config: ModelConfig, catalog: List<Tool>, private val limits: Limits, routing: ToolRouting = ModelConfig.routing) {
+    private val router = Router(routing, catalog)
+
     private class Step(val text: String, val call: ToolCall, val result: String, val isLast: Boolean)
 
     private class Exchange(val message: String, val now: ZonedDateTime) {
@@ -89,6 +99,8 @@ class Agent(private val config: ModelConfig, private val catalog: List<Tool>, pr
         val repeats = Repeats(exchange.now)
         var failures = 0
         var afterAction = false
+        var chosen: Tool? = null // the selector of this message, kept if the context is rebuilt
+        var calls = 0 // selectors included
         while (true) {
             val room = makeRoom(model, exchange, report)
             if (room < limits.answerTokens) return "context_full"
@@ -99,6 +111,8 @@ class Agent(private val config: ModelConfig, private val catalog: List<Tool>, pr
             if (stopped()) return "stopped"
             val left = limits.messageTokens - report.writtenTokens - if (report.closedBy == null) limits.answerTokens else 0
             val limit = minOf(limits.stepTokens, left, room)
+            val tools = router.available(chosen)
+            if (router.routing != ToolRouting.DIRECT) model.allow(tools)
             val reply = model.write(unread.removeAt(0), limit, afterAction, show)
             report.writtenTokens += reply.tokens
             report.contextPeak = maxOf(report.contextPeak, model.used())
@@ -114,29 +128,54 @@ class Agent(private val config: ModelConfig, private val catalog: List<Tool>, pr
                 }
                 Ending.ERROR -> throw EngineError("generate")
             }
-            val call = config.format.parse(reply.text, catalog)
-            if (call == null) {
+            val name = config.format.calledName(reply.text)
+            if (name == null) {
                 exchange.answer = reply.text.substringAfterLast("</think>").trim()
                 report.answer = exchange.answer
                 return "answered"
             }
-            val refusal = if (report.closedBy != null) ToolResult.Final("Not run: no more tool calls for this message.", "tool_limit")
-                else repeats.check(call)
-            val result = refusal ?: runTool(call)
-            report.attempts += Attempt(call, result, ran = refusal == null)
-            repeats.add(call, result)
-            afterAction = refusal == null && call.tool.action && result is ToolResult.Success
+            val parsed = config.format.parse(reply.text, tools)
+            val call = parsed ?: ToolCall(router.find(name) ?: Tool.unknown(name), JsonObject(emptyMap()))
+            // A selector, also malformed or not offered now, is never a phone call. Direct mode has no selectors.
+            val selector = router.routing != ToolRouting.DIRECT && router.isSelector(call.tool)
+            val unparsed = ToolResult.Error(if (tools.any { it.name == name }) unreadable(name) else "Not run: $name isn't available now.")
+            val result: ToolResult.Finished
+            if (selector) {
+                result = when {
+                    report.closedBy != null -> NO_MORE_CALLS
+                    parsed == null -> unparsed
+                    else -> router.select(call.tool, chosen, config::toolDefinitions)
+                }
+                afterAction = false
+            } else {
+                val refusal = when {
+                    report.closedBy != null -> NO_MORE_CALLS
+                    parsed == null -> unparsed
+                    else -> repeats.check(call)
+                }
+                result = refusal ?: runTool(call)
+                report.attempts += Attempt(call, result, ran = refusal == null, malformed = parsed == null)
+                if (parsed != null) repeats.add(call, result)
+                afterAction = refusal == null && call.tool.action && result is ToolResult.Success
+            }
 
+            calls++
             failures = if (result is ToolResult.Success) 0 else failures + 1
             if (report.closedBy == null) report.closedBy = when {
-                report.attempts.size >= limits.attempts -> "attempts"
+                calls >= limits.attempts -> "attempts"
                 failures >= limits.failures -> "failures"
                 limits.messageTokens - report.writtenTokens < 2 * limits.answerTokens -> "message_tokens"
                 else -> null
             }
             val step = Step(reply.text.substring(reply.text.lastIndexOf(config.toolCallStart)), call, result.line, report.closedBy != null)
             exchange.steps += step
-            unread += config.toolResponse(call.name, result.line, step.isLast)
+            val response = config.toolResponse(call.name, result.line, step.isLast)
+            unread += response
+            if (selector) {
+                val shown = if (result is ToolResult.Success) router.shows(call.tool).map { it.name } else emptyList()
+                report.routing += Selection(call.name, chosen?.name, shown, result, model.count(response), write = calls - 1)
+                if (result is ToolResult.Success) chosen = call.tool
+            }
             if (result is ToolResult.Final) {
                 exchange.answer = result.line
                 return result.stop
@@ -205,6 +244,13 @@ class Agent(private val config: ModelConfig, private val catalog: List<Tool>, pr
 }
 
 private const val SHORT_RESULT = 200 // characters
+
+// Ends the message: the tools are closed (Limits).
+private val NO_MORE_CALLS get() = ToolResult.Final("Not run: no more tool calls for this message.", "tool_limit")
+
+// What the model reads after a whole call that doesn't parse. Fixed text: the model's own words aren't repeated back.
+internal fun unreadable(tool: String) =
+    "Not run: this $tool call couldn't be read. Use only its listed arguments, give the required ones and leave out empty values."
 
 // What a call that creates something comes to, whatever words it used: "1h" and "60m" are the same timer.
 // Null for the other calls, and for invalid ones.

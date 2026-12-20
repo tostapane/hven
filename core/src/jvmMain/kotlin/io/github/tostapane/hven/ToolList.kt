@@ -13,7 +13,8 @@ enum class ToolList(val render: (List<Tool>) -> String) {
     // set_timer(duration: string, label?: string)
     SIGNATURES({ tools -> tools.joinToString("\n", "\n", transform = ::signature) }),
     // set_timer(duration: string, label?: string) # Start a countdown for a given duration.
-    COMMENTED({ tools -> tools.joinToString("\n", "\n") { "${signature(it)} # ${toolComments.getValue(it.name)}" } }),
+    // Selectors keep their own description, already short.
+    COMMENTED({ tools -> tools.joinToString("\n", "\n") { "${signature(it)} # ${toolComments[it.name] ?: it.schema.text("description")}" } }),
 }
 
 private fun signature(tool: Tool) = arguments(tool).joinToString(", ", "${tool.name}(", ")") { (name, type) -> "$name: $type" }

@@ -81,10 +81,12 @@ Everything else gets decided when a milestone needs it.
       `test_scenarios.py` tries every check on wrong records.
       `--thinking cap:128` or `odds:32` limits the model's reasoning on the laptop (`Thinking.kt`, `inference/thinking.h`), only for experiments.
       `--after-action` limits only the reply after an action that worked; alone, the other replies stay unrestricted.
+      `--tool-routing grouped|gateway` shows the tools through selectors (`Router.kt`, `tool_groups.json`), only for experiments.
       `--gpu --run DIR --deadline UNIX_TIME`: a CUDA build (`./gradlew -PnoApp -Pcuda=75 :evaluation:installDist`) in exactly
       that folder, starting no scenario after the deadline. `test_run.py` tries stopping and continuing without a model;
       `report_html.py` turns a report into one offline HTML file.
-    - `../bench.ipynb`: one full run on a Kaggle T4, built from a pinned commit, resumable across sessions.
+    - `../bench.ipynb`: the models chosen in its first cell, one after the other, each on all scenarios on a Kaggle T4, built from a pinned
+      commit, one archive and report per model, resumable across sessions.
     - `laptop_test.py`: sends a case list to the runner and checks the answers.
     - `prompt_test.py`: compares the system prompts of `PromptVariant.kt` (A, B, C, and the tool lists F, G and I) with the same cases and seed for every model. Cases:
       `bench/prompts.jsonl`, results: `bench/prompts/`. The app uses A.

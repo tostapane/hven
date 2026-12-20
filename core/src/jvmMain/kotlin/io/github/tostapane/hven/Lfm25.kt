@@ -30,6 +30,8 @@ class Lfm25(val thinking: Boolean, override val fileName: String = Q4_FILE_NAME)
     override fun systemTurn(tools: List<Tool>) =
         "<|im_start|>system\n" + prompt.system + "\nList of tools:" + prompt.toolList.render(tools) + "<|im_end|>\n"
 
+    override fun toolDefinitions(tools: List<Tool>) = prompt.toolList.render(tools).trim()
+
     // The model's last answer ended with <|im_end|>, which stops generating and so isn't in its memory yet.
     override fun turn(userMessage: String, isFirstTurn: Boolean, now: LocalDateTime) = ModelConfig.Turn(
         before = (if (isFirstTurn) "" else "<|im_end|>\n") + "<|im_start|>user\n" + prompt.timeLine(now),

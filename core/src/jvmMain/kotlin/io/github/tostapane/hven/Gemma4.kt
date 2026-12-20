@@ -24,6 +24,9 @@ object Gemma4 : ModelConfig {
     override fun systemTurn(tools: List<Tool>) =
         "<|turn>system\n" + prompt.system + tools.joinToString("") { "<|tool>" + declaration(it) + "<tool|>" } + "<turn|>\n"
 
+    // In a result, without the <|tool> markers, which would be plain text there.
+    override fun toolDefinitions(tools: List<Tool>) = tools.joinToString("\n", transform = ::declaration)
+
     // One tool, parameters in alphabetical order, e.g. declaration:set_alarm{description:<|"|>Set an alarm…<|"|>,
     // parameters:{properties:{hour:{description:<|"|>0-23<|"|>,type:<|"|>INTEGER<|"|>},…},required:[…],type:…}}
     fun declaration(tool: Tool): String {

@@ -11,6 +11,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 PHONES, SCENARIOS = ROOT / "evaluation/phones", ROOT / "evaluation/scenarios"
 TOOLS = {t["name"]: t for t in json.loads((ROOT / "core/src/commonMain/resources/tools.json").read_text())}
+GROUPS = json.loads((ROOT / "core/src/commonMain/resources/tool_groups.json").read_text())  # tool routing (Router.kt)
+GROUP_OF = {tool: group["name"] for group in GROUPS["groups"] for tool in group["tools"]}
+ROUTINGS = ("direct", "grouped", "gateway")
 
 STYLES = {"clear", "casual", "terse", "typos", "spoken", "indirect"}
 FIELDS = {"title", "source", "family", "style", "phone", "conversation", "objectives", "allowed", "fails", "solution"}
@@ -81,7 +84,8 @@ def turns(name, scenario):
 
 
 # A perfect model's replies to one message, from the scenario's solution: {tool: arguments} is a call, text the answer.
-def replies(steps):
+# With tool routing, a selector goes first only where the tool isn't shown yet: use_tools once, or a group when it changes.
+def replies(steps, routing="direct"):
     def call(name, args):
         values = ""
         for key, value in (args or {}).items():
@@ -90,7 +94,15 @@ def replies(steps):
                 value = json.dumps([int(v) for v in value] if numbers else value, ensure_ascii=False)
             values += f"<parameter={key}>\n{value}\n</parameter>\n"
         return f"<tool_call>\n<function={name}>\n{values}</function>\n</tool_call>"
-    return [step if isinstance(step, str) else call(*next(iter(step.items()))) for step in steps]
+    out, chosen = [], None
+    for step in steps:
+        if not isinstance(step, str) and routing != "direct":
+            needed = GROUPS["gateway"]["name"] if routing == "gateway" else GROUP_OF[next(iter(step))]
+            if needed != chosen:
+                out.append(call(needed, {}))
+                chosen = needed
+        out.append(step if isinstance(step, str) else call(*next(iter(step.items()))))
+    return out
 
 
 # How deep each objective is: 1, or one more than the deepest it depends on. Fails on a circle.

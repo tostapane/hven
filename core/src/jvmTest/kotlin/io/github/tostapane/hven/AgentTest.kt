@@ -132,6 +132,23 @@ class AgentTest {
         assertEquals(listOf(false, false), model.afterActions.drop(8))
     }
 
+    // A whole call that doesn't parse is a failed attempt with fixed feedback: never the answer, never run in part.
+    @Test
+    fun malformedCallsFail() {
+        val model = Script(call("find_notes(query='')"), call("add_note(text='milk', colour='red')"), call("add_note(text='milk')"), "Saved.")
+        val report = agent().send(model, "note milk")
+        assertEquals(listOf("answered", "Saved."), listOf(report.stop, report.answer))
+        assertEquals(listOf(true, true, false), report.attempts.map { it.malformed })
+        assertEquals(listOf("add_note{\"text\":\"milk\"}"), ran)
+        assertTrue(unreadable("find_notes") in model.context && "colour" !in report.attempts[1].call.args.toString())
+        assertEquals("error", report.attempts[0].record(Trace()).text("outcome"))
+
+        val broken = Array(3) { call("add_note(text='$it' , until='')") }
+        val stopped = agent().send(Script(*broken, "I couldn't."), "go")
+        assertEquals(listOf("answered", "failures", "I couldn't."), listOf(stopped.stop, stopped.closedBy, stopped.answer))
+        assertEquals(3, stopped.attempts.size)
+    }
+
     @Test
     fun neverRunsACutCall() {
         val model = Script("x".repeat(1530) + call("add_note(text='milk')"))

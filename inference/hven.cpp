@@ -81,11 +81,41 @@ struct GenerationTrace {
     Counters start, first, finish;
 };
 
+// The tool-call grammar as the first step of the sampler chain, around llama.cpp's lazy grammar sampler, so that tool
+// routing can swap the grammar between answers (setGrammar) without touching the other steps or their order.
+struct Grammar {
+    const llama_vocab *vocab;
+    llama_token trigger;   // switches the grammar on
+    llama_sampler *inner;  // owned
+};
+
+// A lazy grammar: off until the model writes trigger. Null if the text doesn't parse.
+static llama_sampler *lazy_grammar(const llama_vocab *vocab, const char *text, llama_token trigger) {
+    return llama_sampler_init_grammar_lazy_patterns(vocab, text, "root", nullptr, 0, &trigger, 1);
+}
+
+// In llama.cpp's order: name, accept, apply, reset, clone, free. Every call goes to the current grammar.
+static llama_sampler_i grammar_sampler_i = {
+    [](const llama_sampler *) { return "grammar"; },
+    [](llama_sampler *sampler, llama_token token) { llama_sampler_accept(static_cast<Grammar *>(sampler->ctx)->inner, token); },
+    [](llama_sampler *sampler, llama_token_data_array *candidates) {
+        llama_sampler_apply(static_cast<Grammar *>(sampler->ctx)->inner, candidates);
+    },
+    [](llama_sampler *sampler) { llama_sampler_reset(static_cast<Grammar *>(sampler->ctx)->inner); },
+    nullptr,
+    [](llama_sampler *sampler) {
+        auto *grammar = static_cast<Grammar *>(sampler->ctx);
+        llama_sampler_free(grammar->inner);
+        delete grammar;
+    },
+};
+
 struct Engine {
     llama_model *model;
     llama_context *ctx;
     llama_sampler *sampler;
     Thinking *thinking;  // a step of sampler, which owns it
+    Grammar *grammar;    // the same
     llama_batch_ext *batch;
     Prefetcher *prefetcher;  // null for models without experts or with prefetching off
     int random_access_ranges;
@@ -526,10 +556,9 @@ Java_io_github_tostapane_hven_LlamaEngine_load(JNIEnv *env, jobject /* this */, 
     if (!one_token) return load_failed(model, ctx, prefetcher);
     llama_token trigger = trigger_tokens[0];
     const char *c_grammar = env->GetStringUTFChars(grammar, nullptr);
-    llama_sampler *grammar_sampler =
-        llama_sampler_init_grammar_lazy_patterns(vocab, c_grammar, "root", nullptr, 0, &trigger, 1);
+    llama_sampler *inner_grammar = lazy_grammar(vocab, c_grammar, trigger);
     env->ReleaseStringUTFChars(grammar, c_grammar);
-    if (!grammar_sampler) return load_failed(model, ctx, prefetcher);
+    if (!inner_grammar) return load_failed(model, ctx, prefetcher);
     std::vector<llama_logit_bias> banned;
     for (jsize i = 0; i < env->GetArrayLength(banned_texts); i++) {
         auto text = (jstring) env->GetObjectArrayElement(banned_texts, i);
@@ -538,7 +567,10 @@ Java_io_github_tostapane_hven_LlamaEngine_load(JNIEnv *env, jobject /* this */, 
         bool is_one_token = tokenize(vocab, c_text, false, true, tokens) && tokens.size() == 1;
         env->ReleaseStringUTFChars(text, c_text);
         env->DeleteLocalRef(text);
-        if (!is_one_token) return load_failed(model, ctx, prefetcher);
+        if (!is_one_token) {
+            llama_sampler_free(inner_grammar);
+            return load_failed(model, ctx, prefetcher);
+        }
         banned.push_back({tokens[0], -INFINITY});
     }
 
@@ -555,7 +587,8 @@ Java_io_github_tostapane_hven_LlamaEngine_load(JNIEnv *env, jobject /* this */, 
 
     // How the next token is picked from the model's predictions.
     llama_sampler *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
-    llama_sampler_chain_add(sampler, grammar_sampler);  // first: later steps see only allowed tokens
+    auto *tool_grammar = new Grammar{vocab, trigger, inner_grammar};
+    llama_sampler_chain_add(sampler, llama_sampler_init(&grammar_sampler_i, tool_grammar));  // first: later steps see only allowed tokens
     if (!banned.empty()) {
         llama_sampler_chain_add(sampler, llama_sampler_init_logit_bias(llama_vocab_n_tokens(vocab), banned.size(), banned.data()));
     }
@@ -569,7 +602,7 @@ Java_io_github_tostapane_hven_LlamaEngine_load(JNIEnv *env, jobject /* this */, 
     // A negative seed means a random one; the benchmark fixes it so the same build gives the same text.
     llama_sampler_chain_add(sampler, llama_sampler_init_dist(seed < 0 ? LLAMA_DEFAULT_SEED : seed));
 
-    auto *engine = new Engine{model, ctx, sampler, thinking, llama_batch_ext_init(ctx), prefetcher, random_access_ranges,
+    auto *engine = new Engine{model, ctx, sampler, thinking, tool_grammar, llama_batch_ext_init(ctx), prefetcher, random_access_ranges,
                               nullptr, nullptr, nullptr, nullptr, false};
     engine->cores.resize(env->GetArrayLength(cores));
     env->GetIntArrayRegion(cores, 0, engine->cores.size(), engine->cores.data());
@@ -940,6 +973,20 @@ Java_io_github_tostapane_hven_LlamaEngine_stats(JNIEnv *env, jobject /* this */,
     jdoubleArray array = env->NewDoubleArray(4);
     env->SetDoubleArrayRegion(array, 0, 4, values);
     return array;
+}
+
+// Replaces the tool-call grammar for the next answers, with the same trigger. False, keeping the old one, if the text
+// doesn't parse: the caller must then stop rather than generate.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_setGrammar(JNIEnv *env, jobject /* this */, jlong handle, jstring text) {
+    Grammar *grammar = reinterpret_cast<Engine *>(handle)->grammar;
+    const char *c_text = env->GetStringUTFChars(text, nullptr);
+    llama_sampler *inner = lazy_grammar(grammar->vocab, c_text, grammar->trigger);
+    env->ReleaseStringUTFChars(text, c_text);
+    if (!inner) return false;
+    llama_sampler_free(grammar->inner);
+    grammar->inner = inner;
+    return true;
 }
 
 // Forgets the conversation (new chat); the model stays loaded.
