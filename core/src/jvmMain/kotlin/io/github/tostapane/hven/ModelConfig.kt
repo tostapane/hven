@@ -5,7 +5,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 // What a model needs to run in Hven: its file, sampling, chat format, tool-call grammar and parser.
-// One object per model (Qwen35.kt, Gemma4.kt, Lfm25.kt). What every model shares is in the companion below.
+// One object per model (Qwen35.kt, Gemma4.kt, Lfm25.kt, Ministral3.kt). What every model shares is in the companion below.
 interface ModelConfig {
     val fileName: String
     val temperature: Float
@@ -81,6 +81,9 @@ interface ModelConfig {
         val MODELS: Map<String, ModelConfig> by lazy {
             mapOf(
                 "qwen" to Qwen35,
+                "qwen-9b" to Qwen35.sized("Qwen3.5-9B-Q4_K_M.gguf"),
+                "ministral-14b-q4" to Ministral3("Ministral-3-14B-Instruct-2512-Q4_K_M.gguf"),
+                "ministral-14b-q3" to Ministral3("Ministral-3-14B-Instruct-2512-Q3_K_S.gguf"),
                 "gemma" to Gemma4,
                 "lfm" to Lfm25(thinking = false),
                 "lfm-think" to Lfm25(thinking = true),
@@ -91,7 +94,11 @@ interface ModelConfig {
             )
         }
         val standard: ModelConfig get() = MODELS.getValue("lfm-q2-think")
-        var current = standard
+        // standard until something is chosen. Read late: a model's object can start this companion before MODELS can be built.
+        private var chosen: ModelConfig? = null
+        var current: ModelConfig
+            get() = chosen ?: standard
+            set(value) { chosen = value }
 
         // The reference time of a user turn: prompt A shows it and every tool call of the turn resolves dates from it.
         fun now(): ZonedDateTime = clock?.atZone(ZoneId.systemDefault()) ?: ZonedDateTime.now()

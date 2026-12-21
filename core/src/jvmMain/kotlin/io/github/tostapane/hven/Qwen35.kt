@@ -1,4 +1,4 @@
-// Qwen3.5-2B as its chat template prints a chat: ChatML turns, tools as JSON lines, XML-style calls,
+// Qwen3.5-2B (and 9B, see sized) as its chat template prints a chat: ChatML turns, tools as JSON lines, XML-style calls,
 // tool results in a user turn, thinking off with an empty <think> block. Grammar: qwen35.gbnf.
 package io.github.tostapane.hven
 
@@ -55,4 +55,7 @@ object Qwen35 : ModelConfig {
     )
 
     override val format = CallFormat.QWEN
+
+    // The same model at another size, e.g. Qwen3.5-9B: its GGUF has the same chat template (compared 2026-12-20).
+    fun sized(file: String): ModelConfig = object : ModelConfig by Qwen35 { override val fileName = file }
 }

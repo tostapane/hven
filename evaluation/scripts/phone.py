@@ -58,7 +58,7 @@ def ask(message, new_chat, timeout):
     return None
 
 
-CALL = r"<function=([^>]+)>|call:(\w+)\{|<\|tool_call_start\|>\[(\w+)\("
+CALL = r"<function=([^>]+)>|call:(\w+)\{|<\|tool_call_start\|>\[(\w+)\(|\[TOOL_CALLS\](\w+)\[ARGS\]"
 
 
 # Lower case, with typographic apostrophes and spaces as plain ones, so "I’m" matches "I'm".
@@ -81,13 +81,13 @@ def worked(call, case):
 
 
 # What failed in an answer: tools that had to work and didn't, tools the model wrote a call for and mustn't (Qwen's
-# <function=NAME>, Gemma's call:NAME{, LFM's <|tool_call_start|>[NAME(), words in the calls ("call_has"), in the tool results ("result_has": the dates and times
+# <function=NAME>, Gemma's call:NAME{, LFM's <|tool_call_start|>[NAME(, Ministral's [TOOL_CALLS]NAME[ARGS]), words in the calls ("call_has"), in the tool results ("result_has": the dates and times
 # Hven resolved) and in the reply, an empty or too short reply.
 # "has" entries may list alternatives: "412.50|412,50". "not_only": the reply mustn't be just that word.
 def check(case, answer):
     if answer is None:
         return ["no answer before the timeout"]
-    called = [a or b or c for out in answer["outputs"] for a, b, c in re.findall(CALL, out)]
+    called = ["".join(name) for out in answer["outputs"] for name in re.findall(CALL, out)]
     calls = plain(" ".join(out[re.search(CALL, out).start():] for out in answer["outputs"] if re.search(CALL, out)))
     # The reply without a thinking model's reasoning (<think>...</think>).
     reply = plain(answer["outputs"][-1].split("</think>")[-1]).strip() if answer["outputs"] else ""

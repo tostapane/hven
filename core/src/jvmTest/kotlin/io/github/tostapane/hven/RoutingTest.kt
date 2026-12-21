@@ -173,7 +173,8 @@ class RoutingTest {
         )
         val calls = listOf("set_timer" to ("duration" to "5m"), "phone_status" to null, "alarm_tools" to null, "use_tools" to null)
         val folder = File("build/routing-grammars").also { it.deleteRecursively(); it.mkdirs() }
-        for ((config, format) in listOf(Qwen35 to CallFormat.QWEN, Gemma4 to CallFormat.GEMMA, lfm to CallFormat.LFM)) {
+        val ministral = ModelConfig.MODELS.getValue("ministral-14b-q4")
+        for ((config, format) in listOf(Qwen35 to CallFormat.QWEN, Gemma4 to CallFormat.GEMMA, lfm to CallFormat.LFM, ministral to CallFormat.MINISTRAL)) {
             val base = resource(config.grammarFile)
             assertEquals(base, Router.grammar(base, tools))
             for ((set, allowed) in sets) {
@@ -200,5 +201,6 @@ class RoutingTest {
             "</function>\n</tool_call>"
         CallFormat.GEMMA -> "<|tool_call>call:$name{" + (argument?.let { "${it.first}:<|\"|>${it.second}<|\"|>" } ?: "") + "}<tool_call|>"
         CallFormat.LFM -> call("$name(" + (argument?.let { "${it.first}='${it.second}'" } ?: "") + ")")
+        CallFormat.MINISTRAL -> "[TOOL_CALLS]$name[ARGS]{" + (argument?.let { "\"${it.first}\": \"${it.second}\"" } ?: "") + "}"
     }
 }

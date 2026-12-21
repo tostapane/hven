@@ -56,7 +56,7 @@ def reads_clock(call, clock):
 # Names that are also words, such as "volume (up or down)", need an argument after a space.
 NAMES = "|".join(t["name"] for t in json.loads((ROOT / "core/src/commonMain/resources/tools.json").read_text()))
 AS_TEXT = re.compile(rf'\b(?=\w+_\w+)({NAMES})\s*\(|\b({NAMES})(?:\(|\s+\((?=\s*(?:\w+\s*=|["\')])))|"(?:tool_name|name|tool|function)"\s*:\s*"({NAMES})"')
-MARKERS = ("<tool_call>", "<|tool_call>", "<|tool_call_start|>")
+MARKERS = ("<tool_call>", "<|tool_call>", "<|tool_call_start|>", "[TOOL_CALLS]")
 
 
 # How the last output tried to call a tool without success: "cut" by a limit, "malformed" though finished, or None.
@@ -82,7 +82,7 @@ def judge(case, answer, setup):
     outputs = [split(o) for o in answer["outputs"]]
     broken = broken_call(answer)
     if broken:
-        calls += [(a or b or c, broken) for a, b, c in re.findall(CALL, outputs[-1][1])]
+        calls += [("".join(name), broken) for name in re.findall(CALL, outputs[-1][1])]
     needed = case.get("calls", [])
     unasked = [(name, end) for name, end in calls if name not in needed + case.get("allowed", [])]
     extra = [name for name, _ in unasked]

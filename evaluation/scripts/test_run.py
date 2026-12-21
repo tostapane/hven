@@ -6,6 +6,7 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -129,7 +130,9 @@ class Continuation(unittest.TestCase):
 
 # The notebook after its build: the inputs cell, then the models in order and the status, with the benchmark command
 # replaced by Fake and the shell by sh below. INPUT, WORK and RUNS are folders of a test; WEIGHTS lists small made-up files.
-FILES = {"qwen": "Qwen3.5-2B-Q4_K_M.gguf", "lfm-think": "LFM2.5-8B-A1B-Q4_0.gguf", "lfm-q2-think": "LFM2.5-8B-A1B-UD-Q2_K_XL.gguf"}
+FILES = {"qwen": "Qwen3.5-2B-Q4_K_M.gguf", "lfm-think": "LFM2.5-8B-A1B-Q4_0.gguf", "lfm-q2-think": "LFM2.5-8B-A1B-UD-Q2_K_XL.gguf",
+         "qwen-9b": "Qwen3.5-9B-Q4_K_M.gguf", "ministral-14b-q4": "Ministral-3-14B-Instruct-2512-Q4_K_M.gguf",
+         "ministral-14b-q3": "Ministral-3-14B-Instruct-2512-Q3_K_S.gguf"}
 WEIGHTS = {model: (name, hashlib.sha256(model.encode()).hexdigest()) for model, name in FILES.items()}
 SCENARIOS = {name: s for name, s in load(scenario_run.SCENARIOS).items() if name in NAMES}
 
@@ -160,7 +163,8 @@ class Fake:
         value = lambda flag: command[command.index(flag) + 1]
         model, folder, deadline = value("--model"), Path(value("--run")), float(value("--deadline"))
         how = self.behaviour[model]
-        setup = {**SETUP, "model": FILES[model], **self.setup}
+        mode = value("--tool-routing") if "--tool-routing" in command else "direct"
+        setup = {**SETUP, "model": FILES[model], "tool_routing": mode, **self.setup}
         try:
             if how == "raise":
                 raise OSError("the disk is full")
@@ -185,14 +189,13 @@ def sh(command, cwd=None):
 
 
 # One session in tmp/name: returns the namespace (STATUS, FILES, PREVIOUS…), the fake and what it printed.
-def session(tmp, name, models, fake, input=None, deadline_in=3600, routing="direct"):
+def session(tmp, name, models, fake, input=None, deadline_in=3600, routing="direct", experiments=None):
     work, runs = Path(tmp, name, "working"), Path(tmp, name, "runs")
     work.mkdir(parents=True)
-    names = {"os": os, "time": time, "shutil": shutil, "subprocess": fake, "sh": sh, "MODELS": models, "WEIGHTS": WEIGHTS,
+    names = {"os": os, "time": time, "shutil": shutil, "subprocess": fake, "sh": sh, "WEIGHTS": WEIGHTS,
              "INPUT": str(input or Path(tmp, "input")), "WORK": str(work), "RUNS": str(runs), "CHECKOUT": ".", "PROMPT": "A", "SEED": 42,
              "HVEN_COMMIT": "a" * 40, "SESSION_START": time.time(), "SETUP_DONE": time.time(), "DEADLINE": time.time() + deadline_in,
-             "TOOL_ROUTING": routing, "ROUTING_FLAG": [] if routing == "direct" else ["--tool-routing", routing],
-             "tag": lambda model: model if routing == "direct" else f"{model}-{routing}"}
+             "EXPERIMENTS": experiments if experiments is not None else [(m, routing) for m in models]}
     out = StringIO()
     with redirect_stdout(out):
         for head in ("# Inputs", "# One model", "# Run:", "# Status"):
@@ -205,14 +208,41 @@ def outputs(names):
 
 
 class Notebook(unittest.TestCase):
+    # The commit is left for the owner to set after pushing: without a full SHA the first cell stops.
     def test_configuration(self):
+        config = cells()["# Configure"]
+        with self.assertRaisesRegex(AssertionError, "full 40-character SHA"):
+            exec(config, {})
         names = {}
-        exec(cells()["# Configure"], names)
-        self.assertEqual(names["MODELS"], ["qwen", "lfm-think"])
+        exec(re.sub(r'(?m)^HVEN_COMMIT = ""', 'HVEN_COMMIT = "' + "b" * 40 + '"', config), names)
+        self.assertEqual(names["EXPERIMENTS"], [(m, mode) for m in ("qwen-9b", "ministral-14b-q4") for mode in ("direct", "grouped")])
         self.assertEqual({m: names["WEIGHTS"][m][0] for m in FILES}, FILES)
-        self.assertEqual(names["HVEN_COMMIT"], "afec66c63cadf42a85e9d420aa695dd96409fc75")
+        self.assertTrue(all(len(sha) == 64 for _, sha in names["WEIGHTS"].values()))
         self.assertEqual(names["DEADLINE"] - names["SESSION_START"], 10 * 3600)
-        self.assertEqual((names["TOOL_ROUTING"], names["ROUTING_FLAG"], names["tag"]("qwen")), ("direct", [], "qwen"))
+
+    def test_both_tool_lists_in_one_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            inputs = Path(tmp, "input")
+            models = ["qwen-9b", "ministral-14b-q4"]
+            weights(inputs, *models)
+            pairs = [(m, mode) for m in models for mode in ("direct", "grouped")]
+            fake = Fake({m: "solve" for m in models})
+            first, _ = session(tmp, "first", models, fake, experiments=pairs)
+            self.assertEqual([(c[c.index("--model") + 1], c[c.index("--tool-routing") + 1] if "--tool-routing" in c else "direct")
+                              for c in fake.commands], pairs)
+            tags = [m + suffix for m in models for suffix in ("", "-grouped")]
+            self.assertEqual(list(first["STATUS"]), tags)
+            self.assertEqual(outputs(first), sorted(["status.txt"] + [f"hven-run-{k}.tar.gz" for k in tags]
+                                                     + [f"report-{k}.html" for k in tags]))
+            self.assertEqual(len({c[c.index("--run") + 1] for c in fake.commands}), 4)
+            self.assertTrue(all(c[c.index("--deadline") + 1] == str(first["DEADLINE"]) for c in fake.commands))
+            shutil.copytree(first["WORK"], inputs / "previous")
+            again, _ = session(tmp, "next", models, Fake({m: "solve" for m in models}), experiments=pairs)
+            self.assertEqual(set(again["PREVIOUS"]), set(tags))
+            for key in tags:
+                self.assertEqual(again["STATUS"][key]["result"], "finished")
+                (run,) = Path(again["RUNS"], key).iterdir()
+                self.assertEqual(starts(run), NAMES)
 
     # A routed session passes its mode, names its outputs after it, ignores direct archives and continues its own.
     def test_tool_routing(self):
@@ -232,14 +262,41 @@ class Notebook(unittest.TestCase):
             self.assertIn("_routing-grouped_kaggle", command[command.index("--run") + 1])
             self.assertEqual(outputs(grouped), ["hven-run-qwen-grouped.tar.gz", "report-qwen-grouped.html", "status.txt"])
             status = Path(grouped["WORK"], "status.txt").read_text()
-            self.assertIn("tool routing grouped", status)
-            self.assertIn("latest hven-run-<model>-grouped.tar.gz", status)
+            self.assertIn("EXPERIMENTS = [('qwen', 'grouped')]", status)
             shutil.copytree(grouped["WORK"], input / "grouped-output")
 
             fake = Fake({"qwen": "solve"}, setup={"tool_routing": "grouped"})
             again, _ = session(tmp, "again", ["qwen"], fake, routing="grouped")
-            self.assertTrue(again["PREVIOUS"]["qwen"].endswith("grouped-output/hven-run-qwen-grouped.tar.gz"))
-            self.assertIn("qwen: finished, 3 of 3", Path(again["WORK"], "status.txt").read_text())
+            self.assertTrue(again["PREVIOUS"]["qwen-grouped"].endswith("grouped-output/hven-run-qwen-grouped.tar.gz"))
+            self.assertIn("qwen-grouped: finished, 3 of 3", Path(again["WORK"], "status.txt").read_text())
+
+    # The three new models in any order and any datasets, direct then grouped. A run continues only with its own quantization
+    # and mode: an archive of the Q3 run renamed as the Q4's is refused, and a grouped session ignores direct archives.
+    def test_new_models(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            input = Path(tmp, "input")
+            new = ["ministral-14b-q3", "qwen-9b", "ministral-14b-q4"]
+            for i, model in enumerate(new):
+                Path(input, f"upload {i}", "files").mkdir(parents=True)
+                Path(input, f"upload {i}", "files", FILES[model]).write_text(model)
+            fake = Fake({"ministral-14b-q3": "solve", "qwen-9b": "solve", "ministral-14b-q4": "one"})
+            direct, _ = session(tmp, "direct", new, fake)
+            self.assertEqual([c[c.index("--model") + 1] for c in fake.commands], new)
+            self.assertEqual(outputs(direct), sorted([f"hven-run-{m}.tar.gz" for m in new] + [f"report-{m}.html" for m in new] + ["status.txt"]))
+            self.assertIn("ministral-14b-q4: partial run", Path(direct["WORK"], "status.txt").read_text())
+            Path(input, "mixed").mkdir()
+            shutil.copy(Path(direct["WORK"], "hven-run-ministral-14b-q3.tar.gz"), Path(input, "mixed", "hven-run-ministral-14b-q4.tar.gz"))
+            mixed, _ = session(tmp, "mixed", ["ministral-14b-q4"], Fake({"ministral-14b-q4": "solve"}))
+            self.assertIn("refused", mixed["STATUS"]["ministral-14b-q4"]["result"])
+            shutil.rmtree(Path(input, "mixed"))
+            shutil.copytree(direct["WORK"], input / "direct-output")
+
+            resumed, _ = session(tmp, "resumed", ["ministral-14b-q4"], Fake({"ministral-14b-q4": "solve"}))
+            self.assertIn("ministral-14b-q4: finished, 3 of 3", Path(resumed["WORK"], "status.txt").read_text())
+            fake = Fake({m: "solve" for m in new}, setup={"tool_routing": "grouped"})
+            grouped, printed = session(tmp, "grouped", new, fake, routing="grouped")
+            self.assertEqual((grouped["PREVIOUS"], printed.count("Ignored")), ({}, 3))
+            self.assertEqual(outputs(grouped), sorted([f"hven-run-{m}-grouped.tar.gz" for m in new] + [f"report-{m}-grouped.html" for m in new] + ["status.txt"]))
 
     def test_bad_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -291,7 +348,7 @@ class Notebook(unittest.TestCase):
             status = Path(names["WORK"], "status.txt").read_text()
             self.assertIn("lfm-think: finished, 3 of 3 scenarios completed", status)
             self.assertIn("qwen: finished, 3 of 3 scenarios completed", status)
-            self.assertIn("Every selected model went through all its scenarios", status)
+            self.assertIn("Every selected experiment went through all its scenarios", status)
 
             results = Path(tmp, "results")  # as on this computer: both archives into evaluation/results
             results.mkdir()
@@ -333,7 +390,7 @@ class Notebook(unittest.TestCase):
             self.assertIn("qwen: partial run: the time limit", status)
             self.assertIn("1 of 3 scenarios completed", status)
             self.assertIn("lfm-think: not started: the time limit had passed", status)
-            self.assertIn("Continue with MODELS = ['qwen', 'lfm-think']", status)
+            self.assertIn("EXPERIMENTS = [('qwen', 'direct'), ('lfm-think', 'direct')]", status)
 
     def test_second_model_fails(self):
         for how, result, archive in (("crash", "partial run: the benchmark ended with an error", True),
@@ -347,7 +404,7 @@ class Notebook(unittest.TestCase):
                 status = Path(names["WORK"], "status.txt").read_text()
                 self.assertIn("qwen: finished, 3 of 3", status)
                 self.assertIn(f"lfm-think: {result}", status)
-                self.assertIn("Continue with MODELS = ['lfm-think']", status)
+                self.assertIn("EXPERIMENTS = [('lfm-think', 'direct')]", status)
                 with tarfile.open(Path(names["WORK"], "hven-run-qwen.tar.gz")) as file:
                     self.assertTrue(any(n.endswith("/grades.jsonl") for n in file.getnames()))
 

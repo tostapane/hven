@@ -179,7 +179,7 @@ def run_once(cases, cases_file, version, label, timeout, model, extras="", pause
             ap_before = temps().get("ap")
             answer = ask(message, case.get("new_chat", True), timeout)
             fails = check(case, answer)
-            if case.get("no_tool") and answer and any(re.search(r"<\|?tool_call>|<\|tool_call_start\|>", out) for out in answer["outputs"]):
+            if case.get("no_tool") and answer and any(re.search(r"<\|?tool_call>|<\|tool_call_start\|>|\[TOOL_CALLS\]", out) for out in answer["outputs"]):
                 fails.append("called a tool")
             if answer and answer["result"] != case.get("result", "done"):
                 fails.append(f"ended with {answer['result']}")

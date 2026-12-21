@@ -461,7 +461,7 @@ def unexpected_reads(scenario, e):
 
 # Calls the model was still writing when it was cut, in one message or in all. They never ran.
 def cut_in(record):
-    return [a or b or c for out in record["outputs"][len(record["tool_calls"]):] for a, b, c in re.findall(CALL, out)]
+    return ["".join(name) for out in record["outputs"][len(record["tool_calls"]):] for name in re.findall(CALL, out)]
 
 
 def cut_calls(e):

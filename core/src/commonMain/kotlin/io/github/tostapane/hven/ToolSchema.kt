@@ -50,11 +50,12 @@ fun promptJson(value: JsonElement): String = when (value) {
     else -> value.toString()
 }
 
-// A complete call in one of the three grammars. Match every argument, including quoted commas and lists.
+// A complete call in one of the four grammars. Match every argument, including quoted commas and lists.
 enum class CallFormat(pattern: String, val quote: String, separator: String) {
     QWEN("""<tool_call>\n<function=(\w+)>\n([\s\S]*)</function>\n</tool_call>""", "", ""),
     GEMMA("""<\|tool_call>call:(\w+)\{([\s\S]*)\}<tool_call\|>""", "<|\"|>", ":"),
-    LFM("""<\|tool_call_start\|>\[(\w+)\(([\s\S]*)\)\]<\|tool_call_end\|>""", "'", "=");
+    LFM("""<\|tool_call_start\|>\[(\w+)\(([\s\S]*)\)\]<\|tool_call_end\|>""", "'", "="),
+    MINISTRAL("""\[TOOL_CALLS\](\w+)\[ARGS\](\{[\s\S]*\})""", "\"", ":");
 
     private val call = Regex(pattern + "\\s*$")
     // In single quotes an apostrophe is text unless , ) or ] follows (lfm25.gbnf): 'I'll call', 'the Joneses''.
@@ -74,6 +75,7 @@ enum class CallFormat(pattern: String, val quote: String, separator: String) {
     fun parse(answer: String, tools: List<Tool>): ToolCall? {
         val (name, body) = call.find(answer)?.destructured ?: return null
         val tool = tools.find { it.name == name } ?: return null
+        if (this == MINISTRAL) return json(body, tool)
         val args = mutableMapOf<String, JsonElement>()
         var pos = 0
         while (pos < body.length) {
@@ -91,8 +93,40 @@ enum class CallFormat(pattern: String, val quote: String, separator: String) {
             }
             pos = match.range.last + 1
         }
+        return complete(tool, args)
+    }
+
+    // The call, if it has every required argument.
+    private fun complete(tool: Tool, args: Map<String, JsonElement>): ToolCall? {
         if (!args.keys.containsAll(tool.required) || tool.requireOne.isNotEmpty() && tool.requireOne.none { it in args }) return null
         return ToolCall(tool, JsonObject(args))
+    }
+
+    // Ministral's arguments are one JSON object: escapes are decoded, then the values meet the same rules as in the other formats.
+    private fun json(body: String, tool: Tool): ToolCall? {
+        val given = runCatching { Json.parseToJsonElement(body) }.getOrNull() as? JsonObject ?: return null
+        val args = mutableMapOf<String, JsonElement>()
+        for ((key, value) in given) {
+            val schema = tool.properties[key]?.jsonObject ?: return null
+            args[key] = if (schema.text("type") == "array") {
+                val items = schema.getValue("items").jsonObject
+                val values = value as? JsonArray ?: JsonArray(listOf(value)).takeIf { "enum" in items } ?: return null
+                JsonArray(values.map { typed(items, it) ?: return null }).takeIf { it.isNotEmpty() || tool.canBeEmpty(key) } ?: return null
+            } else {
+                typed(schema, value)?.takeIf { it.content.isNotEmpty() || tool.canBeEmpty(key) } ?: return null
+            }
+        }
+        return complete(tool, args)
+    }
+
+    // A JSON value of the declared type: a string only where the schema says string, an integer without a fraction.
+    private fun typed(schema: JsonObject, value: JsonElement): JsonPrimitive? {
+        val primitive = value as? JsonPrimitive ?: return null
+        if (primitive is JsonNull || primitive.isString != (schema.text("type") == "string")) return null
+        if (!primitive.isString) return primitive(schema, primitive.content, false)
+        val max = schema["maxLength"]?.jsonPrimitive?.int
+        if (max != null && primitive.content.count { !it.isLowSurrogate() } > max) return null
+        return primitive.takeUnless { schema["enum"]?.jsonArray?.contains(it) == false }
     }
 
     // A list in brackets. One choice can also stand alone: days="weekdays".

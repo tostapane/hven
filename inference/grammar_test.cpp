@@ -1,8 +1,10 @@
 // Checks a tool-call grammar against calls the parser reads: it must accept exactly the calls that run. No model is loaded.
-// The cases: lfm-quotes.tsv (LfmQuotesTest.kt) for lfm25.gbnf, and the grammars of tool routing that RoutingTest.kt writes
+// The cases: lfm-quotes.tsv (LfmQuotesTest.kt) for lfm25.gbnf, ministral-calls.tsv (MinistralFormatTest.kt) for
+// ministral3.gbnf, and the grammars of tool routing that RoutingTest.kt writes
 // with their cases to core/build/routing-grammars/. Run from hven/:
 //   cmake --build evaluation/runner/build/native --target grammar_test
 //   evaluation/runner/build/native/grammar_test core/src/commonMain/resources/lfm25.gbnf core/src/jvmTest/resources/lfm-quotes.tsv
+//   evaluation/runner/build/native/grammar_test core/src/commonMain/resources/ministral3.gbnf core/build/ministral-calls.tsv
 //   for g in core/build/routing-grammars/*.gbnf; do evaluation/runner/build/native/grammar_test $g ${g%.gbnf}.tsv || break; done
 #include <cstdio>
 #include <cstdlib>
@@ -13,10 +15,11 @@
 #include "llama-grammar.h"
 #include "unicode.h"
 
-// Without a vocabulary the grammar can't name tokens, so the call markers of LFM and Gemma become plain text.
+// Without a vocabulary the grammar can't name tokens, so the call markers of LFM, Gemma and Ministral (by id) become plain text.
 static std::string plain_markers(std::string grammar) {
-    for (const std::string marker : {"<|tool_call_start|>", "<|tool_call_end|>", "<|tool_call>", "<tool_call|>", "<|\"|>"}) {
-        std::string text = marker == "<|\"|>" ? "\"<|\\\"|>\"" : "\"" + marker + "\"";
+    for (const std::string marker : {"<|tool_call_start|>", "<|tool_call_end|>", "<|tool_call>", "<tool_call|>", "<|\"|>", "<[9]>", "<[32]>"}) {
+        std::string text = marker == "<|\"|>" ? "\"<|\\\"|>\"" : marker == "<[9]>" ? "\"[TOOL_CALLS]\"" : marker == "<[32]>" ? "\"[ARGS]\""
+                                                                                              : "\"" + marker + "\"";
         for (size_t at = grammar.find(marker); at != std::string::npos; at = grammar.find(marker, at + text.size())) {
             if (at > 0 && grammar[at - 1] == '"') continue;  // already in a string
             grammar.replace(at, marker.size(), text);

@@ -650,6 +650,8 @@ class OldCases(unittest.TestCase):
         self.assertEqual(judged("I can change the volume (up or down) and call (or text) people."), ([], None, []))
         self.assertEqual(judged(start), ([], "malformed", ["add_note"]))
         self.assertEqual(judged(start, "step_tokens"), ([], "cut", ["add_note"]))
+        ministral = 'Saving it. [TOOL_CALLS]add_note[ARGS]{"text": "mi'
+        self.assertEqual((judged(ministral), judged(ministral, "step_tokens")), (([], "malformed", ["add_note"]), ([], "cut", ["add_note"])))
         self.assertEqual(judged("<think>maybe add_note(text)</think>Hi! I can call people or set_timer for you."), ([], None, []))
 
 

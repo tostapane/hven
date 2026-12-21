@@ -211,12 +211,13 @@ class AgentTest {
             Qwen35 to "<tool_call>\n<function=add_note>\n<parameter=text>\nmilk\n</parameter>\n</function>\n</tool_call>",
             Gemma4 to "<|tool_call>call:add_note{text:<|\"|>milk<|\"|>}<tool_call|>",
             lfm to call("add_note(text='milk')"),
+            ModelConfig.MODELS.getValue("ministral-14b-q4") to "[TOOL_CALLS]add_note[ARGS]{\"text\": \"milk\"}",
         )
         for ((config, call) in calls) {
             // With a long first message, which the rebuild drops, or without it.
             fun chat(first: Boolean): Script {
-                val model = Script(*(if (first) arrayOf("w".repeat(1450)) else emptyArray()), call, "Saved.", "Bye.")
-                val agent = Agent(config, tools, Limits(context = 3300, historyTokens = 1000))
+                val model = Script(*(if (first) arrayOf("w".repeat(1530)) else emptyArray()), call, "Saved.", "Bye.")
+                val agent = Agent(config, tools, Limits(context = 3210, historyTokens = 1000))
                 if (first) agent.send(model, "a story")
                 agent.send(model, "note milk")
                 agent.send(model, "thanks")
@@ -258,7 +259,7 @@ class AgentTest {
             return model.context
         }
         try {
-            for (config in listOf(Qwen35, Gemma4, lfm)) {
+            for (config in listOf(Qwen35, Gemma4, lfm, ModelConfig.MODELS.getValue("ministral-14b-q4"))) {
                 val original = chat(config, PromptVariant.A)
                 assertEquals(3, original.split("Now: Wednesday 2026-12-02 10:00\n\n").size)
                 for (prompt in listOf(PromptVariant.B, PromptVariant.C)) {

@@ -1,4 +1,4 @@
-# Generate Hven's three tool-call grammars from core/src/commonMain/resources/tools.json and tool_groups.json.
+# Generate Hven's four tool-call grammars from core/src/commonMain/resources/tools.json and tool_groups.json.
 # Run python3 scripts/grammar.py after editing tools, or pass --check to detect drift. The rule "calls" lists the tools;
 # tool routing (Router.kt) rewrites only that line to allow the selectors and the tools shown.
 
@@ -11,7 +11,13 @@ ROOTS = {
     "qwen35": ('"<tool_call>\\n<function="', '"</function>\\n</tool_call>"'),
     "gemma4": ('<|tool_call> "call:"', '"}" <tool_call|>'),
     "lfm25": ('<|tool_call_start|> "["', '")]" <|tool_call_end|>'),
+    "ministral3": ("<[9]>", '"}"'),
 }
+# Ministral's markers by token id, the only way a grammar can name them: [TOOL_CALLS] is 9 and [ARGS] 32 in both GGUFs
+# (Q4_K_M and Q3_K_S, read 2026-12-20). inference/grammar_test.cpp turns them back into text.
+ARGS = "<[32]>"
+# A JSON string's characters: escapes allowed, control characters and the start of a marker ("<", "[") not.
+JSON_CHAR = r'([^"\\<\[\x00-\x1F] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F]{4}))'
 SHAPES = {
     "integer": "[0-9]{1,4}", "id": "[0-9]{1,9}",
     "number": r'"-"? [0-9]{1,9} ("." [0-9]{1,6})?',
@@ -58,6 +64,8 @@ def value(model, schema, shape=None, item=False, empty=False):
         content = "(" + " | ".join(map(json.dumps, schema["enum"])) + ")"
     if model == "qwen35" and not item:
         return content or r'[^<\n]' + length
+    if model == "ministral3":
+        return r'"\"" ' + (content or JSON_CHAR + length) + r' "\""'
     if model == "gemma4":
         return 'q ' + (content or r'[^<\n]' + length) + ' q'
     choices = []
@@ -132,12 +140,15 @@ def build(model, tools, extra=()):
             val = value(model, props[key], options.get("formats", {}).get(key), empty=key in options.get("allowEmpty", []))
             if model == "qwen35":
                 body = f'"<parameter={key}>\\n" {val} "\\n</parameter>\\n"'
+            elif model == "ministral3":
+                body = json.dumps(f'"{key}":') + ' " "? ' + val
             else:
                 body = json.dumps(key + (":" if model == "gemma4" else "=")) + " " + val
             rules.append(f"{ref} ::= {body}")
-        suffix, sep = {"qwen35": (">\n", ""), "gemma4": ("{", '"," '), "lfm25": ("(", '", " ')}[model]
+        suffix, sep = {"qwen35": (">\n", ""), "gemma4": ("{", '"," '), "lfm25": ("(", '", " '), "ministral3": ("", '"," " "? ')}[model]
         args = arguments(list(refs.values()), {refs[k] for k in params["required"]}, sep, {refs[k] for k in options.get("requireOne", [])})
-        rules.append(f"{rule} ::= {json.dumps(name + suffix)} {args}".rstrip())
+        head = f'{json.dumps(name)} {ARGS} "{{"' if model == "ministral3" else json.dumps(name + suffix)
+        rules.append(f"{rule} ::= {head} {args}".rstrip())
     if model == "gemma4":
         rules.append('q ::= <|"|>')
     rules += [f"{name} ::= {rule}" for name, rule in TIMES.items()]
