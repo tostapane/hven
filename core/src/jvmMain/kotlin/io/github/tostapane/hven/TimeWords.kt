@@ -34,12 +34,42 @@ private val spokenUnits = mapOf("h(ou)?rs?" to "h", "min(ute)?s?" to "m", "sec(o
 
 private fun clean(text: String) = text.trim().lowercase()
 
+// Dates as people write them: "january 6th", "6 jan 2027", "the 5th", "friday the 5th", "friday, 6 january". Each becomes YYYY-MM-DD.
+private val months = listOf("jan(?:uary)?", "feb(?:ruary)?", "mar(?:ch)?", "apr(?:il)?", "may", "june?", "july?", "aug(?:ust)?",
+    "sept?(?:ember)?", "oct(?:ober)?", "nov(?:ember)?", "dec(?:ember)?")
+private val monthName = months.joinToString("|")
+private val dayName = "(?:(${weekday.keys.joinToString("|")}),? (?:the )?)?"
+private const val DAY = """(\d{1,2})(?:st|nd|rd|th)?"""
+private val written = listOf(
+    Regex("""\b$dayName($monthName) (?:the )?$DAY(?:,? (\d{4}))?(?![\d:]| ?[ap]\.?m)"""), // month first
+    Regex("""\b$dayName(?:the )?$DAY (?:of )?($monthName)\b(?:,? (\d{4}))?(?![\d:])"""), // day first
+    Regex("""\b$dayName(?:the )?(\d{1,2})(?:st|nd|rd|th)\b"""), // only the day
+)
+
+private fun natural(text: String, today: LocalDate): String {
+    val tonight = if ("midnight" in clean(text)) "tomorrow" else "today" // tonight's midnight starts tomorrow
+    val words = clean(text).replace(Regex("^(on|the evening of) "), "").replace(Regex("\\btonight\\b"), tonight)
+        .replace(Regex("\\bnoon\\b"), "12:00").replace(Regex("\\bmidnight\\b"), "00:00")
+    for ((kind, pattern) in written.withIndex()) {
+        val found = pattern.find(words) ?: continue
+        val (name, a, b, year) = found.groupValues.drop(1) + List(4) { "" }
+        val month = if (kind == 2) null else months.indexOfFirst { Regex(it).matches(if (kind == 0) a else b) } + 1
+        val day = (if (kind == 0) b else a).toInt()
+        val candidates = if (month == null) (0L..12L).mapNotNull { runCatching { today.plusMonths(it).withDayOfMonth(1).withDayOfMonth(day) }.getOrNull() }
+            else (if (year.isEmpty()) (0..8).map { today.year + it } else listOf(year.toInt())).mapNotNull { runCatching { LocalDate.of(it, month, day) }.getOrNull() }
+        val date = (if (year.isEmpty()) candidates.firstOrNull { it >= today } else candidates.firstOrNull()) ?: return words
+        require(name.isEmpty() || date.dayOfWeek == weekday.getValue(name)) { "${dayText(date)} isn't a ${name.replaceFirstChar(Char::uppercase)}. Which day does the user mean?" }
+        return words.replaceRange(found.range, date.toString()).replace(Regex("(?<=\\S) on (?=\\d{4}-)"), " ").replace(Regex(",(?= )"), "")
+    }
+    return words
+}
+
 // What one "when" says: a delay, or a date, a time or both. Every tool decides which of them it needs.
 class When(val date: LocalDate? = null, val time: LocalTime? = null, val allDay: Boolean = false, val delay: Duration? = null)
 
 // "tomorrow 9am", "9am tomorrow", "friday at 19:30", "friday", "9am", "friday all day", "in 90 minutes" or "in 2 days 9am".
 fun resolveWhen(text: String, today: LocalDate): When {
-    val short = clean(text).replace(Regex("^in an? "), "in 1 ").replace(" and ", " ")
+    val short = natural(text, today).replace(Regex("^in an? "), "in 1 ").replace(" and ", " ")
     val words = spokenUnits.fold(short) { result, (name, unit) -> result.replace(name, unit) }
     val delay = words.removePrefix("in ")
     if (delay != words && amounts(delay, "h|m|s") != null) return When(delay = resolveDuration(delay))
@@ -54,7 +84,7 @@ fun resolveWhen(text: String, today: LocalDate): When {
 // One date. "friday" is the first one from today on, "this friday" is in this Monday-Sunday week even if it is
 // over, "next friday" is in the week after. "12-25" is the next one from today on.
 fun resolveDate(text: String, today: LocalDate): LocalDate {
-    val words = clean(text)
+    val words = natural(text, today)
     require(!period.matches(words)) { "'$text' is more than one day. Give one date." }
     return try {
         when {
@@ -100,6 +130,8 @@ private fun monday(today: LocalDate, next: Boolean) = today.with(previousOrSame(
 
 // "19:30", "7:30pm" or "7pm". A bare "7" could be morning or evening.
 fun resolveTime(text: String): LocalTime {
+    if (clean(text) == "noon") return LocalTime.NOON
+    if (clean(text) == "midnight") return LocalTime.MIDNIGHT
     val (hour, minute, half) = clockTime.matchEntire(clean(text))?.destructured ?: throw badTime(text)
     require(half.isNotEmpty() || minute.isNotEmpty()) { "Is '$text' in the morning or in the evening? Use e.g. ${text}am or ${text}pm." }
     val hours = hour.toInt()

@@ -177,4 +177,32 @@ class ModelFormatTest {
             assertEquals("parameters:{type:<|\"|>OBJECT<|\"|>}}", declaration.substringAfter("<|\"|>,"))
         }
     }
+
+    // Example chats, as Qwen's and Liquid's templates render them (jinja2, 2026-12-22; Hven's memory also keeps Qwen's empty reasoning).
+    @Test
+    fun exampleChats() {
+        val shown = CallFormat.LFM.parse("<|tool_call_start|>[show_list(list='packing')]<|tool_call_end|>", tools)
+        val examples = listOf(Example("what else do I pack", "Socks.", shown, "packing: socks"), Example("nice day", "It is!"))
+        val think = "<think>\n\n</think>\n\n"
+        try {
+            ModelConfig.prompt = PromptVariant.B
+            assertEquals("<|im_start|>user\nwhat else do I pack<|im_end|>\n<|im_start|>assistant\n$think<tool_call>\n<function=show_list>\n<parameter=list>\npacking\n" +
+                "</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\npacking: socks\n</tool_response><|im_end|>\n<|im_start|>assistant\n" +
+                "${think}Socks.<|im_end|>\n<|im_start|>user\nnice day<|im_end|>\n<|im_start|>assistant\n${think}It is!<|im_end|>\n", Qwen35.write(examples))
+            assertEquals("<|im_start|>user\nwhat else do I pack<|im_end|>\n<|im_start|>assistant\n<|tool_call_start|>[show_list(list='packing')]<|tool_call_end|><|im_end|>\n" +
+                "<|im_start|>tool\npacking: socks<|im_end|>\n<|im_start|>assistant\nSocks.<|im_end|>\n<|im_start|>user\nnice day<|im_end|>\n" +
+                "<|im_start|>assistant\nIt is!<|im_end|>\n", Lfm25(thinking = true).write(examples))
+        } finally {
+            ModelConfig.prompt = PromptVariant.A
+        }
+    }
+
+    // A call written as the model writes it reads back as the same call, with every kind of argument.
+    @Test
+    fun writtenCallsReadBack() {
+        for (text in listOf("read_notifications()", "add_to_list(list='picnic', items=['limes', 'ice'])", "volume(percent=30)", "add_note(text='I'll call')")) {
+            val call = CallFormat.LFM.parse("<|tool_call_start|>[$text]<|tool_call_end|>", tools)!!
+            for (config in listOf(Qwen35, Lfm25(thinking = true))) assertEquals(call, config.format.parse(config.write(call), tools))
+        }
+    }
 }

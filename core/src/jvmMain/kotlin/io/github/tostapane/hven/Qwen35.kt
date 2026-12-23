@@ -5,6 +5,8 @@ package io.github.tostapane.hven
 import io.github.tostapane.hven.ModelConfig.Companion.LAST_CALL
 import io.github.tostapane.hven.ModelConfig.Companion.prompt
 import java.time.LocalDateTime
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 
 object Qwen35 : ModelConfig {
     override val fileName = "Qwen3.5-2B-Q4_K_M.gguf"
@@ -33,6 +35,15 @@ object Qwen35 : ModelConfig {
         "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n" +
             toolDefinitions(tools) + "\n</tools>\n\n" + TOOL_INSTRUCTIONS + "\n\n" +
             prompt.system + "<|im_end|>\n"
+
+    override fun chatTurn() = "<|im_start|>system\n$ONLY_TALKING<|im_end|>\n"
+
+    override fun write(call: ToolCall) =
+        "<tool_call>\n<function=${call.name}>\n" + call.args.entries.joinToString("") { (name, value) -> "<parameter=$name>\n${plain(value)}\n</parameter>\n" } +
+            "</function>\n</tool_call>"
+
+    // Texts without quotes, lists as JSON.
+    private fun plain(value: JsonElement) = if (value is JsonPrimitive) value.content else promptJson(value)
 
     override fun toolDefinitions(tools: List<Tool>) = tools.joinToString("\n", transform = ::json)
 

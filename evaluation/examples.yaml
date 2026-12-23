@@ -1,0 +1,36 @@
+# Example chats that follow the system prompt with scenario_run.py --examples (Examples.kt): five requests and four chats where
+# nothing has to be done. Chosen on 2026-12-23 (../documentation/explore.md). None is in the benchmark, the results are what Hven's own
+# tools answer, and none shows a date, which a model without a clock could take for today's.
+- message: "any word from Omar"
+  tool: read_notifications
+  args: {}
+  result: "WhatsApp, Omar Sabry, 08:12: see you at 8 then"
+  answer: "Omar wrote: \"see you at 8 then\"."
+- message: "my sister visited yesterday, it was lovely"
+  answer: "That sounds nice! What did you two do?"
+- message: "what else do I have to pack"
+  tool: show_list
+  args: {"list": "packing"}
+  result: "packing: socks, charger, sunscreen"
+  answer: "Socks, charger and sunscreen."
+- message: "I might call Omar later"
+  answer: "Sure. Just tell me when, and I'll call him."
+- message: "what did the vet charge us in the end"
+  tool: read_file
+  args: {"file": "vet"}
+  result: "Check-up 45.00, vaccine 30.00. Total 75.00.\n"
+  answer: "75.00 in total."
+- message: "why is the sky blue"
+  answer: "Air scatters blue light more than red light, so the sky looks blue."
+- message: "ring the florist"
+  tool: call
+  args: {"to": "florist"}
+  result: "Calling Florist (+15550142)."
+  answer: "Calling Florist (+15550142)."
+- message: "who is Olga again"
+  tool: recall
+  args: {"query": "Olga"}
+  result: "#1: person, Olga: sister-in-law (no linked contact)"
+  answer: "Olga is your sister-in-law."
+- message: "the timer thing worked great, thanks"
+  answer: "Glad to hear it!"

@@ -27,13 +27,13 @@
   },
   {
     "name": "find_events",
-    "description": "Find calendar events on a date, in a period, or from date through until. Returns ids such as #2, and today's date.",
+    "description": "Find calendar events by words in the title, by date or period, or both. Without a date it searches the coming year. Returns ids such as #2, and today's date.",
     "parameters": {"type": "object", "properties": {
+      "query": {"type": "string", "description": "Words in the title"},
       "date": {"type": "string", "description": "A date, or a period such as next week"},
-      "until": {"type": "string", "description": "The last date, for a range"},
-      "query": {"type": "string", "description": "Words in the title"}
-    }, "required": ["date"]},
-    "hven": {"kind": "read", "formats": {"date": "period", "until": "date"}, "permissions": ["android.permission.READ_CALENDAR"]}
+      "until": {"type": "string", "description": "The last date, for a range"}
+    }, "required": []},
+    "hven": {"kind": "read", "formats": {"date": "period", "until": "date"}, "requireOne": ["query", "date"], "permissions": ["android.permission.READ_CALENDAR"]}
   },
   {
     "name": "find_free_time",

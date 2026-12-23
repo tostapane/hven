@@ -17,9 +17,10 @@ class MediaToolsTest {
         assertEquals("Media volume 90%.", volume("up").line)
         assertEquals("Media volume 100%.", volume("up").line)
         assertEquals("Media volume is already at its highest, 100%.", volume("up").line)
-        for ((direction, percent) in listOf(null to null, "up" to 20, null to 101))
+        for ((direction, percent) in listOf(null to null, "down" to 101, null to 101))
             assertTrue(volume(direction, percent) is ToolResult.Error)
         assertEquals(100, media.percent())
+        assertEquals("Media volume 20%.", volume("down", 20).line) // "down to 20"
     }
 
     @Test

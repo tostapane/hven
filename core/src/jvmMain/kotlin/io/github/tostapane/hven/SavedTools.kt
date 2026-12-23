@@ -100,7 +100,8 @@ class SavedTools(private val store: Storage, private val alarms: ReminderAlarms,
     // The one item an edit is about: an #id shown in this chat, or the only item with all these words. Finding it by words doesn't
     // show its id, so it can't be deleted with it.
     private fun item(kind: String, reference: String, trace: Trace): Saved {
-        val id = shownId(reference)?.toLong()
+        val (number, text) = shownId(reference) ?: (null to "")
+        val id = number?.toLong()
         val found = if (id != null) store.all(kind).filter { it.id == id && id in shown } else matching(kind, reference)
         if (id == null) {
             require(normalize(reference).isNotEmpty()) { "Say which $kind." }
@@ -109,9 +110,16 @@ class SavedTools(private val store: Storage, private val alarms: ReminderAlarms,
         require(id == null || found.isNotEmpty()) { "Unknown $kind id. Use find_${kind}s first." }
         require(found.isNotEmpty()) { "No $kind has the words '$reference'. Nothing was changed. Try fewer words, or ask the user which $kind." }
         require(found.size == 1) { "Several ${kind}s match '$reference':\n${show(found)}\nNothing was changed. Ask the user which one, then use its #id." }
+        val shown = found[0].describe(clock().zone)
+        require(oneLine(text) in oneLine(shown)) {
+            "${numbered(found[0].id, shown)}\nThat isn't '$text'. Nothing was changed. Use only the #id of the right $kind, or search with find_${kind}s."
+        }
         trace.target = "${found[0].id}"
         return found[0]
     }
+
+    // How the text written after an #id is compared with the item: without capitals, accents and line breaks.
+    private fun oneLine(text: String) = unaccented(text).replace(Regex("\\s+"), " ").trim()
 
     // Saves only if the item is still as the dialog showed it: a reminder may have rung in the meantime.
     private fun edit(kind: String, old: Saved, new: Saved, done: () -> Unit = {}): ToolResult {

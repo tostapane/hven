@@ -7,6 +7,8 @@ package io.github.tostapane.hven
 import io.github.tostapane.hven.ModelConfig.Companion.LAST_CALL
 import io.github.tostapane.hven.ModelConfig.Companion.prompt
 import java.time.LocalDateTime
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 
 // fileName: Liquid's Q4_0, or Unsloth's UD-IQ3_XXS (experts at 2-3 bits, attention at 6; 3.27 GB), UD-Q2_K_XL
 // (2.93 GB) or UD-Q3_K_M (3.94 GB).
@@ -29,6 +31,14 @@ class Lfm25(val thinking: Boolean, override val fileName: String = Q4_FILE_NAME)
 
     override fun systemTurn(tools: List<Tool>) =
         "<|im_start|>system\n" + prompt.system + "\nList of tools:" + prompt.toolList.render(tools) + "<|im_end|>\n"
+
+    override fun chatTurn() = "<|im_start|>system\n$ONLY_TALKING<|im_end|>\n"
+
+    override fun write(call: ToolCall) =
+        "<|tool_call_start|>[${call.name}(" + call.args.entries.joinToString(", ") { (name, value) -> "$name=${quoted(value)}" } + ")]<|tool_call_end|>"
+
+    // Texts in single quotes, the rest as JSON.
+    private fun quoted(value: JsonElement) = if (value is JsonPrimitive && value.isString) "'${value.content}'" else promptJson(value)
 
     override fun toolDefinitions(tools: List<Tool>) = prompt.toolList.render(tools).trim()
 

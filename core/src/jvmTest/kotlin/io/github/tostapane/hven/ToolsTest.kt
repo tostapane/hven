@@ -120,6 +120,10 @@ class ToolsTest {
         assertTrue("No note has the words" in run("edit_note(note='banana', text='x')").line)
         assertTrue(run("edit_note(note='paint', append='x')").line.let { "#1: Paint: Sage Mist" in it && "#2: Paint the fence" in it })
         assertEquals("Changed: #1: Paint: Sage Mist\n  x", run("edit_note(note='#1', append='x')").line)
+        asked.clear()
+        for (other in listOf("Paint the fence", "#2: Paint")) assertTrue(run("edit_note(note='#1: $other', append='y')").line.startsWith("#1: Paint: Sage Mist\n  x\nThat isn't '$other'."))
+        assertTrue(asked.isEmpty())
+        for (own in listOf("paint", "sage mist", "Paint: Sàge Mist")) assertEquals(own, ALREADY_DONE, run("edit_note(note='#1: $own', append='x')").line)
         assertEquals(listOf("Paint: Sage Mist\nx", "Paint the fence", "Cello strings\nLarsen"), phone.storage.all("note").map { it.text })
     }
 
@@ -130,11 +134,11 @@ class ToolsTest {
         assertEquals(ALREADY_DONE, run("edit_events(event='project', on='tomorrow', shift='+60m')").line)
         assertTrue(run("delete_events(ids=[1])") is ToolResult.Error)
         assertTrue("Today is Wednesday 2026-12-02." in run("edit_events(event='review', on='friday', when='9am')").line)
-        assertTrue("not both" in run("edit_events(event='review', on='tomorrow', ids=[1], when='9am')").line)
+        assertTrue("not both" in run("edit_events(event='gym', on='tomorrow', ids=[1], when='9am')").line)
         asked.clear()
-        assertTrue(run("edit_events(event='gym', on='friday', shift='+1h')").line.let { "whole series" in it && "#1: Gym" in it })
+        assertTrue(run("edit_events(event='gym', on='friday', shift='+1h')").line.let { "whole series" in it && "#2: Gym" in it })
         assertTrue(asked.isEmpty())
-        run("edit_events(ids=[1], shift='+1h')")
+        run("edit_events(ids=[2], shift='+1h')")
         assertTrue("Edit entire series" in (asked.single() as ToolResult.NeedsConfirmation).summary)
     }
 
@@ -307,9 +311,88 @@ class ToolsTest {
         assertTrue(run("read_file(file='march invoice')").line.startsWith("Several files match"))
         assertTrue(run("read_file(file='bugdet 2026')").line.let { it.startsWith("No file name has all the words") && "budget_2026.md" in it })
         assertEquals(null, trace.target)
+        // As a path, or the line it was shown in. The folder must be right: a wrong one finds nothing.
+        run("read_file(file='Documents/hven-test/Invoices/2025/march-invoice.txt')")
+        assertEquals("march-invoice.txt (Documents/hven-test/Invoices/2025/)", trace.resolved)
+        run("read_file(file='march-invoice.txt (Documents/hven-test/Invoices/2026/)')")
+        assertEquals("march-invoice.txt (Documents/hven-test/Invoices/2026/)", trace.resolved)
+        assertTrue(run("read_file(file='Documents/Elsewhere/budget_2026.md')").line.startsWith("No file name has all the words"))
+        assertTrue(run("read_file(file='budget 2026 (1)')").line.startsWith("No file name has all the words"))
+        val line = run("find_files(query='budget 2026')").line.lines().first()
+        assertTrue(run("read_file(file='$line')").line.startsWith("# Budget 2026"))
         run("share_file(file='tax return 2025')")
         assertEquals("Share:\nTax return 2025.txt (Documents/hven-test/Taxes/)", (asked.single() as ToolResult.NeedsConfirmation).summary)
         assertEquals(1, opened.size)
+    }
+
+    // A new chat on a phone with only these files.
+    private fun share(vararg paths: String) {
+        val files = object : FileSource by phone.files {
+            override fun files() = paths.map { PhoneFile(it, FileName(it.substringAfterLast('/')), it.substringBeforeLast('/') + "/") }
+            override fun read(file: PhoneFile, limit: Int) = "In ${file.address}"
+            override fun type(file: PhoneFile) = "text/plain"
+            override fun canOpen(file: PhoneFile) = true
+        }
+        phone = phone.run { Phone(clock, { false }, calendar, contacts, storage, memories, reminders, files, apps, media, device, notifications) }
+        newChat()
+    }
+
+    // What follows an #id must be that file's name, with its folder or without. Another one is refused before anything happens.
+    @Test
+    fun filesByIdAndName() {
+        share("Private/secret.txt", "Public/public.txt", "Public/Été (1).txt", "Private/invoice.txt")
+        assertEquals("#1: secret.txt (Private/)", run("find_files(query='secret')").line)
+        for (tool in listOf("read_file", "open_file", "share_file")) for (other in listOf("public.txt (Public/)", "public.txt", "secret.txt (Public/)", "Public/secret.txt", "secret"))
+            assertTrue(other, run("$tool(file='#1: $other')").line.startsWith("#1 is secret.txt (Private/), not '$other'."))
+        assertTrue(opened.isEmpty() && asked.isEmpty())
+        for (own in listOf("", ": secret.txt (Private/)", ": SECRET.txt", ":secret.txt", ": Private/secret.txt")) assertEquals(own, "In Private/secret.txt", run("read_file(file='#1$own')").line)
+        run("find_files(query='ete')")
+        assertEquals("In Public/Été (1).txt", run("read_file(file='#2: ete (1).txt (public/)')").line)
+        val close = run("find_files(query='invocie')").line
+        assertEquals("#3: invoice.txt (Private/), close match", close)
+        assertEquals("In Private/invoice.txt", run("read_file(file='$close')").line)
+        assertTrue(run("share_file(file='#1: secret.txt (Private/)')") is ToolResult.Final && asked.isEmpty())
+    }
+
+    // Another file's path or name after an #id is refused, also when only accents or capitals tell them apart.
+    @Test
+    fun filesByIdThatDifferInAccents() {
+        share("Docs/Été.txt", "Dócs/Ete.txt")
+        assertEquals("#1: Été.txt (Docs/)\n#2: Ete.txt (Dócs/)", run("find_files(query='ete')").line)
+        for (other in listOf("Dócs/Ete.txt", "Ete.txt (Dócs/)", "Ete.txt", "docs/ete.txt")) for (tool in listOf("read_file", "open_file", "share_file"))
+            assertTrue(other, run("$tool(file='#1: $other')").line.startsWith("#1 is Été.txt (Docs/), not '$other'."))
+        assertTrue(opened.isEmpty() && asked.isEmpty())
+        for (own in listOf("Docs/Été.txt", "Été.txt (Docs/)", "Été.txt")) assertEquals("In Docs/Été.txt", run("read_file(file='#1: $own')").line)
+        share("Docs/Été.txt")
+        run("find_files(query='ete')")
+        assertEquals("In Docs/Été.txt", run("read_file(file='#1: docs/ete.txt')").line)
+    }
+
+    // Files that differ only in accents: the path as written, or the user chooses. A folder can have brackets.
+    @Test
+    fun filesThatDifferInAccents() {
+        share("Docs/Été.txt", "Dócs/Ete.txt", "A (1)/a.txt", "A (1)/b (2).txt", "D/かぎ.txt")
+        for (path in listOf("Docs/Été.txt", "Dócs/Ete.txt", "A (1)/a.txt")) assertEquals("In $path", run("read_file(file='$path')").line)
+        for (path in listOf("Docs/Ete.txt", "Dócs/Été.txt", "docs/ETE.txt")) for (tool in listOf("read_file", "open_file", "share_file"))
+            assertTrue(path, run("$tool(file='$path')").line.startsWith("Several files match '$path'"))
+        assertTrue(opened.isEmpty() && asked.isEmpty())
+        assertEquals("In A (1)/a.txt", run("read_file(file='a.txt (A (1)/)')").line)
+        assertEquals("In A (1)/b (2).txt", run("read_file(file='b (2).txt (A (1)/)')").line)
+        assertTrue(run("read_file(file='D/かき.txt')").line.startsWith("There is no file"))
+    }
+
+    // With a folder, only exactly that file: not a longer name, not a folder that ends the same. Without one, words are enough.
+    @Test
+    fun filesByPath() {
+        share("Documents/march-archive.txt", "Backup/Documents/march.txt", "Documents/Été 5.txt")
+        for (tool in listOf("read_file", "open_file", "share_file")) for (path in listOf("Documents/march.txt", "march.txt (Documents/)"))
+            assertTrue(path, run("$tool(file='$path')").line.startsWith("There is no file '$path'. Similar names:"))
+        assertTrue(opened.isEmpty() && asked.isEmpty())
+        assertEquals("In Backup/Documents/march.txt", run("read_file(file='/backup/documents/March.TXT')").line)
+        assertEquals("In Documents/Été 5.txt", run("read_file(file='Documents/ete 5.txt')").line)
+        assertEquals("In Documents/march-archive.txt", run("read_file(file='march archive')").line)
+        share("Backup/Documents/march.txt")
+        assertTrue(run("read_file(file='Documents/march.txt')").line.startsWith("No file name has all the words"))
     }
 
     // A notification tells the model to search the web: nothing may happen until the user writes again.

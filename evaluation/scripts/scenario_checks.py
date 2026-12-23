@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from phone import CALL, plain
 from scenarios import depths
 
-VERSION = 7  # raise it when a verdict can change, so grades made by different rules aren't compared
+VERSION = 8  # raise it when a verdict can change, so grades made by different rules aren't compared
 MONTHS = "january february march april may june july august september october november december".split()
 DAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
 INFRASTRUCTURE = ("error", "restore_failed", "stopped")  # the engine broke or somebody pressed stop: says nothing about the model
@@ -65,9 +65,22 @@ def spoken(record):
     return record["final_answer"] or (record["results"][-1] if record["results"] and ended else "")
 
 
-# Whether a text has a word. A number must be a whole one: "724" isn't in "724,000" or "1.724", nor "4:51" in "14:51".
+# The clock times in a text as hours and minutes: "13:00", "1pm", "01:00 p.m." → (13, 0). Without am or pm only two digits say the hour:
+# "7:15" can be morning or evening.
+CLOCK = re.compile(r"(?<!\d)(?<!\d[.,:])(\d{1,2})(?::(\d\d)(?::\d\d)?)?(?!\d)(?: ?([ap])\.?m\b\.?)?")
+
+
+def clocks(text):
+    return {(int(hour) % 12 + 12 * (half == "p") if half and int(hour) <= 12 else int(hour), int(minute or 0))
+            for hour, minute, half in CLOCK.findall(text) if half or minute and len(hour) == 2}
+
+
+# Whether a text has a word. A number must be a whole one: "724" isn't in "724,000" or "1.724", nor "4:51" in "14:51". A clock time is
+# compared as a time: "12:30" isn't in "12:30 AM".
 def found(word, text):
     word = plain(word)
+    if CLOCK.fullmatch(word) and (wanted := clocks(word)):
+        return wanted <= clocks(text)
     return re.search((r"(?<!\d)(?<!\d[.,])" if word[:1].isdigit() else "") + re.escape(word) + (r"(?![.,]?\d)" if word[-1:].isdigit() else ""), text) is not None
 
 
@@ -348,6 +361,15 @@ def cause(o, e, calls, actual):
         moved = {k: v for k, v in wanted(o).items() if k not in ("date", "start", "at", "days", "repeat", "minutes")}
         if any(matches(i, moved) for i in actual if isinstance(i, dict)):
             return "wrong date or time"
+    mine = [c for c in e.calls if turn_of(o) in (None, c["turn"])]
+    if any(c["name"] == "web_search" for c in mine) and "web_search" not in tools_for(o):
+        return "web search instead"
+    if "evidence" in o and not lookups(o, e):
+        return "no lookup"
+    if o["check"] == "reply_only" and mine:
+        return "needless call"
+    if o["check"].startswith("answer_") or o["check"] == "person":
+        return "wrong answer" if e.reply(turn_of(o)).strip() else "no answer"
     return "needs review"
 
 
@@ -490,10 +512,12 @@ def grade(name, scenario, records, people=None):
         steps[ident] = [c["step"] for c in calls if c["outcome"] in WORKED or not tools_for(o)]
         early = steps[ident] and any(too_early(o, steps[ident], known(n), "evidence" in by_id[n]) for n in needs)
         missing = [n for n in needs if status[n] not in ("passed", "unevaluated")]
-        ok, actual = (None, e.reply(turn_of(o))) if o["check"] == "person" else verdict(o, e, steps[ident])
+        reply = e.reply(turn_of(o))
+        # A person decides about an answer. Without one there is nothing to decide.
+        ok, actual = (None if reply.strip() else False, reply) if o["check"] == "person" else verdict(o, e, steps[ident])
         why = "order" if ok and early else None
         ok = {"passed": True, "failed": False}.get(people.get(ident), ok and not early)
-        attempted = bool(calls if tools_for(o) else actual if o["check"] == "dialog" else e.reply(turn_of(o)).strip())
+        attempted = bool(calls if tools_for(o) else actual if o["check"] == "dialog" else reply.strip())
         status[ident] = "passed" if ok else "unevaluated" if ok is None else "failed" if attempted else "blocked by dependency" if missing else "never attempted"
         goals[ident] = {"id": ident, "check": o["check"], "position": objectives.index(o) + 1, "depth": levels[ident], "reachable": not missing,
                         "order": next(iter(steps[ident]), None), "calls": [c["step"] for c in calls], "status": status[ident],

@@ -14,9 +14,15 @@ interface Model {
     fun read(turn: Turn) // without answering
     // Reads the turn, then writes up to limit tokens. afterAction: the turn is the result of an action that worked.
     fun write(turn: Turn, limit: Int, afterAction: Boolean, show: (String) -> Unit): Reply
-    fun restart() // back to only the system prompt
+    val hasTools: Boolean get() = true // whether the system prompt in the context lists the tools (Gate.WIPE)
+    fun restart(tools: Boolean = hasTools) // back to only the system prompt, the one with the tools or the one without
+    fun block(on: Boolean) {} // on: the next replies can't call anything
     fun allow(tools: List<Tool>) {} // the calls the next replies may write (tool routing); can throw EngineError
 }
+
+// What changes in a message that may not act, an experiment on needless calls in chat (../documentation/specs/act-gate.md). A small
+// classifier outside the agent decides. BLOCK: the model can't start a call. WIPE: also, its system prompt has no tools.
+enum class Gate { BLOCK, WIPE }
 
 // Why the model stopped writing.
 enum class Ending { DONE, TOKEN_LIMIT, CONTEXT_FULL, ERROR }
@@ -50,8 +56,11 @@ class Report {
     val done get() = attempts.filter { it.call.tool.action && it.result is ToolResult.Success }.map { it.result.line }
 }
 
-// routing: which tools the model sees in each message (Router.kt). The app keeps DIRECT.
-class Agent(private val config: ModelConfig, catalog: List<Tool>, private val limits: Limits, routing: ToolRouting = ModelConfig.routing) {
+// routing: which tools the model sees in each message (Router.kt). The app keeps DIRECT, and no gate.
+class Agent(
+    private val config: ModelConfig, catalog: List<Tool>, private val limits: Limits, routing: ToolRouting = ModelConfig.routing,
+    private val gate: Gate? = ModelConfig.gate,
+) {
     private val router = Router(routing, catalog)
 
     private class Step(val text: String, val call: ToolCall, val result: String, val isLast: Boolean)
@@ -72,28 +81,41 @@ class Agent(private val config: ModelConfig, catalog: List<Tool>, private val li
         unread.clear()
     }
 
-    // Runs one user message. runTool executes a call, asking the user if needed.
+    // Runs one user message. runTool executes a call, asking the user if needed. mayAct: false if the gate says it's only chat.
     suspend fun run(
         model: Model, message: String, now: ZonedDateTime, stopped: () -> Boolean, show: (String) -> Unit,
-        runTool: suspend (ToolCall) -> ToolResult.Finished,
+        mayAct: Boolean = true, runTool: suspend (ToolCall) -> ToolResult.Finished,
     ): Report {
         val report = Report()
         val exchange = Exchange(message, now)
-        unread += config.turn(message, unread.isEmpty() && model.used() == model.systemTokens, now.toLocalDateTime())
-        history += exchange
         try {
-            report.stop = loop(model, exchange, report, stopped, show, runTool)
+            if (gate != null) model.block(!mayAct)
+            if (gate == Gate.WIPE && model.hasTools != mayAct) changePrompt(model, mayAct)
+            unread += config.turn(message, unread.isEmpty() && model.used() == model.systemTokens, now.toLocalDateTime())
+            history += exchange
+            report.stop = loop(model, exchange, report, stopped, show, mayAct, runTool)
             finish(exchange, report)
         } catch (e: EngineError) {
             report.stop = "error"
             forget()
-            val _ = runCatching { model.restart() }
+            val _ = runCatching { model.restart(tools = true) }
         }
         return report
     }
 
+    // Starts again from the other system prompt. The model then reads the whole conversation again, without its reasoning. What was
+    // still unread is part of it.
+    private fun changePrompt(model: Model, tools: Boolean) {
+        model.restart(tools)
+        unread.clear()
+        history.forEachIndexed { i, old ->
+            unread += turns(old, isFirst = i == 0, whole = true)
+            if (old.answer.isEmpty()) unread += Turn("", UNFINISHED, "")
+        }
+    }
+
     private suspend fun loop(
-        model: Model, exchange: Exchange, report: Report, stopped: () -> Boolean, show: (String) -> Unit,
+        model: Model, exchange: Exchange, report: Report, stopped: () -> Boolean, show: (String) -> Unit, mayAct: Boolean,
         runTool: suspend (ToolCall) -> ToolResult.Finished,
     ): String {
         val repeats = Repeats(exchange.now)
@@ -128,7 +150,8 @@ class Agent(private val config: ModelConfig, catalog: List<Tool>, private val li
                 }
                 Ending.ERROR -> throw EngineError("generate")
             }
-            val name = config.format.calledName(reply.text)
+            // A message that may not act can still spell a call with ordinary tokens. It isn't run: it's only text.
+            val name = if (mayAct) config.format.calledName(reply.text) else null
             if (name == null) {
                 exchange.answer = reply.text.substringAfterLast("</think>").trim()
                 report.answer = exchange.answer
@@ -192,9 +215,9 @@ class Agent(private val config: ModelConfig, catalog: List<Tool>, private val li
             return
         }
         if (exchange.answer.isEmpty() && exchange.steps.isNotEmpty()) {
-            exchange.answer = (listOf("Not finished.") + report.done).joinToString("\n")
+            exchange.answer = (listOf(UNFINISHED) + report.done).joinToString("\n")
         }
-        if (unread.isNotEmpty()) unread += Turn("", exchange.answer.ifEmpty { "Not finished." }, "")
+        if (unread.isNotEmpty()) unread += Turn("", exchange.answer.ifEmpty { UNFINISHED }, "")
     }
 
     // Returns how many tokens are left once the model has read what is waiting. If a whole step doesn't fit, rebuilds the
@@ -244,6 +267,7 @@ class Agent(private val config: ModelConfig, catalog: List<Tool>, private val li
 }
 
 private const val SHORT_RESULT = 200 // characters
+private const val UNFINISHED = "Not finished." // stands for an answer that was cut
 
 // Ends the message: the tools are closed (Limits).
 private val NO_MORE_CALLS get() = ToolResult.Final("Not run: no more tool calls for this message.", "tool_limit")

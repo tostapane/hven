@@ -25,13 +25,14 @@ SHAPES = {
 }
 # Dates and times as TimeWords.kt reads them. Each is a rule of its own, shared by every tool.
 NUMBER = "[0-9]{1,4}"
+def cap(words): return " | ".join(f'[{w[0]}{w[0].upper()}] "{w[1:]}"' for w in words.split())  # the first letter small or capital
 TIMES = {
-    "weekday": '"monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday"',
-    "date": '"today" | "tomorrow" | "yesterday" | (("this" | "next") " ")? weekday'
-            f' | [+-] ({NUMBER} "d" | {NUMBER} "w" (" "? {NUMBER} "d")? | {NUMBER} "mo")'
-            ' | ([0-9]{4} "-")? [0-9]{2} "-" [0-9]{2}',
-    "period": 'date | ("this" | "next") " " ("week" | "weekend" | "month")',
-    "time": '([01]? [0-9] | "2" [0-3]) ":" [0-5] [0-9] | ("1" [0-2] | "0"? [1-9]) (":" [0-5] [0-9])? " "? [aApP] "."? [mM] "."?',
+    "weekday": cap("monday tuesday wednesday thursday friday saturday sunday"),
+    "date": '[tT] ("oday" | "omorrow" | "onight") | [yY] "esterday" | ([tT] "his " | [nN] "ext ")? weekday'
+            f' | [+-] ({NUMBER} "d" | {NUMBER} "w" (" "? {NUMBER} "d")? | {NUMBER} "mo") | ([0-9]{{4}} "-")? [0-9]{{2}} "-" [0-9]{{2}} | written',
+    "period": 'date | ([tT] "his " | [nN] "ext ") ("week" | "weekend" | "month")',
+    "time": '([01]? [0-9] | "2" [0-3]) ":" [0-5] [0-9] | ("1" [0-2] | "0"? [1-9]) (":" [0-5] [0-9])? " "? [aApP] "."? [mM] "."?'
+            ' | "noon" | "midnight"',
     "unit": '"d" | " "? ("day" | "week" | "month") "s"?',
     "hours": f'{NUMBER} ("h" | " "? "hour" "s"?) | "an hour"',
     "minutes": f'{NUMBER} ("m" | " "? "min" ("ute")? "s"?)',
@@ -39,10 +40,15 @@ TIMES = {
     "delay": '"in " (hours ((" and " | " "?) minutes)? | minutes ((" and " | " "?) seconds)? | seconds)',
     "day": f'date | "in " {NUMBER} unit',
     "clock": 'time | "all day"',
-    "when": 'delay | day ((" at")? " " clock)? | clock (" " day)?',
+    "when": 'delay | day ((" at")? " " clock)? | clock (" on")? (" " day)?',
     "duration": f'{NUMBER} "h" (" "? {NUMBER} "m")? (" "? {NUMBER} "s")? | {NUMBER} "m" (" "? {NUMBER} "s")? | {NUMBER} "s"',
     "shift": f'[+-] ({NUMBER} "mo" | {NUMBER} "w" (" "? {NUMBER} "d")? | {NUMBER} "d" (" "? {NUMBER} "h")? (" "? {NUMBER} "m")?'
              f' | {NUMBER} "h" (" "? {NUMBER} "m")? | {NUMBER} "m")',
+    # Dates in words: "January 6th", "6 jan 2027", "friday the 5th".
+    "month": cap("january february march april may june july august september october november december jan feb mar apr jun jul aug sept sep oct nov dec"),
+    "nth": '[0-3]? [0-9] ("st" | "nd" | "rd" | "th")',
+    "dayno": '[0-3]? [0-9] ("st" | "nd" | "rd" | "th")?',
+    "written": '(weekday ","? " ")? ("the ")? (month " " dayno | dayno " " ("of ")? month | nth) (","? " " [0-9]{4})?',
 }
 
 
@@ -84,27 +90,31 @@ def apostrophes(length):
     return r'''(([^'\\<\n] | "'" [^'\\<\n,)\]])''' + length + r''' "'"? | "'")'''
 
 
-# Each possible first argument gets one alternative. Later arguments carry their own separators.
-# one_of: at least one of these must be there. An alternative that starts with another argument goes on until one is.
+# The arguments in every order, for up to four. With more, any of them can come first and the others follow in the declared order.
+# required: all of these must be there. one_of: at least one of these. Later arguments carry their own separators.
 def arguments(names, required, separator, one_of):
-    alternatives = []
-    for i, first in enumerate(names):
-        later = names[i + 1:]
-        parts = [first]
-        if one_of and first not in one_of:
-            if not one_of.intersection(later):
-                continue
-            parts.append(separator + arguments(later, required, separator, one_of))
-        else:
-            for name in later:
-                part = f"{separator}{name}"
-                parts.append(part if name in required else f"({part})?")
-        alternatives.append(" ".join(parts))
-        if first in required:
-            break
+    def rest(left, need, one):
+        tail = "(" + " | ".join(separator + step(n, left, need, one) for n in left) + ")" if left else ""
+        return tail if need or one else tail and tail + "?"
+
+    # One argument, then what can follow it. need: the required ones still missing. one: still none of one_of.
+    def step(name, left, need, one):
+        after = [n for n in left if n != name]
+        need, one = need - {name}, one and name not in one_of
+        if len(names) <= 4:
+            return f"{name} {rest(after, need, one)}".strip()
+        # Still none of one_of: a branch for each, where it comes and the ones before it don't.
+        options = [n for n in after if n in one_of] if one else []
+        branches = [others([n for n in after if n not in options[:i]], need | {option}) for i, option in enumerate(options)] or [others(after, need)]
+        return f"{name} " + (branches[0] if len(branches) == 1 else "(" + " | ".join(branches) + ")")
+
+    # These arguments in this order, all optional but those needed.
+    def others(left, need):
+        return " ".join(separator + n if n in need else f"({separator}{n})?" for n in left)
+
     if not names:
         return ""
-    group = "(" + " | ".join(alternatives) + ")"
+    group = "(" + " | ".join(step(n, names, frozenset(required), bool(one_of)) for n in names) + ")"
     return group if required or one_of else group + "?"
 
 

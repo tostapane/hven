@@ -8,7 +8,8 @@ internal fun Media.percent() = (level() * 100f / max).roundToInt()
 
 // One step up or down, or a percentage. The ringer stays as it is. The phone can refuse a change or allow only
 // part of it (hearing protection, fixed volume), so the reply has the volume read back afterwards.
-internal fun Media.change(direction: String?, percent: Int?): ToolResult.Finished {
+internal fun Media.change(asked: String?, percent: Int?): ToolResult.Finished {
+    val direction = asked.takeIf { percent == null } // "down to 30": the percent says it all
     if ((direction == null) == (percent == null)) return ToolResult.Error("Give either a direction or a percent.")
     if (percent != null && percent !in 0..100) return ToolResult.Error("The percent must be from 0 to 100.")
     val before = level()

@@ -181,4 +181,57 @@ class CalendarToolsTest {
         assertEquals(1, gaps("2027-03-28T00:00", night, 120).size)
         assertEquals(0, gaps("2027-03-28T00:00", night, 121).size)
     }
+
+    // Without a date, or on the wrong one, a search says where the event is. Half of the words are enough to suggest it.
+    @Test
+    fun findsWithoutTheDate() {
+        assertTrue(run("find_events(query='lunch')").startsWith("Wednesday 2026-12-02 to Thursday 2027-12-02:\n#1: Lunch with Anna, Thursday 2026-12-03 12:30"))
+        assertTrue(run("find_events(query='lunch', date='sunday')").startsWith("Not on Sunday 2026-12-06, but:\n#1: Lunch with Anna"))
+        assertTrue("Lunch with Anna" in run("find_events(query='lunch Annabel')"))
+        assertTrue(run("find_events(query='skydiving')").startsWith("No events"))
+    }
+
+    // A change needs every word of one event. On a wrong day nothing changes: the model hears where the event is.
+    @Test
+    fun changesByName() {
+        assertTrue(run("edit_events(event='lunch', when='1pm')").startsWith("Updated: Lunch with Anna, Thursday 2026-12-03 13:00"))
+        val elsewhere = run("edit_events(event='lunch', on='sunday', when='2pm')")
+        assertTrue(elsewhere, "on Sunday 2026-12-06. Nothing was changed." in elsewhere && "It is here:\n#1: Lunch with Anna" in elsewhere)
+        val half = run("edit_events(event='lunch with Marco', when='2pm')")
+        assertTrue(half, half.startsWith("No event called 'lunch with Marco'") && "It is here" !in half)
+        // An id with the name and the day it was shown with. Not with those of another event.
+        assertTrue(run("edit_events(ids=[1], event='Lunch with Anna', on='tomorrow', when='2pm')").startsWith("Updated"))
+        val id = run("find_events(query='lunch')").substringAfter('#').substringBefore(':')
+        for (other in listOf("event='Dentist'", "on='sunday'")) assertTrue(run("edit_events(ids=[$id], $other, when='3pm')").startsWith("Give ids"))
+    }
+
+    // Part of a word finds events but changes none. Scripts without spaces have no whole words.
+    @Test
+    fun changesNeedWholeWords() {
+        assertTrue("#1: Lunch with Anna" in run("find_events(query='unch')"))
+        for (part in listOf("unch", "lunc", "lunch ann"))
+            assertTrue(part, run("edit_events(event='$part', when='1pm')").startsWith("No event called '$part'"))
+        assertTrue(run("edit_events(ids=[1], event='unch', when='1pm')").startsWith("Give ids"))
+        run("add_event(title='歯医者の予約', when='tomorrow 5pm')")
+        run("add_event(title='Déjeuner (Zoé)', when='tomorrow 6pm')")
+        assertTrue(run("edit_events(event='予約', when='5:30pm')").startsWith("Updated: 歯医者の予約"))
+        assertTrue(run("edit_events(event='dejeuner zoe', when='6:30pm')").startsWith("Updated: Déjeuner (Zoé)"))
+        assertTrue(run("edit_events(ids=[1], event='LUNCH anna', when='1pm')").startsWith("Updated: Lunch with Anna"))
+    }
+
+    // Only Latin, Greek and Cyrillic accents can be left out. In other scripts a mark makes another word, and it can't be cut from its letter.
+    @Test
+    fun changesKeepMarks() {
+        for ((title, other) in listOf("काम" to "कम", "かぎ" to "かき", "काम" to "का", "ที่" to "ที", "ශ්\u200dරී" to "ශ්", "\uD801\uDC2CZoe" to "zoe", "Съёмка" to "ёмк")) {
+            assertTrue(run("add_event(title='$title', when='tomorrow 5pm')").startsWith("Added"))
+            val id = run("find_events(query='$title')").substringAfter('#').substringBefore(':')
+            assertTrue("$title $other", run("edit_events(event='$other', on='tomorrow', when='6pm')").startsWith("No event called"))
+            assertTrue("$title $other", run("edit_events(ids=[$id], event='$other', when='6pm')").startsWith("Give ids"))
+            assertTrue(title, run("edit_events(ids=[$id], event='$title', when='6pm')").startsWith("Updated: $title"))
+        }
+        for ((title, plain) in listOf("Съёмка" to "съемка", "Καφές" to "καφες", "東京ミーティング" to "ミーティング")) {
+            run("add_event(title='$title (x)', when='friday 5pm')")
+            assertTrue(title, run("edit_events(event='$plain', on='friday', when='6pm')").startsWith("Updated: $title"))
+        }
+    }
 }

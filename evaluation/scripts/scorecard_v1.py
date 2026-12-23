@@ -54,7 +54,8 @@ def load(folder, reviewed=False):
     automatic = folder / "grades.automatic.jsonl"
     if reviewed and not ((folder / "reviews.yaml").is_file() and automatic.is_file()):
         raise ValueError(f"{folder.name} has no reviews.yaml with the automatic grades kept in grades.automatic.jsonl")
-    grades = read_grades(folder / "grades.jsonl" if reviewed or not automatic.is_file() else automatic)
+    v7 = folder / "grades.v7.jsonl"  # kept when a newer grader wrote grades.jsonl
+    grades = read_grades((v7 if v7.is_file() else folder / "grades.jsonl") if reviewed or not automatic.is_file() else automatic)
     if set(records) != set(cases) or Counter(g["scenario"] for g in grades) != Counter(cases.keys()):
         raise ValueError("need exactly one completed result and grade per scenario")
     for g in grades:

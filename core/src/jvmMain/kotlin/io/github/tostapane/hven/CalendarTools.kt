@@ -2,6 +2,7 @@
 // An edit names an event and its day, or uses ids seen in this chat. Deleting needs ids. A batch gets one preview and one confirmation.
 package io.github.tostapane.hven
 
+import java.lang.Character.UnicodeScript
 import java.text.Normalizer
 import java.time.*
 import java.time.temporal.ChronoUnit
@@ -9,6 +10,23 @@ import kotlinx.serialization.json.*
 
 private const val MAX_GAPS = 5
 private const val MAX_EVENTS = 20
+
+// Scripts without spaces between words: there, any part of a title can be a word.
+private val UNSPACED = setOf(UnicodeScript.HAN, UnicodeScript.HIRAGANA, UnicodeScript.KATAKANA, UnicodeScript.THAI, UnicodeScript.LAO,
+    UnicodeScript.KHMER, UnicodeScript.MYANMAR, UnicodeScript.TIBETAN)
+
+// The letters whose accents a change ignores.
+private const val ACCENTED = "\\p{IsLatin}\\p{IsGreek}\\p{IsCyrillic}"
+
+// A mark on the letter before it, or an invisible joiner inside a word.
+private fun joins(c: Int) = c == 0x200C || c == 0x200D || Character.getType(c).toByte() in
+    setOf(Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK)
+
+// Whether a word goes on from one code point to the next. A letter and its mark are never two words.
+private fun sameWord(a: Int, b: Int): Boolean {
+    fun part(c: Int) = Character.isLetterOrDigit(c) || joins(c)
+    return part(a) && (joins(b) || part(b) && UnicodeScript.of(a) !in UNSPACED && UnicodeScript.of(b) !in UNSPACED)
+}
 
 // One per chat: the ids and the chosen calendar end with it.
 class CalendarTools(private val source: CalendarSource) {
@@ -77,7 +95,7 @@ class CalendarTools(private val source: CalendarSource) {
     // an event in the past: its own confirmation is the approval, so the user is asked only once.
     private fun proposal(args: JsonObject, now: ZonedDateTime): String? = runCatching { create(args, now).takeUnless { it.hasPassed(now) }?.also { it.begin }?.describe() }.getOrNull()
 
-    // Match all title words without regard to case or accents.
+    // For searches and suggestions: all title words, without regard to case or any mark.
     private fun fold(text: String) = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD)
         .replace(Regex("\\p{M}+"), "")
 
@@ -96,18 +114,47 @@ class CalendarTools(private val source: CalendarSource) {
 
     // Says which days it searched. Stops before a large calendar fills the model's context.
     private fun find(args: JsonObject, trace: Trace, now: ZonedDateTime): ToolResult {
-        val days = days(args, now.toLocalDate())
+        val query = args.find("query").orEmpty()
+        val today = now.toLocalDate()
+        val year = today..today.plusYears(1)
+        val days = if ("date" in args) days(args, today) else args.find("until")?.let { today..resolveDate(it, today) } ?: year
         val (first, last) = days.start to days.endInclusive
         trace.resolved = text(days)
         require(ChronoUnit.DAYS.between(first, last) <= 400) { "Search up to 400 days ahead of the start date." }
-        val matches = titled(days, args.find("query").orEmpty())
-        return ToolResult.Success((if (matches.isEmpty()) "No events, ${text(days)}." else "${text(days)}:\n${show(matches)}") + "\n" + todayText(now.toLocalDate()))
+        val matches = titled(days, query)
+        // The user often doesn't know the date either: say where it is instead of only that it isn't here.
+        val other = if (matches.isNotEmpty() || query.isBlank()) emptyList() else similar(year, query).ifEmpty { similar(today.minusMonths(6)..today, query) }
+        return ToolResult.Success(when {
+            other.isNotEmpty() -> (if ("date" in args) "Not on ${text(days)}, but:\n" else "") + show(other)
+            matches.isEmpty() -> "No events, ${text(days)}."
+            else -> "${text(days)}:\n${show(matches)}"
+        } + "\n" + todayText(today))
     }
 
-    // The events of these days with every word in the title.
-    private fun titled(days: ClosedRange<LocalDate>, query: String): List<Found> {
-        val words = fold(query).trim().split(Regex("\\s+"))
-        return source.occurrences(days.start, days.endInclusive).filter { found -> words.all { it in fold(found.event.title) } }
+    // The events of these days with every word in the title. A search also takes parts of words.
+    private fun titled(days: ClosedRange<LocalDate>, query: String) = fold(query).trim().split(Regex("\\s+")).let { words ->
+        source.occurrences(days.start, days.endInclusive).filter { found -> words.all { it in fold(found.event.title) } }
+    }
+
+    // Whether these words can say which event to change: all of them are whole words of its title.
+    private fun names(query: String, event: CalendarEvent): Boolean {
+        val title = unaccented(event.title, ACCENTED)
+        return unaccented(query, ACCENTED).trim().split(Regex("\\s+")).all { word ->
+            generateSequence(title.indexOf(word)) { title.indexOf(word, it + 1) }.takeWhile { it >= 0 }.any { start ->
+                val end = start + word.length
+                !(start > 0 && sameWord(title.codePointBefore(start), title.codePointAt(start))) &&
+                    !(end < title.length && sameWord(title.codePointBefore(end), title.codePointAt(end)))
+            }
+        }
+    }
+
+    // The next day of each event whose title has the most of these words, at least half. Only to suggest: a change needs them all.
+    private fun similar(days: ClosedRange<LocalDate>, query: String): List<Found> {
+        val words = fold(query).trim().split(Regex("\\W+")).filter { it.length > 2 }
+        val scored = source.occurrences(days.start, days.endInclusive).distinctBy { it.id }
+            .map { found -> words.count { it in fold(found.event.title) } to found }
+        val best = scored.maxOfOrNull { it.first } ?: 0
+        return if (best == 0 || best * 2 < words.size) emptyList() else scored.filter { it.first == best }.map { it.second }
     }
 
     // The first of these events with their ids, which can be used from now on.
@@ -178,8 +225,14 @@ class CalendarTools(private val source: CalendarSource) {
     private fun change(call: ToolCall, trace: Trace, today: LocalDate): ToolResult {
         val args = call.args
         val selected = if ("ids" !in args) listOf(named(args, trace, today)) else {
-            require("event" !in args && "on" !in args) { "Give ids, or an event and the day it is on, not both. A new day goes in when." }
-            args.getValue("ids").jsonArray.map { requireNotNull(seen.getOrNull(it.jsonPrimitive.int - 1)) { "Unknown event id. Use find_events first." } }
+            val chosen = args.getValue("ids").jsonArray.map { requireNotNull(seen.getOrNull(it.jsonPrimitive.int - 1)) { "Unknown event id. Use find_events first." } }
+            // The id says which event. A name and a day may come with it if they are that event's.
+            val name = args.find("event")
+            val on = args.find("on")?.let { resolveDate(it, today) }
+            require(chosen.all { found -> (name == null || names(name, found.event)) && (on == null || on == found.event.date) }) {
+                "Give ids, or an event and the day it is on, not both. A new day goes in when."
+            }
+            chosen
         }
         val ids = selected.map { it.id }.toSet()
         trace.target = ids.joinToString()
@@ -232,12 +285,18 @@ class CalendarTools(private val source: CalendarSource) {
     // Only an id can change a whole series: the words name a single day.
     private fun named(args: JsonObject, trace: Trace, today: LocalDate): Found {
         val title = args.text("event")
-        val day = resolveDate(requireNotNull(args.find("on")) { "Give the day the event is on now, in on." }, today)
         require(fold(title).isNotBlank()) { "Say which event." }
-        val found = titled(day..day, title)
-        trace.lookup = Lookup("find_events", found.joinToString("\n") { it.event.describe() }.ifEmpty { "No events, ${dayText(day)}." })
-        require(found.isNotEmpty()) { "No event called '$title' on ${dayText(day)}. Nothing was changed. ${todayText(today)} Check the day with find_events, or ask the user." }
-        require(found.size == 1) { "Several events match '$title' on ${dayText(day)}:\n${show(found)}\nNothing was changed. Ask the user which one, then use ids." }
+        // Without a day, the next one of each event in the coming year. A wrong day never picks another event: the model hears where it is.
+        val ahead = titled(today..today.plusYears(1), title).filter { names(title, it.event) }.distinctBy { it.id }
+        val day = args.find("on")?.let { resolveDate(it, today) }
+        val found = if (day == null) ahead else titled(day..day, title).filter { names(title, it.event) }
+        val searched = if (day == null) text(today..today.plusYears(1)) else dayText(day)
+        trace.lookup = Lookup("find_events", found.joinToString("\n") { it.event.describe() }.ifEmpty { "No events, $searched." })
+        require(found.isNotEmpty()) {
+            "No event called '$title' on $searched. Nothing was changed. ${todayText(today)} " +
+                if (ahead.isEmpty()) "Check the day with find_events, or ask the user." else "It is here:\n${show(ahead)}\nAsk the user if it isn't clear which one."
+        }
+        require(found.size == 1) { "Several events match '$title' on $searched:\n${show(found)}\nNothing was changed. Ask the user which one, then use ids." }
         require(found[0].event.rule == null) {
             "This event repeats, and a change applies to the whole series:\n${show(found)}\nNothing was changed. Ask the user. If they want that, use ids."
         }

@@ -14,5 +14,10 @@ fun normalize(text: String): String =
 // always Hven's id, never the user's text.
 fun numbered(id: Any, text: String) = "#$id: " + text.replace("\n", "\n  ")
 
-// "#12" → 12. Null for anything else: those are words to look for.
-fun shownId(reference: String): Int? = Regex("#(\\d{1,9})").matchEntire(reference.trim())?.groupValues?.get(1)?.toInt()
+// The text without capitals and without the accents on these letters. The marks of other scripts stay: there they change the word.
+fun unaccented(text: String, letters: String = "\\p{IsLatin}"): String =
+    Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD).replace(Regex("(?<=[$letters])\\p{Mn}+"), "")
+
+// "#12: Paint", as an item was shown → 12 and "Paint". "#12" → 12 and "". Null for anything else: those are words to look for.
+fun shownId(reference: String): Pair<Int, String>? =
+    Regex("#(\\d{1,9})(?::\\s*(.*))?", RegexOption.DOT_MATCHES_ALL).matchEntire(reference.trim())?.destructured?.let { (id, text) -> id.toInt() to text }

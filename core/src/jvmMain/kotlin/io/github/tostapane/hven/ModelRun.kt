@@ -14,11 +14,11 @@ import kotlinx.serialization.json.putJsonObject
 // A speed test: the prompt is cut to promptTokens and exactly outputTokens are written. counters: measure CPU and storage too.
 class Probe(val promptTokens: Int, val outputTokens: Int, val counters: Boolean)
 
-// Made by LlamaModel.run. restore: puts back the system prompt. allow: sets the grammar for tool routing. traced: count
+// Made by LlamaModel.run. llama: the model it belongs to, which knows what system prompt is in the context. traced: count
 // exact tokens for the benchmark. plan: ends the reasoning early, only for an experiment. stepDone: gets the engine's stats
 // after every step.
 class ModelRun internal constructor(
-    private val handle: Long, override val systemTokens: Int, private val restore: () -> Boolean, private val allow: (List<Tool>) -> Unit,
+    private val handle: Long, private val llama: LlamaModel,
     private val traced: Boolean, private val plan: ThinkingPlan?, private val stepDone: (DoubleArray) -> Unit,
 ) : Model {
     private val start = System.nanoTime()
@@ -43,6 +43,8 @@ class ModelRun internal constructor(
     @Volatile var contextUsed = used()
         private set
 
+    override val systemTokens get() = llama.systemTokens
+    override val hasTools get() = llama.hasTools
     override fun used() = LlamaEngine.used(handle)
 
     override fun count(turn: ModelConfig.Turn) =
@@ -58,12 +60,13 @@ class ModelRun internal constructor(
         settle()
     }
 
-    override fun restart() {
-        if (!restore()) throw EngineError("restore")
+    override fun restart(tools: Boolean) {
+        if (!llama.restore(tools)) throw EngineError("restore")
         settle()
     }
 
-    override fun allow(tools: List<Tool>) = allow.invoke(tools)
+    override fun allow(tools: List<Tool>) = llama.allow(tools)
+    override fun block(on: Boolean) = llama.block(on)
 
     private fun settle() {
         phase = Phase.IDLE
@@ -246,7 +249,8 @@ fun Attempt.record(trace: Trace) = buildJsonObject {
 }
 
 // Writes down everything the model is given, in order. The exact input of any step is the system turn, then what follows the
-// last restart: these texts, and after every "write" the output it got (the same order as "outputs" in the record).
+// last restart: these texts, and after every "write" the output it got (the same order as "outputs" in the record). "restart_chat"
+// starts from the system turn without tools (Gate.WIPE), until the next "restart" or new chat.
 class InputLog(private val model: Model) : Model by model {
     val entries = mutableListOf<JsonObject>()
 
@@ -271,8 +275,8 @@ class InputLog(private val model: Model) : Model by model {
         return model.write(turn, limit, afterAction, show)
     }
 
-    override fun restart() {
-        add("restart")
-        model.restart()
+    override fun restart(tools: Boolean) {
+        add(if (tools) "restart" else "restart_chat")
+        model.restart(tools)
     }
 }

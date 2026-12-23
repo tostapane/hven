@@ -87,6 +87,7 @@ struct Grammar {
     const llama_vocab *vocab;
     llama_token trigger;   // switches the grammar on
     llama_sampler *inner;  // owned
+    bool blocked = false;  // trigger can't be written, so no call can start (block)
 };
 
 // A lazy grammar: off until the model writes trigger. Null if the text doesn't parse.
@@ -99,7 +100,11 @@ static llama_sampler_i grammar_sampler_i = {
     [](const llama_sampler *) { return "grammar"; },
     [](llama_sampler *sampler, llama_token token) { llama_sampler_accept(static_cast<Grammar *>(sampler->ctx)->inner, token); },
     [](llama_sampler *sampler, llama_token_data_array *candidates) {
-        llama_sampler_apply(static_cast<Grammar *>(sampler->ctx)->inner, candidates);
+        auto *grammar = static_cast<Grammar *>(sampler->ctx);
+        llama_sampler_apply(grammar->inner, candidates);
+        for (size_t i = 0; grammar->blocked && i < candidates->size; i++) {
+            if (candidates->data[i].id == grammar->trigger) candidates->data[i].logit = -INFINITY;
+        }
     },
     [](llama_sampler *sampler) { llama_sampler_reset(static_cast<Grammar *>(sampler->ctx)->inner); },
     nullptr,
@@ -987,6 +992,12 @@ Java_io_github_tostapane_hven_LlamaEngine_setGrammar(JNIEnv *env, jobject /* thi
     llama_sampler_free(grammar->inner);
     grammar->inner = inner;
     return true;
+}
+
+// While on, the next answers can't start a tool call.
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_tostapane_hven_LlamaEngine_block(JNIEnv * /* env */, jobject /* this */, jlong handle, jboolean on) {
+    reinterpret_cast<Engine *>(handle)->grammar->blocked = on;
 }
 
 // Forgets the conversation (new chat); the model stays loaded.

@@ -270,4 +270,63 @@ class AgentTest {
             ModelConfig.prompt = PromptVariant.A
         }
     }
+
+    // BLOCK: a message that may not act runs no call, even one spelled in the text. The next one can again.
+    @Test
+    fun blockedMessagesOnlyTalk() {
+        val model = Script(call("add_note(text='milk')"), call("add_note(text='milk')"), "Noted.")
+        val agent = Agent(lfm, tools, Limits(), gate = Gate.BLOCK)
+        fun send(message: String, mayAct: Boolean) = runNow { agent.run(model, message, now, { false }, {}, mayAct) { ran += it.name; ToolResult.Success("Saved.") } }
+        val chat = send("I bought milk", mayAct = false)
+        assertEquals(listOf("answered", call("add_note(text='milk')")), listOf(chat.stop, chat.answer))
+        assertTrue(ran.isEmpty())
+        assertEquals("Noted.", send("note milk", mayAct = true).answer)
+        assertEquals(listOf("add_note"), ran)
+        assertEquals(listOf(true, false), model.blocked)
+        assertEquals(0, model.restarts)
+    }
+
+    // WIPE: the other system prompt, then the whole conversation again without its reasoning, once for each change.
+    @Test
+    fun wipedMessagesReadTheConversationAgain() {
+        val model = Script("<think>secret</think>" + call("find_notes()"), "Two notes.", "Nice.", "Sure.", call("open_app(name='maps')"), "Bye.", "Hello.")
+        val agent = Agent(lfm, tools, Limits(), gate = Gate.WIPE)
+        val log = InputLog(model)
+        fun send(message: String, mayAct: Boolean, result: ToolResult.Finished = ToolResult.Success("RESULT")) =
+            runNow { agent.run(log, message, now, { false }, {}, mayAct) { result } }
+        send("my notes", mayAct = true)
+        assertEquals(0, model.restarts)
+        send("lovely", mayAct = false)
+        assertEquals(1, model.restarts)
+        assertTrue(model.context.startsWith("CHAT<|im_start|>user\nNow: "))
+        assertFalse("secret" in model.context)
+        for (part in listOf("my notes", "find_notes()", "RESULT", "Two notes.", "lovely", "Nice.")) assertEquals(part, 2, model.context.split(part).size)
+        send("really", mayAct = false)
+        assertEquals(1, model.restarts)
+        // The opened app ends the message: its result is unread when the prompt changes, and must be read once.
+        send("open maps", mayAct = true, ToolResult.Final("Opening Maps.", "opened_app"))
+        assertTrue(model.context.startsWith("SYSTEM"))
+        send("thanks", mayAct = false)
+        assertEquals(3, model.restarts)
+        // Once as the tool's result, once as the answer the user saw, as without a gate.
+        assertEquals(3, model.context.split("Opening Maps.").size)
+        assertEquals(listOf("restart_chat", "restart", "restart_chat"), log.entries.map { it.text("kind") }.filter { "restart" in it })
+        // A new chat starts from the prompt with the tools, whatever the last message was.
+        agent.forget()
+        model.restart(tools = true)
+        send("hi", mayAct = true)
+        assertEquals(4, model.restarts)
+    }
+
+    // A reply cut before any call keeps the user's message in the conversation.
+    @Test
+    fun wipingKeepsACutMessage() {
+        val model = Script("x".repeat(5000), "Hi.")
+        val agent = Agent(lfm, tools, Limits(stepTokens = 1000), gate = Gate.WIPE)
+        fun send(message: String, mayAct: Boolean) = runNow { agent.run(model, message, now, { false }, {}, mayAct) { ToolResult.Success("") } }
+        assertEquals("step_tokens", send("FIRST", mayAct = true).stop)
+        send("hello", mayAct = false)
+        assertTrue(model.context.indexOf("FIRST") in 0 until model.context.indexOf("Not finished."))
+        assertFalse("xxx" in model.context)
+    }
 }

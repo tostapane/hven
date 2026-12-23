@@ -135,6 +135,9 @@ internal object LlamaEngine {
     // False if it doesn't parse: the old grammar stays, and nothing may be generated with it.
     external fun setGrammar(handle: Long, grammar: String): Boolean
 
+    // While on, the token that starts a tool call can't be written.
+    external fun block(handle: Long, on: Boolean)
+
     // Forgets the conversation; the model stays loaded.
     external fun reset(handle: Long)
 

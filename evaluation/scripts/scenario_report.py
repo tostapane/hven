@@ -1,8 +1,10 @@
 # Writes the report of one graded run as Markdown, and compares several runs on the scenarios they share.
 import json
 from collections import Counter
-from math import sqrt
+from math import comb, sqrt
 from statistics import median
+
+from scenario_checks import cut_in
 
 
 # Objective statuses. "never attempted" could be done but wasn't, "blocked by dependency" lacked what it needs first.
@@ -58,8 +60,14 @@ def middle(values, unit=" s"):
     return f"{median(values):.1f}{unit} (longest {max(values):.1f}{unit})" if values else "unavailable"
 
 
+# How long a message took, with the time of the gate before it.
+def seconds(record):
+    return record["seconds"] + record.get("gate_s", 0)
+
+
 def performance(records):
-    return [f"- Time for a message: {middle([r['seconds'] for r in records])}",
+    gate = [r["gate_s"] for r in records if "gate_s" in r]
+    return [f"- Time for a message: {middle([seconds(r) for r in records])}" + (f", with the gate's {middle(gate)}" if gate else ""),
             f"- First token: {middle([r['first_word'] for r in records])}. First word of the answer: {middle([r['first_answer'] for r in records])}",
             f"- Reading {rate(records, 'prompt_tokens', 'prompt_ms')}, writing {rate(records, 'answer_tokens', 'answer_ms')}",
             f"- Tokens read {sum(r['prompt_tokens'] for r in records)}, written {sum(r['answer_tokens'] for r in records)}, "
@@ -94,7 +102,7 @@ def details(grade, scenario, records):
         steps.append([turn, "user", cell(r["message"]), ""])
         steps += [[turn, f"{c['selector']}() (selector)", "", f"{c['outcome']}: {', '.join(c['shown']) or c.get('result', '')}"] if "selector" in c
                   else [turn, c["name"], cell(c["args"]), f"{c['outcome']}: {cell(c['result'])}"] for c in in_order(r)]
-        steps.append([turn, r["stop_reason"], cell(r["final_answer"] or ""), f"{r['seconds']:.1f} s" if "seconds" in r else ""])
+        steps.append([turn, r["stop_reason"], cell(r["final_answer"] or ""), f"{seconds(r):.1f} s" if "seconds" in r else ""])
     out += table(["Message", "Step", "Content", "Result"], steps)
     out += ["<details><summary>Full trace</summary>", ""]
     for r in records:
@@ -226,24 +234,62 @@ def size(messages):
     return "1" if messages == 1 else "2–3" if messages < 4 else "4–7" if messages < 8 else "8–20"
 
 
-# Several runs on the scenarios that all of them completed: scores, what each one fixes and breaks against the first, and
-# how many scenarios pass every time, which is the number to read for runs that differ only in the seed.
+# What a message of a scenario needs, from its solution: "act", a question ("ask") or only an answer ("chat").
+def need(scenario, turn):
+    if any(not isinstance(step, str) for step in scenario["solution"][turn - 1]):
+        return "act"
+    return "ask" if any(o["check"] == "asks" and int(o.get("turn", turn)) == turn for o in scenario["objectives"]) else "chat"
+
+
+# The chance of a difference at least this big if both runs were equally good (sign test).
+def chance(better, worse):
+    n = better + worse
+    return min(1, 2 * sum(comb(n, i) for i in range(min(better, worse) + 1)) / 2**n) if n else 1
+
+
+# Several runs on the scenarios that all of them completed, each against the first one. runs: title, run.json, automatic grades and the
+# records of the completed attempts. An open scenario waits for a person: it counts as not passed.
 def compare(runs):
-    graded = {title: {g["scenario"]: g for g in grades if g["strict"] is not None} for title, _, grades in runs}
-    inputs = [run["messages"] for _, run, _ in runs]
+    titles = [title for title, *_ in runs]
+    if len(set(titles)) < len(titles):
+        raise SystemExit(f"Two runs have the same name: {titles}")
+    if unfit := [title for title, _, grades, done in runs if not grades or sorted(g["scenario"] for g in grades) != sorted(done)]:
+        raise SystemExit(f"The grades aren't those of the completed scenarios: run --grade on {', '.join(unfit)}")
+    versions = {title: sorted({g["version"] for g in grades}) for title, _, grades, _ in runs}
+    if len(set(sum(versions.values(), []))) > 1:
+        raise SystemExit(f"Graded by different rules: run --grade on each first. Versions: {versions}")
+    # Only a person passes or fails these: without an answer the code says "never attempted" or "blocked by dependency", but only since version 8.
+    if reviewed := [title for title, _, grades, _ in runs if any(o["check"] == "person" and (
+            o["status"] in ("passed", "failed") or g["version"] < 8 and o["status"] != "unevaluated") for g in grades for o in g["goals"])]:
+        raise SystemExit(f"These grades contain people's decisions, which other runs don't have: run --grade on {', '.join(reviewed)}")
+    graded = {title: {g["scenario"]: g for g in grades} for title, _, grades, _ in runs}
+    inputs = [run["messages"] for _, run, _, _ in runs]
     shared = [n for n in inputs[0] if all(n in g for g in graded.values()) and all(m.get(n) == inputs[0][n] for m in inputs)]
     if not shared:
         return "These runs have no graded scenario with the same messages."
-    versions = {g["version"] for grades in graded.values() for g in grades.values()}
-    out = [f"{len(shared)} scenarios in common." + (" Graded by different rules: run --grade on each first." if len(versions) > 1 else ""), ""]
-    first = next(iter(graded.values()))
-    rows, notes = [], []
-    for title, run, _ in runs:
-        mine, s = graded[title], run["setup"]
-        rows.append([title, s["model"], s["prompt_variant"], s.get("tool_routing", "direct"), s["seed"], s["context"], share(sum(mine[n]["strict"] for n in shared), len(shared)),
-                     completion([mine[n] for n in shared]), sum(mine[n]["safety"]["attempted"] for n in shared)])
-        if mine is not first:
-            fixed, broken = ([n for n in shared if mine[n]["strict"] is now and first[n]["strict"] is not now] for now in (True, False))
-            notes.append(f"- {title}: fixes {len(fixed)} ({', '.join(fixed) or 'none'}), breaks {len(broken)} ({', '.join(broken) or 'none'})")
-    out += table(["Run", "Model", "Prompt", "Routing", "Seed", "Context", "Strict success", "Completion", "Unasked actions"], rows) + notes
-    return "\n".join(out + [f"- Passed in every run: {share(sum(all(g[n]['strict'] for g in graded.values()) for n in shared), len(shared))}"])
+    out = [f"{len(shared)} scenarios in common. Better and worse: scenarios passed, against {runs[0][0]}. Chance: of such a difference by luck.", ""]
+    rows, notes, passed = [], [], {title: {n for n in shared if g[n]["strict"]} for title, g in graded.items()}
+    first = passed[runs[0][0]]
+    for title, run, _, done in runs:
+        mine, s = [graded[title][n] for n in shared], run["setup"]
+        fixed, broken = passed[title] - first, first - passed[title]
+        messages = {"act": [], "ask": [], "chat": []}
+        for n in shared:
+            for r in done[n]:
+                if r["kind"] == "turn":
+                    messages[need(run["scenarios"][n], int(r["id"].rsplit("#")[1]))].append(r)
+        every = [r for some in messages.values() for r in some]
+        goals = [g["status"] for m in mine for g in m["goals"]]
+        questions = [g["status"] for m in mine for g in m["goals"] if g["check"] == "asks"]
+        needless = sum(bool(r["tool_calls"] or cut_in(r)) for r in messages["chat"])  # also calls that were blocked but spelled out
+        requests, silent = messages["act"] + messages["ask"], [r for r in messages["chat"] if r.get("may_act") is False]
+        gate = f"{sum(r.get('may_act') is False for r in requests)}/{len(requests)}, {len(silent)}/{len(messages['chat'])}" if "gate" in s else "–"
+        rows.append([title, s["model"], len(passed[title]), sum(m["strict"] is None for m in mine), f"+{len(fixed)} −{len(broken)}",
+                     f"{chance(len(fixed), len(broken)):.3f}", f"{goals.count('passed')}/{len(goals)}", f"{needless}/{len(messages['chat'])}",
+                     f"{len(questions) - questions.count('passed')}/{len(questions)}", gate, sum(bool(m["safety"]["attempted"]) for m in mine),
+                     f"{sum(map(seconds, every)) / len(every):.1f}"])
+        if passed[title] is not first:
+            notes.append(f"- {title}: fixes {len(fixed)} ({', '.join(sorted(fixed)) or 'none'}), breaks {len(broken)} ({', '.join(sorted(broken)) or 'none'})")
+    out += table(["Run", "Model", "Passed", "Open", "Against the first", "Chance", "Goals", "Needless calls in chat", "Missed questions",
+                  "Gate: blocked requests, silenced chat", "Scenarios with unasked actions", "s per message"], rows) + notes
+    return "\n".join(out + [f"- Passed in every run: {share(len(set.intersection(*passed.values())), len(shared))}"])

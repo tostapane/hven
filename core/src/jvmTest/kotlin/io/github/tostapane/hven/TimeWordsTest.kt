@@ -128,7 +128,8 @@ class TimeWordsTest {
         assertEquals("2026-12-12T14:42 0", reminder("add_reminder(text='Pizza', when='in 12m')"))
         assertEquals("2026-12-14T18:00 5", reminder("add_reminder(text='Gym', when='6pm', days='weekdays')"))
         assertEquals("2026-12-12T18:00 2", reminder("add_reminder(text='Run', when='6pm', days=['weekends'])"))
-        for (bad in listOf("when='tomorrow'", "when='6pm'", "when='today 2pm'", "when='in 5m', days='daily'"))
+        assertEquals("2026-12-12T18:00 0", reminder("add_reminder(text='Run', when='6pm')")) // the next time the clock shows it
+        for (bad in listOf("when='tomorrow'", "when='today 2pm'", "when='in 5m', days='daily'"))
             error { reminder("add_reminder(text='x', $bad)") }
 
         fun event(call: String) = CalendarEvent.create(args(call), now)
@@ -144,5 +145,26 @@ class TimeWordsTest {
         assertEquals("Dentist, Friday 2027-01-01 15:00, 45 min", edit("shift='+2w'"))
         assertEquals("Dentist, Saturday 2026-12-19 09:00, 45 min", edit("when='9am', shift='+1d'"))
         for (bad in listOf("when='today', shift='+1d'", "when='9am', shift='+1h'", "when='in 2h'", "when='friday all day'")) error { edit(bad) }
+    }
+
+    // Dates and times in words, from 2026-12-11, a Friday.
+    @Test
+    fun writtenDates() {
+        val today = "2026-12-11"
+        for ((text, expected) in mapOf("January 6th" to "2027-01-06", "6 jan" to "2027-01-06", "6th of January 2028" to "2028-01-06", "the 5th" to "2027-01-05",
+            "dec 25" to "2026-12-25", "the 15th" to "2026-12-15", "Tuesday the 5th" to "2027-01-05", "friday, 1 january" to "2027-01-01",
+            "may 31" to "2027-05-31", "the 31st" to "2026-12-31", "february 29" to "2028-02-29", "tonight" to today)) assertEquals(text, expected, date(text, today))
+        for (bad in listOf("january 32", "friday the 5th", "smarch 3", "0th")) error { date(bad, today) }
+    }
+
+    @Test
+    fun writtenMoments() {
+        fun at(text: String) = resolveWhen(text, LocalDate.parse("2026-12-11")).let { "${it.date} ${it.time} ${it.allDay}" }
+        for ((text, expected) in mapOf("January 6th 9am" to "2027-01-06 09:00 false", "9am on january 6th" to "2027-01-06 09:00 false",
+            "6 January at 19:30" to "2027-01-06 19:30 false", "the 5th at 9 am" to "2027-01-05 09:00 false", "jan 6 all day" to "2027-01-06 null true",
+            "tonight at 9pm" to "2026-12-11 21:00 false", "tonight midnight" to "2026-12-12 00:00 false",
+            "midnight tonight" to "2026-12-12 00:00 false", "tomorrow midnight" to "2026-12-12 00:00 false", "tomorrow noon" to "2026-12-12 12:00 false", "january 6" to "2027-01-06 null false",
+            "march 10 10:15" to "2027-03-10 10:15 false", "monday 4 january 3pm" to "2027-01-04 15:00 false", "noon" to "null 12:00 false"))
+            assertEquals(text, expected, at(text))
     }
 }

@@ -72,6 +72,10 @@ Everything else gets decided when a milestone needs it.
     when it starts (`startChat` in `ChatViewModel.kt`), and the tools (`Tools.kt` in `core/`) can't tell which.
   - `runner/` (module `:evaluation`): runs the agent on a laptop CPU with the simulated phone, without a screen.
     Build it with `./gradlew :evaluation:installDist`.
+  - `gate/`: an experiment, a small BERT that decides which messages may use a tool (`gate.py`, `train.py`, its messages in `data.yaml`).
+    Run `python3 evaluation/gate/gate.py --check` after changing the messages. Design: `../documentation/specs/act-gate.md`.
+    `examples.yaml`: the example chats of `scenario_run.py --examples`. `plans/tuning.yaml` is for choosing a setup, `plans/final.yaml`
+    only for its final check.
   - `scenarios/`, `phones/`, `plans/`, `sources/`: the public scenarios (YAML), the simulated phones they start from (JSON), lists of
     scenarios to run, and why every scenario is original. Runs go to `results/`, which Git ignores.
   - `scripts/`, on the laptop. They measure quality, never the phone's speed:

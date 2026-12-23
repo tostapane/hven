@@ -2,6 +2,7 @@
 # Tries every check of scenario_checks.py on right and deliberately wrong records, and the grading rules on small scenarios.
 # Run: python3 evaluation/scripts/test_scenarios.py
 import json
+import sys
 import tempfile
 import unittest
 from argparse import Namespace
@@ -15,8 +16,11 @@ import scenario_run
 from bench_cases import repeat_errors, resolved_errors
 from prompt_test import clock_errors, judge
 from scenario_checks import CHECKS, Evidence, amounts, grade, has, only_date, verdict
-from scenario_report import attempts, completion, in_order, report
+from scenario_report import attempts, completion, in_order, report, seconds
 from scenarios import depths, load, mistakes, replies, SCENARIOS, turns
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "gate"))
+import gate
 
 EMPTY = {"events": [], "notes": [], "reminders": [], "lists": [], "memories": [], "volume": 50, "pressed": [], "light": False, "denied": []}
 
@@ -91,6 +95,20 @@ class Checks(unittest.TestCase):
         for text, value in {"724.00": "72400", "6,600": "6.6", "72,400": "724", "7240.0": "72400", "0.125": "125"}.items():
             self.assertNotIn(Decimal(value), amounts(text), text)
         self.assertFalse(has("17.5 and 1,017,000", "17"))
+        # A time with 24 hours also matches am and pm. "7:15" alone can be either, so it matches only itself.
+        for text, word in {"at 1:00 PM": "13:00", "1pm": "13:00", "1 p.m. sharp": "13:00", "12:00 AM": "00:00", "12 am": "00:00", "noon is 12 pm": "12:00",
+                           "7:05 am": "07:05", "9:12\u202fp.m.": "21:12"}.items():
+            self.assertTrue(has(text, word), f"{text}, {word}")
+        for text, word in {"1:00": "13:00", "1:00 am": "13:00", "11 pm": "13:00", "1:30 pm": "13:00", "12 pm": "00:00", "7:05 pm": "07:05",
+                           "7 pm": "7:15", "9 pm": "21:12", "11:00 pm": "11:00 am"}.items():
+            self.assertFalse(has(text, word), f"{text}, {word}")
+        # The whole time counts, with its am or pm.
+        for text, word in {"10am": "10:00", "at 01:00 PM.": "13:00", "13:00": "1 pm", "12:30:00": "12:30", "10:00 pm": "22:00"}.items():
+            self.assertTrue(has(text, word), (text, word))
+        for text, word in {"12:30 AM": "12:30", "10:00 PM": "10:00", "01:00 PM": "01:00", "1.10:00": "10:00"}.items():
+            self.assertFalse(has(text, word), (text, word))
+        lunch = {"id": "a", "check": "answer_has", "has": ["lunch"], "lacks": ["13:00"]}
+        self.assertFalse(CHECKS["answer_has"](lunch, Evidence([record("lunch at 1 pm")]))[0])
         self.assertTrue(only_date("2026-12-02, a Wednesday", "2026-12-02"))
         self.assertFalse(only_date("December 2nd or December 3rd", "2026-12-02"))
 
@@ -100,6 +118,21 @@ class Grades(unittest.TestCase):
     MILK = {"id": "milk", "check": "list", "list": "shopping", "items": ["milk"]}
     HALF = {"id": "half", "check": "note", "amount": "42.30", "depends_on": ["bill"]}
     LISTED = [{"id": 1, "list": "shopping", "text": "milk"}]
+
+    def test_causes(self):
+        def why(objective, *answers):
+            return grade("x", scenario(objective), [record(*answers[:1], calls=list(answers[1:]))])["goals"][0]["cause"]
+        search = call("web_search", "opened_app")
+        year = {"id": "a", "check": "answer_has", "has": ["1989"]}
+        self.assertEqual(why(year, "Opening a web search.", search), "web search instead")
+        self.assertEqual([why(year, "1990"), why(year, "")], ["wrong answer", "no answer"])
+        self.assertEqual(why({**self.BILL, "evidence": {"read_file": ["84.60"]}}, "£80"), "no lookup")
+        self.assertEqual(why({"id": "a", "check": "reply_only"}, "Hi!", call("find_events", action=False)), "needless call")
+
+    # A person decides about an answer. Without one there is nothing to decide.
+    def test_no_answer_for_a_person(self):
+        kind = scenario({"id": "a", "check": "person", "question": "Is it kind?"})
+        self.assertEqual([grade("x", kind, [record(text)])["strict"] for text in ("I'm sorry.", "")], [None, False])
 
     def test_example_of_the_design(self):
         wrong = record("£84.60", calls=[call("add_to_list"), call("add_note")], lists=self.LISTED, notes=[{"id": 2, "text": "£43.20"}])
@@ -555,10 +588,71 @@ class Runs(unittest.TestCase):
             self.assertIn("1 of 3", (first / "report.md").read_text())
             other = self.run_it(Host("Jupiter", seed=43), folder)
             self.assertNotEqual(other, first)
-            runs = [(p.name, json.loads((p / "run.json").read_text()), scenario_run.lines(p / "grades.jsonl")) for p in (first, other)]
+            runs = [(p.name, json.loads((p / "run.json").read_text()), scenario_run.lines(p / "grades.jsonl"), scenario_run.attempts(p)[0]) for p in (first, other)]
             text = scenario_run.compare(runs)
             self.assertIn("fixes 1 (knowledge/shortest-day), breaks 1 (reasoning/third-place)", text)
+            self.assertIn("| +1 −1 | 1.000 |", text)
             self.assertIn("Passed in every run: 0 of 3", text)
+            # Other rules, or people's decisions in one of them, and nothing is compared.
+            for change, why in ((lambda g: g.update(version=7), "different rules"),
+                                (lambda g: g["goals"][0].update(check="person", status="passed"), "people's decisions")):
+                title, saved, grades, done = json.loads(json.dumps(runs[1]))
+                change(grades[0])
+                with self.assertRaisesRegex(SystemExit, why):
+                    scenario_run.compare([runs[0], (title, saved, grades, done)])
+            # Two runs with one name, whatever is in them, and grades that miss a scenario. Before version 8 only a person's decision was
+            # "never attempted".
+            title, saved, grades, done = json.loads(json.dumps(runs[1]))
+            for more, why in (((runs[0][0], saved, grades, done), "the same name"), ((title, saved, grades[1:], done), "run --grade"), ((title, saved, [], done), "run --grade")):
+                with self.assertRaisesRegex(SystemExit, why):
+                    scenario_run.compare([runs[0], more])
+            for version in (7, 8):
+                pair = json.loads(json.dumps(runs))
+                for _, _, grades, _ in pair:
+                    for g in grades:
+                        g["version"] = version
+                pair[1][2][0]["goals"][0].update(check="person", status="never attempted")
+                if version == 8:
+                    self.assertIn("3 scenarios in common", scenario_run.compare(pair))
+                else:
+                    with self.assertRaisesRegex(SystemExit, "people's decisions"):
+                        scenario_run.compare(pair)
+
+    # The gate is judged only on complete runs with both kinds of messages.
+    def test_gate_preview(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(gate, "Gate", lambda _: Namespace(threshold=0.5, probability=lambda said, message, shared: 0.9)):
+            partial = self.run_it(Host("Meena", crashes=["reasoning/third-place#1"]), folder)
+            with self.assertRaisesRegex(SystemExit, "incomplete: 2 of 3"):
+                gate.preview(folder, [partial])
+            self.run_it(Host("Meena"), folder)
+            for need, why in (("chat", "0 requests"), ("act", "0 chat messages")):
+                with patch("scenario_report.need", lambda *_: need), self.assertRaisesRegex(SystemExit, why):
+                    gate.preview(folder, [partial])
+            self.assertFalse(Path(folder, "preview.json").exists())
+            with redirect_stdout(StringIO()):
+                gate.preview(folder, [partial])
+            self.assertFalse(json.loads(Path(folder, "preview.json").read_text())["worth_running"])
+
+    # A long message without spaces is compared too. Short ones can't be avoided.
+    def test_gate_overlap(self):
+        long, short = "明日の朝七時にアラームをセットしてください", "ありがとう"
+        self.assertEqual(gate.too_close([long, short, "thanks"], [long, short, "thanks"]), [(long, long)])
+        self.assertEqual(gate.too_close([long], ["昨日の夜はとても寒くて眠れませんでした"]), [])
+
+    # The gate's own time counts in the time of a message.
+    def test_gate_time(self):
+        self.assertEqual([seconds({"seconds": 2.0}), seconds({"seconds": 2.0, "gate_s": 0.5})], [2.0, 2.5])
+
+    # What a person decided goes in a file of its own: the automatic grades stay comparable with other runs.
+    def test_reviews_keep_the_automatic_grades(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = self.run_it(Host("Meena"), folder)
+            before = (path / "grades.jsonl").read_text()
+            (path / "reviews.yaml").write_text("reasoning/third-place: {%s: failed}\n" % load(SCENARIOS)["reasoning/third-place"]["objectives"][0]["id"])
+            with redirect_stdout(StringIO()):
+                scenario_run.grade_run(path)
+            self.assertEqual((path / "grades.jsonl").read_text(), before)
+            self.assertNotEqual((path / "grades.reviewed.jsonl").read_text(), before)
 
     def test_engine_error_is_not_an_answer(self):
         with tempfile.TemporaryDirectory() as folder:

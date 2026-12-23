@@ -47,8 +47,10 @@ fun schedule(args: JsonObject, now: ZonedDateTime, item: Saved): Saved {
     val new = if (delay != null) item.copy(at = null, days = days, moment = now.plus(delay).truncatedTo(ChronoUnit.SECONDS).toInstant())
     else {
         val clock = requireNotNull(time ?: old?.toLocalTime()) { "The time is missing: ask the user." }
-        val at = if (days.isEmpty()) requireNotNull(date ?: old?.toLocalDate()) { "Give the date too, e.g. today 9pm." }.atTime(clock)
-        else {
+        val at = if (days.isEmpty()) {
+            // Only a time: the next time the clock shows it, like an alarm.
+            (date ?: old?.toLocalDate())?.atTime(clock) ?: now.toLocalDate().atTime(clock).let { if (it > now.toLocalDateTime()) it else it.plusDays(1) }
+        } else {
             // Keep the date of a one-time reminder, and of a series that starts later, as the earliest day.
             val start = old?.takeIf { item.days.isEmpty() || it > nextTime(item.days, it.toLocalTime(), now) }?.toLocalDate()
             nextTime(days, clock, now, date ?: start ?: now.toLocalDate())

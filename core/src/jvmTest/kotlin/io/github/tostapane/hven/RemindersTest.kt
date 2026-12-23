@@ -29,6 +29,9 @@ class RemindersTest {
         assertEquals("2026-12-04T09:00 WED, FRI", at("when='09:00', days=['friday', 'wednesday']"))
         assertEquals("2026-12-02T18:00 WED", at("when='18:00', days=['wednesday']"))
         assertEquals("2026-12-14T09:00 MON", at("when='2026-12-10 09:00', days=['monday']"))
+        // Only a time: the next time the clock shows it.
+        assertEquals("2026-12-02T18:00", at("when='18:00'"))
+        assertEquals("2026-12-03T09:00", at("when='9am'"))
         for (bad in listOf("when='2026-12-02 09:00'", "when='2026-12-03'", "when='2026-12-03 all day'", "when='monday', days=['monday']", "when='in 12m', days=['monday']")) assertEquals(null, at(bad))
     }
 

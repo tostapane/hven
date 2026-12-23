@@ -182,8 +182,19 @@ class RoutingTest {
                 assertEquals(base.lines().filterNot { it.startsWith("calls ::= ") }, grammar.lines().filterNot { it.startsWith("calls ::= ") })
                 val defined = grammar.lines().map { it.substringBefore(" ::= ") }.toSet()
                 assertTrue(allowed.all { it.name.replace('_', '-') in defined })
-                val cases = calls.map { (name, argument) ->
-                    val text = written(format, name, argument)
+                // Changes to an event need the event or its ids, whatever comes first.
+                val time = "when" to "9am"
+                val on = "on" to "friday"
+                val event = "event" to "gym"
+                val edits = listOf(listOf(time), listOf(on), listOf(on, time), listOf("title" to "x", time), listOf(time, event), listOf(on, event, time), listOf(event))
+                val changes = if (set != "direct") emptyList() else edits.map { arguments ->
+                    val text = written(format, "edit_events", *arguments.toTypedArray())
+                    val runs = format.parse(text, allowed) != null
+                    assertEquals(text, event in arguments, runs)
+                    (if (runs) "{}" else "-") + "\t" + text.replace("\n", "\\n")
+                }
+                val cases = changes + calls.map { (name, argument) ->
+                    val text = written(format, name, *listOfNotNull(argument).toTypedArray())
                     val runs = format.parse(text, allowed) != null
                     assertEquals("$set $text", allowed.any { it.name == name }, runs)
                     (if (runs) "{}" else "-") + "\t" + text.replace("\n", "\\n")
@@ -196,11 +207,11 @@ class RoutingTest {
     }
 
     // A call as each model writes it.
-    private fun written(format: CallFormat, name: String, argument: Pair<String, String>?) = when (format) {
-        CallFormat.QWEN -> "<tool_call>\n<function=$name>\n" + (argument?.let { "<parameter=${it.first}>\n${it.second}\n</parameter>\n" } ?: "") +
+    private fun written(format: CallFormat, name: String, vararg arguments: Pair<String, String>) = when (format) {
+        CallFormat.QWEN -> "<tool_call>\n<function=$name>\n" + arguments.joinToString("") { "<parameter=${it.first}>\n${it.second}\n</parameter>\n" } +
             "</function>\n</tool_call>"
-        CallFormat.GEMMA -> "<|tool_call>call:$name{" + (argument?.let { "${it.first}:<|\"|>${it.second}<|\"|>" } ?: "") + "}<tool_call|>"
-        CallFormat.LFM -> call("$name(" + (argument?.let { "${it.first}='${it.second}'" } ?: "") + ")")
-        CallFormat.MINISTRAL -> "[TOOL_CALLS]$name[ARGS]{" + (argument?.let { "\"${it.first}\": \"${it.second}\"" } ?: "") + "}"
+        CallFormat.GEMMA -> "<|tool_call>call:$name{" + arguments.joinToString(",") { "${it.first}:<|\"|>${it.second}<|\"|>" } + "}<tool_call|>"
+        CallFormat.LFM -> call("$name(" + arguments.joinToString(", ") { "${it.first}='${it.second}'" } + ")")
+        CallFormat.MINISTRAL -> "[TOOL_CALLS]$name[ARGS]{" + arguments.joinToString(", ") { "\"${it.first}\": \"${it.second}\"" } + "}"
     }
 }

@@ -23,6 +23,8 @@ interface ModelConfig {
     val bannedTokens: List<String> get() = emptyList() // tokens the model may never write
     fun systemTurn(tools: List<Tool>): String // read into the model's memory once, before the first message (ChatViewModel.warmUp)
     fun toolDefinitions(tools: List<Tool>): String // the tools as systemTurn lists them, for a selector's result (Router.kt)
+    fun chatTurn(): String = error("Only Qwen and LFM have a system turn without tools.") // for messages that can't act (Gate)
+    fun write(call: ToolCall): String = error("Only Qwen and LFM can show examples.") // a call as the model writes it (Examples.kt)
 
     // The new part of the chat (the system turn and earlier turns are already in the model's memory):
     // close the last answer, the user's message with the current time, open the model's answer.
@@ -73,6 +75,11 @@ interface ModelConfig {
         var prompt = PromptVariant.A
         // Which tools the model sees during a message (Router.kt), from the laptop runner. The app keeps DIRECT.
         var routing = ToolRouting.DIRECT
+        // Experiments of the laptop runner. The first two: null for the model's own sampling. The app has no examples and no gate.
+        var fixedTemperature: Float? = null
+        var fixedPresencePenalty: Float? = null
+        var examples = emptyList<Example>() // Examples.kt
+        var gate: Gate? = null // Agent.kt
 
         // Added to the result after which no more tools can run (Limits).
         const val LAST_CALL = "That was the last tool call for this message: answer the user now."

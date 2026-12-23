@@ -3,6 +3,7 @@
 # The same command again continues a stopped run. Results: evaluation/results/<run>/. Rules: ../documentation/HVEN-BENCHMARK.md
 #   scenario_run.py --check                          solve every scenario without a model and try its checks
 #   scenario_run.py --model qwen [--phone] [--prompt B] [--plan quick]
+#   … --temperature 0 --presence 0 --examples --gate DIR --gate-mode block    experiments on this computer (../documentation/specs/)
 #   … --gpu --run DIR --deadline UNIX_TIME    a CUDA build in exactly this run folder, starting no scenario after the deadline
 #   scenario_run.py --grade RUN, or --compare RUN RUN…   from the saved files, without a model
 import argparse
@@ -24,7 +25,7 @@ from scenario_checks import CHECKS, broken, grade, has, spoken
 from scenario_report import compare, report
 from scenarios import ROOT, ROUTINGS, SCENARIOS, Text, load, mistakes, replies, turns
 
-RESULTS, PLANS = ROOT / "evaluation/results", ROOT / "evaluation/plans"
+RESULTS, PLANS, EXAMPLES = ROOT / "evaluation/results", ROOT / "evaluation/plans", ROOT / "evaluation/examples.yaml"
 DEVICE_DIR = os.path.dirname(ANSWERS)
 
 
@@ -39,6 +40,14 @@ class Laptop:
         thinking = {name: value for name, value in (("thinking", args.thinking), ("after_action", args.after_action)) if value}
         self.options = {"model": args.model, "models": args.models, "cache": str(BUILD / "prefix"), "prompt": args.prompt, "seed": args.seed,
                         "environment": args.environment, "gpu": args.gpu, "tool_routing": args.tool_routing, **limits, **thinking}
+        self.options |= {name: value for name, value in (("temperature", args.temperature), ("presence_penalty", args.presence)) if value is not None}
+        self.gate, self.said = None, ""  # said: Hven's last reply in this chat
+        if args.examples:
+            self.options["examples"] = yaml.load(EXAMPLES.read_text(), Text)
+        if args.gate:
+            sys.path.insert(0, str(ROOT / "evaluation/gate"))
+            from gate import Gate  # needs PyTorch, so only here
+            self.gate, self.options["gate"] = Gate(args.gate), args.gate_mode
         self.timeout, self.models, self.runner = args.timeout, Path(args.models), None
 
     def start(self):
@@ -47,12 +56,23 @@ class Laptop:
         if not setup["ready"]:
             raise SystemExit(f"Couldn't start: {setup['error']}")
         texts = setup.pop("texts")
-        return {**setup, **identity(self.models / setup["model"]), **(cuda() if self.options["gpu"] else {})}, texts
+        gate = {"gate": self.gate.identity} if self.gate else {}
+        return {**setup, **identity(self.models / setup["model"]), **(cuda() if self.options["gpu"] else {}), **gate}, texts
 
+    # With a gate, it reads the message first, and Hven's last reply in the chat. Its answer and its time are in the record.
     def ask(self, turn):
-        self.runner.stdin.write(json.dumps(turn) + "\n")
+        decision = {}
+        if self.gate:
+            self.said = "" if turn["new_chat"] else self.said
+            began = time.monotonic()
+            p = self.gate.probability(self.said, turn["message"], turn.get("shared", ""))
+            decision = {"may_act": p >= self.gate.threshold, "act_probability": p, "gate_s": time.monotonic() - began}
+        self.runner.stdin.write(json.dumps({**turn, **decision}) + "\n")
         self.runner.stdin.flush()
-        return read(self.runner, turn["id"], self.timeout)
+        record = read(self.runner, turn["id"], self.timeout)
+        if self.gate:
+            self.said = spoken(record)
+        return {**record, **decision}
 
     def saved(self):
         pass
@@ -303,29 +323,37 @@ def run(host, scenarios, wanted=None, deadline=None):
 
 
 # Writes the verdicts and the report of a run from its saved records. With scenarios, uses their current objectives instead
-# of the saved ones, for those whose messages are still the same. People's decisions are in reviews.yaml: scenario: {objective: passed}.
+# of the saved ones, for those whose messages are still the same. grades.jsonl holds what the code alone decides, so runs can be compared.
+# What a person decided is in reviews.yaml, scenario: {objective: passed}, and gives grades.reviewed.jsonl and the report. labels.yaml is
+# the same for answers labelled by a model, which gives grades.labelled.jsonl.
 def grade_run(folder, scenarios=None):
     saved = json.loads((folder / "run.json").read_text())
     done, _, ended = attempts(folder)
-    reviews = yaml.load((folder / "reviews.yaml").read_text(), Text) if (folder / "reviews.yaml").is_file() else {}
     used = saved["scenarios"]
     for name, new in (scenarios or {}).items():
         if name in used and script(name, new) == saved["messages"][name]:
             used[name] = new
         elif name in used:
             print(f"{name}: its messages changed since the run, so its old objectives are used")
-    grades = [grade(name, used[name], [r for r in records if r["kind"] == "turn"], reviews.get(name)) for name, records in done.items()]
-    (folder / "grades.jsonl").write_text("".join(json.dumps(g, ensure_ascii=False) + "\n" for g in grades))
+    grades = None
+    for source, target in (("labels.yaml", "grades.labelled.jsonl"), ("", "grades.jsonl"), ("reviews.yaml", "grades.reviewed.jsonl")):
+        if source and not (folder / source).is_file():
+            continue
+        decided = yaml.load((folder / source).read_text(), Text) if source else {}
+        grades = [grade(name, used[name], [r for r in records if r["kind"] == "turn"], decided.get(name)) for name, records in done.items()]
+        (folder / target).write_text("".join(json.dumps(g, ensure_ascii=False) + "\n" for g in grades))
+        passed, waiting = (sum(g["strict"] is value for g in grades) for value in (True, None))
+        print(f"{target}: {passed} of {len(grades)} scenarios passed" + (f", up to {passed + waiting} with the open ones" if waiting else ""))
     stopped = (folder / "stopped.txt").read_text().strip() if (folder / "stopped.txt").is_file() else None
     (folder / "report.md").write_text(report(folder.name, {**saved, "scenarios": used}, done, ended, grades, stopped))
-    print(f"{sum(g['strict'] is True for g in grades)} of {len(grades)} graded scenarios passed: {folder / 'report.md'}")
+    print(folder / "report.md")
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true", help="check the scenarios themselves, without a model")
     parser.add_argument("--grade", metavar="RUN", help="grade a saved run again, with the current checks and objectives")
-    parser.add_argument("--compare", nargs="+", metavar="RUN", help="compare saved runs with the first one, on the scenarios all of them completed")
+    parser.add_argument("--compare", nargs="+", metavar="RUN", help="compare saved runs (names in results/, or folders) with the first one, on the scenarios all of them completed")
     parser.add_argument("--scenarios", type=Path, default=SCENARIOS, help="a directory of scenarios, also outside this repository")
     parser.add_argument("--plan", help="only the scenarios listed in this file of evaluation/plans/, or any path")
     parser.add_argument("--only", default="", help="only scenarios whose ID starts with one of these, comma-separated")
@@ -343,9 +371,15 @@ def main():
     parser.add_argument("--run", type=Path, metavar="DIR", help="exactly this run folder: continue the same run there, or start one")
     parser.add_argument("--deadline", type=float, metavar="UNIX_TIME", help="start no scenario after this time")
     parser.add_argument("--tool-routing", default="direct", choices=ROUTINGS, help="which tools the model sees in a message (Router.kt); --check tries the solutions so")
+    parser.add_argument("--temperature", type=float, help="experiment on this computer: instead of the model's own. 0: always the likeliest word")
+    parser.add_argument("--presence", type=float, help="the same for the presence penalty")
+    parser.add_argument("--examples", action="store_true", help="the same: the example chats of evaluation/examples.yaml follow the system prompt")
+    parser.add_argument("--gate", type=Path, metavar="DIR", help="the same: a classifier made by evaluation/gate/train.py decides which messages may act")
+    parser.add_argument("--gate-mode", choices=("block", "wipe"), default="block", help="what changes for the others (Gate in Agent.kt)")
     args = parser.parse_args()
     if args.compare:
-        return print(compare([(name, json.loads((RESULTS / name / "run.json").read_text()), lines(RESULTS / name / "grades.jsonl")) for name in args.compare]))
+        return print(compare([(Path(name).name, json.loads((RESULTS / name / "run.json").read_text()), lines(RESULTS / name / "grades.jsonl"),
+                               attempts(RESULTS / name)[0]) for name in args.compare]))
     scenarios = load(args.scenarios)
     if args.grade:
         return grade_run(RESULTS / args.grade, scenarios)
@@ -362,8 +396,9 @@ def main():
         sys.exit(not check_all(scenarios, args.tool_routing))
     if bad := {name: found for name, s in scenarios.items() if (found := mistakes(s, CHECKS))}:
         raise SystemExit(f"Fix these scenarios first: {json.dumps(bad, indent=1)}")
-    if args.phone and (args.thinking or args.after_action or args.gpu or args.tool_routing != "direct"):
-        raise SystemExit("--thinking, --gpu and --tool-routing are only for this computer")
+    here = (args.thinking, args.after_action, args.gpu, args.examples, args.gate, args.tool_routing != "direct")
+    if args.phone and (any(here) or args.temperature is not None or args.presence is not None):
+        raise SystemExit("--thinking, --gpu, --tool-routing, --temperature, --presence, --examples and --gate are only for this computer")
     host = Phone(args) if args.phone else Laptop(args)
     try:
         folder = run(host, scenarios, args.run, args.deadline)

@@ -18,23 +18,32 @@ class LlamaModel(
 ) {
     private val repackNonExperts = ModelConfig.repackNonExperts && config.fileName == Lfm25.Q4_FILE_NAME
     private val router = Router(ModelConfig.routing, catalog)
-    private val systemTurn by lazy { config.systemTurn(router.menu) }
+    // A system turn, and the model's memory right after it: a new chat restores it. suffix: of its saved copy.
+    private class Beginning(val text: String, val suffix: String) {
+        @Volatile var tokens = 0
+        var memory: ByteBuffer? = null
+    }
+    private val withTools by lazy { Beginning(config.systemTurn(router.menu) + config.write(ModelConfig.examples), routingSuffix) }
+    private val onlyTalking by lazy { Beginning(config.chatTurn() + config.write(ModelConfig.examples.filter { it.call == null }), ".chat") } // Gate.WIPE
+    @Volatile private var hasToolsNow = true
+    private val beginning get() = if (hasToolsNow) withTools else onlyTalking // the one in the context
+    val hasTools get() = hasToolsNow
     private val grammar by lazy { resource(config.grammarFile) }
     private var allowed: List<String>? = null // what the engine's grammar allows now, if set by allow()
+    private var blocked = false // set by block()
     @Volatile private var handle = 0L
     @Volatile var loadSeconds = 0.0
         private set
     @Volatile var warmUpSeconds = 0.0
         private set
-    @Volatile var systemTokens = 0
-        private set
+    val systemTokens get() = beginning.tokens
     @Volatile var fromCopy = false // the system prompt came from the saved copy
         private set
     @Volatile private var firstReading = false
     // How much of the system prompt is read, from 0 to 1, the first time a model starts. Null the rest of the time.
     val progress get() = if (firstReading && systemTokens > 0) LlamaEngine.prefilled(handle).toFloat() / systemTokens else null
-    // The model's memory right after the system turn: a new chat restores it.
-    private var prefix: ByteBuffer? = null
+    private val temperature get() = ModelConfig.fixedTemperature ?: config.temperature
+    private val presencePenalty get() = ModelConfig.fixedPresencePenalty ?: config.presencePenalty
     private val prefixRecord = mutableMapOf<String, JsonPrimitive>() // where the copy came from, its size and the times
 
     // Loads the file. Null, or why it can't be used.
@@ -49,10 +58,10 @@ class LlamaModel(
             Cpu.threads(ModelConfig.promptThreads),
             Cpu.threads(ModelConfig.generationThreads),
             if (ModelConfig.pin) Cpu.cores else IntArray(0),
-            config.temperature,
+            temperature,
             config.topK,
             config.topP,
-            config.presencePenalty,
+            presencePenalty,
             config.repeatPenalty,
             config.repack,
             repackNonExperts,
@@ -77,34 +86,45 @@ class LlamaModel(
         return limits.unfit(loaded[0], loaded[8], systemTokens)
     }
 
-    // Puts the system turn (prompt + tools) in the model's memory: from the saved copy, or by reading it. Then it's
-    // restored too, so every chat starts from exactly the same numbers.
+    // Gets every system turn this run needs ready. The one with the tools comes last, so it's in the context and in the records.
     private fun warmUp(): Boolean {
         val start = System.nanoTime()
+        val ready = (ModelConfig.gate != Gate.WIPE || warmUp(tools = false)) && warmUp(tools = true)
+        warmUpSeconds = secondsSince(start)
+        return ready
+    }
+
+    // Puts a system turn in the model's memory: from the saved copy, or by reading it. Then it's restored too, so every
+    // chat starts from exactly the same numbers.
+    private fun warmUp(tools: Boolean): Boolean {
+        hasToolsNow = tools
+        val systemTurn = beginning.text
+        val start = System.nanoTime()
+        prefixRecord.clear()
         fun record(name: String, since: Long) { prefixRecord[name] = JsonPrimitive(secondsSince(since) * 1000) }
         LlamaEngine.reset(handle)
-        systemTokens = LlamaEngine.count(handle, systemTurn.toByteArray(), ByteArray(0), ByteArray(0))
+        beginning.tokens = LlamaEngine.count(handle, systemTurn.toByteArray(), ByteArray(0), ByteArray(0))
         val packing = if (config.repack) "repacked" else if (repackNonExperts) "partly-repacked" else "plain"
-        val cache = if (!ModelConfig.prefixCache) null else PrefixCache(cacheFolder, "${config.fileName}.$packing" + routingSuffix, mapOf(
+        val cache = if (!ModelConfig.prefixCache) null else PrefixCache(cacheFolder, "${config.fileName}.$packing" + beginning.suffix, mapOf(
             "model" to "${file.length()} bytes, ${file.lastModified()}",
             "prompt" to sha256(systemTurn),
             "engine" to LlamaEngine.stateFormat(),
         ))
-        prefix = cache?.load()
+        beginning.memory = cache?.load()
         record("check_ms", start)
         var restoring = System.nanoTime()
-        val hit = prefix != null && restore()
+        val hit = beginning.memory != null && restore(tools)
         fromCopy = hit
         if (!hit) {
-            if (prefix != null) cache?.delete()
-            prefixRecord["reason"] = JsonPrimitive(if (prefix != null) "refused by the engine" else cache?.miss)
+            if (beginning.memory != null) cache?.delete()
+            prefixRecord["reason"] = JsonPrimitive(if (beginning.memory != null) "refused by the engine" else cache?.miss)
             LlamaEngine.reset(handle)
             val reading = System.nanoTime()
             firstReading = true
             val read = LlamaEngine.prefill(handle, systemTurn.toByteArray(), ByteArray(0), ByteArray(0))
             firstReading = false
             if (read < 0) return false
-            systemTokens = read
+            beginning.tokens = read
             record("read_ms", reading)
             val writing = System.nanoTime()
             val state = ByteBuffer.allocateDirect(LlamaEngine.stateSize(handle).toInt())
@@ -114,21 +134,22 @@ class LlamaModel(
                 record("write_ms", writing)
                 prefixRecord["saved"] = JsonPrimitive(saved != null)
             }
-            prefix = saved ?: state // can't be written: it stays in RAM
+            beginning.memory = saved ?: state // can't be written: it stays in RAM
             restoring = System.nanoTime()
-            if (!restore()) return false
+            if (!restore(tools)) return false
         }
         prefixRecord["result"] = JsonPrimitive(if (cache == null) "bypass" else if (hit) "hit" else "miss")
         record("restore_ms", restoring)
-        prefixRecord["bytes"] = JsonPrimitive(prefix?.capacity())
+        prefixRecord["bytes"] = JsonPrimitive(beginning.memory?.capacity())
         prefixRecord["engine"] = JsonPrimitive(LlamaEngine.stateFormat())
-        warmUpSeconds = secondsSince(start)
         return true
     }
 
-    // Back to only the system prompt. False if the copy can't be used or doesn't hold exactly its tokens.
-    fun restore(): Boolean {
-        val copy = prefix ?: return false
+    // Back to only the system prompt, for a new chat always the one with the tools. False if the copy can't be used or doesn't hold
+    // exactly its tokens.
+    fun restore(tools: Boolean = true): Boolean {
+        hasToolsNow = tools
+        val copy = beginning.memory ?: return false
         return LlamaEngine.restoreState(handle, copy) && LlamaEngine.used(handle) == systemTokens
     }
 
@@ -137,10 +158,16 @@ class LlamaModel(
 
     // The model for one user message. traced, plan and stepDone: see ModelRun.
     fun run(traced: Boolean, plan: ThinkingPlan? = null, stepDone: (DoubleArray) -> Unit = {}) =
-        ModelRun(handle, systemTokens, ::restore, ::allow, traced, plan, stepDone)
+        ModelRun(handle, this, traced, plan, stepDone)
+
+    // While on, the model can't write the token that starts a call (Gate).
+    internal fun block(on: Boolean) {
+        if (on != blocked) LlamaEngine.block(handle, on)
+        blocked = on
+    }
 
     // Lets the next replies call only these tools (Router.kt). Never generate after it fails: the old grammar is still there.
-    private fun allow(tools: List<Tool>) {
+    internal fun allow(tools: List<Tool>) {
         val names = tools.map { it.name }
         if (names == allowed) return
         allowed = null
@@ -200,10 +227,10 @@ class LlamaModel(
         put("random_access", ModelConfig.randomAccess)
         put("pin", ModelConfig.pin)
         put("banned_tokens", JsonArray(config.bannedTokens.map(::JsonPrimitive)))
-        put("temperature", config.temperature.toDouble())
+        put("temperature", temperature.toDouble())
         put("top_k", config.topK)
         put("top_p", config.topP.toDouble())
-        put("presence_penalty", config.presencePenalty.toDouble())
+        put("presence_penalty", presencePenalty.toDouble())
         put("repeat_penalty", config.repeatPenalty.toDouble())
         put("repack", config.repack)
         put("repack_non_experts", repackNonExperts)
@@ -213,7 +240,13 @@ class LlamaModel(
         put("tool_routing", router.routing.name.lowercase())
         if (router.routing != ToolRouting.DIRECT) put("tool_groups_sha256", sha256(resource("tool_groups.json")))
         put("prompt_variant", ModelConfig.prompt.name)
-        put("prompt_sha256", sha256(systemTurn))
+        put("prompt_sha256", sha256(withTools.text))
+        if (ModelConfig.examples.isNotEmpty()) put("examples", ModelConfig.examples.size)
+        ModelConfig.gate?.let { put("gate_mode", it.name.lowercase()) }
+        if (ModelConfig.gate == Gate.WIPE) {
+            put("chat_prompt_sha256", sha256(onlyTalking.text))
+            put("chat_system_tokens", onlyTalking.tokens)
+        }
         put("system_tokens", systemTokens)
         put("load_s", loadSeconds)
         put("warm_up_s", warmUpSeconds)
@@ -223,7 +256,8 @@ class LlamaModel(
 
     // The exact texts behind the hashes, so that a saved run can always be read: the system turn (prompt and tools) and the grammar.
     fun texts(): JsonObject = buildJsonObject {
-        put("system_turn", systemTurn)
+        put("system_turn", withTools.text)
+        if (ModelConfig.gate == Gate.WIPE) put("chat_system_turn", onlyTalking.text)
         put("grammar", grammar)
     }
 

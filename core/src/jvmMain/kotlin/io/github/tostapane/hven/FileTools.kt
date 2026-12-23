@@ -5,6 +5,7 @@ package io.github.tostapane.hven
 import kotlin.math.abs
 
 private const val MAX_RESULTS = 5
+private const val CLOSE = ", close match"
 private val TEXT_EXTENSIONS = setOf("txt", "md")
 
 // One per chat.
@@ -34,24 +35,46 @@ class FileTools(private val source: FileSource) {
     private fun show(matches: List<Match<PhoneFile>>): String {
         val lines = matches.take(MAX_RESULTS).map { match ->
             found += match.item
-            numbered(found.size, match.item.place) + if (match.close) ", close match" else ""
+            numbered(found.size, match.item.place) + if (match.close) CLOSE else ""
         }
         val more = matches.size - MAX_RESULTS
         return lines.joinToString("\n") + if (more > 0) "\n$more more not shown." else ""
     }
 
+    // The file shown with this #id. What is written after the id must be its name or path. If only accents or capitals differ, no other
+    // file may fit too.
+    private fun shown(id: Int, text: String): PhoneFile {
+        val file = requireNotNull(found.getOrNull(id - 1)) { "No file with id #$id: use its name, or search with find_files." }
+        val written = text.removeSuffix(CLOSE).removePrefix("/")
+        fun PhoneFile.texts() = listOf(name.original, place, folder + name.original)
+        fun PhoneFile.fits() = texts().any { same(it, written) }
+        require(written.isEmpty() || written in file.texts() || file.fits() && (found + search { it }).none { it.address != file.address && it.fits() }) {
+            "#$id is ${file.place}, not '$text'. Nothing was done. Use only the #id of the right file, or search with find_files."
+        }
+        return file
+    }
+
     // The file a call is about: an #id shown in this chat, or the only file with all these words in its name, as typed. A similar
     // name is only a suggestion.
     private fun file(reference: String, trace: Trace): PhoneFile {
-        val id = shownId(reference)
-        val file = if (id != null) requireNotNull(found.getOrNull(id - 1)) { "No file with id #$id: use its name, or search with find_files." } else {
-            val name = normalize(reference)
+        val file = shownId(reference)?.let { (id, text) -> shown(id, text) } ?: run {
+            // With its folder, as a path or as we show it: exactly that file. If no shared folder is the one before the slash, the slash
+            // is part of the name: "invoice 5/6".
+            val place = places(reference.trim()).firstOrNull { (_, folder) -> search { files -> files.filter { same(it.folder.trim('/'), folder) } }.isNotEmpty() }
+            val placed = place != null
+            val shown = place?.first ?: reference
+            val name = normalize(shown)
             require(name.isNotEmpty()) { "Say which file." }
-            val matches = search { files -> files.filter { file -> name.split(' ').all(file.name::has) } }
+            val matches = search { files ->
+                if (place != null) {
+                    val there = files.filter { same(it.folder.trim('/'), place.second) && same(it.name.original, shown) }
+                    there.filter { it.folder.trim('/') == place.second && it.name.original == shown }.ifEmpty { there } // Résumé.txt next to Resume.txt
+                } else files.filter { file -> name.split(' ').all(file.name::has) }
+            }
             trace.lookup = Lookup("find_files", matches.joinToString("\n") { it.place }.ifEmpty { "No file name matches \"$reference\"." })
             require(matches.isNotEmpty()) {
-                val similar = show(search { rank(reference, it) { file -> file.name } })
-                "No file name has all the words '$reference'." + if (similar.isEmpty()) "" else " Similar names:\n$similar\nAsk the user if it isn't clear which one."
+                val similar = show(search { rank(shown, it) { file -> file.name } })
+                (if (placed) "There is no file '$reference'." else "No file name has all the words '$reference'.") + if (similar.isEmpty()) "" else " Similar names:\n$similar\nAsk the user if it isn't clear which one."
             }
             requireNotNull(matches.singleOrNull() ?: matches.singleOrNull { name == it.name.stem || name == it.name.normal }) {
                 "Several files match '$reference':\n${show(matches.map { Match(it, close = false) })}\nAsk the user which one, then use its #id."
@@ -98,8 +121,19 @@ class FileTools(private val source: FileSource) {
     }
 }
 
-// "march-invoice.txt (Documents/Invoices/)"
+// "march-invoice.txt (Documents/Invoices/)", as we show it.
 private val PhoneFile.place get() = "${name.original} ($folder)"
+
+// The names and folders that a text can mean: "a.txt (B (1)/)", split at each bracket because both can have some, or the path "B (1)/a.txt".
+private fun places(text: String): List<Pair<String, String>> {
+    val shown = text.removeSuffix(CLOSE)
+    val brackets = if (shown.endsWith("/)")) shown.indices.filter { shown[it] == '(' } else emptyList()
+    return brackets.map { shown.take(it).trim() to shown.substring(it + 1, shown.length - 2).trim('/') } +
+        if ('/' in text) listOf(text.substringAfterLast('/') to text.substringBeforeLast('/').trim('/')) else emptyList()
+}
+
+// The same name or path, but for capitals and Latin accents.
+private fun same(a: String, b: String) = unaccented(a) == unaccented(b)
 
 // A ranked item; close = its name matches the query only with typos.
 class Match<T>(val item: T, val close: Boolean)

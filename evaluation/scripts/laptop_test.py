@@ -22,7 +22,7 @@ def start(options, time_zone):
     jars, library = BUILD / "install/evaluation/lib", BUILD / "native/libhven.so"
     if not jars.is_dir() or not library.is_file():
         raise SystemExit("Build the runner first: ./gradlew :evaluation:installDist")
-    command = ["java", "-Xmx512m", f"-Djava.library.path={library.parent}", f"-Duser.timezone={time_zone}",
+    command = ["java", "-Xmx512m", "-XX:MaxDirectMemorySize=2g", f"-Djava.library.path={library.parent}", f"-Duser.timezone={time_zone}",
                "-cp", f"{jars}/*", "io.github.tostapane.hven.RunnerKt", json.dumps(options)]
     return subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
 

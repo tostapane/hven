@@ -35,6 +35,11 @@ private val rewritten = """
     For the current date or time, use time_in with place="here".
 """.trimIndent()
 
+// The whole system prompt of a message that can't act, when the gate wipes the tools (Gate in Agent.kt). The gate can be wrong,
+// so Hven must not say that it did something.
+const val ONLY_TALKING = "You are Hven, a private assistant that runs offline on the user's phone. Answer directly and briefly. " +
+    "In this reply you can only talk: you can't act on the phone or look anything up. Never say that you did."
+
 // Shows a chat where nothing has to be done.
 private const val CHATTING = "\n\nUser: I finally fixed my bike!\nAssistant: Nice! What was wrong with it?\n"
 

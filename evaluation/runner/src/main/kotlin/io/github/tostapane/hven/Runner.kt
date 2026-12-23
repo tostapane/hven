@@ -3,6 +3,8 @@
 // Only for experiments (Thinking.kt): "thinking": "cap:128" limits the reasoning. "after_action" limits the reply after an action that
 // worked, by default like "thinking". "environment" names the computer (default "laptop"); "gpu": true refuses to start
 // unless every layer runs on the GPU. "tool_routing": direct (default), grouped or gateway (Router.kt).
+// "temperature" and "presence_penalty" replace the model's own. "examples": chats to read after the system turn (Examples.kt). "gate":
+// block or wipe (Agent.kt), for messages with "may_act": false.
 // It writes a setup line, then reads one case per line and writes one record for each, as the debug app does on a phone.
 package io.github.tostapane.hven
 
@@ -20,6 +22,7 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -44,6 +47,13 @@ suspend fun main(args: Array<String>) {
     val afterAction = options.find("after_action")?.let(Thinking::parse) ?: ordinary
     val thinking = if (afterAction == null) null else ThinkingPlan(ordinary, afterAction)
     val catalog = Tool.load(resource("tools.json"))
+    ModelConfig.fixedTemperature = options.find("temperature")?.toFloat()
+    ModelConfig.fixedPresencePenalty = options.find("presence_penalty")?.toFloat()
+    ModelConfig.gate = options.find("gate")?.let { Gate.valueOf(it.uppercase()) }
+    ModelConfig.examples = options["examples"]?.jsonArray.orEmpty().map { it.jsonObject }.map { example ->
+        val call = example.find("tool")?.let { name -> ToolCall(catalog.single { it.name == name }, example.getValue("args").jsonObject) }
+        Example(example.text("message"), example.text("answer"), call, example.find("result").orEmpty())
+    }
     val file = File(options.getValue("models").jsonPrimitive.content, config.fileName)
     val cache = File(options.getValue("cache").jsonPrimitive.content).also { it.mkdirs() }
 
@@ -105,7 +115,7 @@ private class Cases(private val llama: LlamaModel, private val agent: Agent, pri
         val run = llama.run(traced = true, thinking)
         val log = InputLog(run)
         val report = if (!restored) Report().apply { stop = "restore_failed" }
-            else agent.run(log, shared?.attachedTo(message) ?: message, now, { false }, {}) { run.tool(it, tools) }
+            else agent.run(log, shared?.attachedTo(message) ?: message, now, { false }, {}, turn.flag("may_act", default = true)) { run.tool(it, tools) }
         val record = run.record(message, report, secondsSince(start))
         return JsonObject(if ("id" in turn) record + phone.record() + mapOf("id" to turn.getValue("id"), "inputs" to JsonArray(log.entries)) else record)
     }
